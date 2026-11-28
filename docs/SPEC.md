@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-11-28（追記メモ 3 つ「アイコン・PC ビューアー」「iPhone の画面と状態」「PC サーバーのアプリ化」を統合）
+最終更新: 2026-11-29（フェーズ 2: レンズのシームレスな切り替え、撮影情報の記録、プレビューの 2 本目の接続）
 
 ## 1. 目的
 
@@ -57,11 +57,18 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.1 カメラ
 - `AVCaptureDevice.DiscoverySession` で、背面の超広角・広角・望遠と前面を列挙する。デュアル/トリプルカメラ（自動切替）も選択肢に出す。**機種で見つかったものだけ**を出す（iPhone 11 なら 超広角・広角・自動切替・前面、Pro なら望遠も）。
-- 選んだカメラの `formats` から、要求した解像度と fps を満たすものを `activeFormat` に設定し、`activeVideoMin/MaxFrameDuration` で fps を固定する。満たせない場合は一番近いものにして、実際の値を状態として返す。
+- **レンズの切り替えで録画を分けない**（純正カメラと同じくシームレスに。フェーズ 2 で決定）:
+  - 背面のレンズ同士は、自動切替カメラ（`builtInTripleCamera` > `builtInDualWideCamera` > `builtInDualCamera`）を 1 台として使い、`videoZoomFactor` だけを変える。倍率は `virtualDeviceSwitchOverVideoZoomFactors` から決める（DualWide なら 超広角 = 1.0、広角 = 2.0。表示は広角を 1× として 0.5× / 1× / 2× など）。入力もフォーマットも変わらないので、同じファイルのまま続く。
+  - レンズを選んだときは `setPrimaryConstituentDeviceSwitchingBehavior(.restricted, [])` で、明るさ・距離による勝手なレンズ切り替えをしない。「自動切替」（`back-auto`）は同じカメラで `.auto`、倍率は広角。
+  - 自動切替カメラで要求した形式が使えず、単体レンズなら使えるときは単体レンズを使う（下の iPhone 11 の 4K60）。このときのレンズ切り替えは入力の差し替えになり、映像が一瞬止まるが、形式が同じなのでファイルは同じまま続く。
+  - 前面⇄背面は入力を差し替える。解像度・fps が同じなら同じファイルで続ける（切り替え中の短い空白は可。音声は途切れない）。
+  - part を分けるのは、届いたフレームの寸法か fps が今のファイルと違うときだけ（解像度・fps・形式を変えたとき、または切り替え先で同じ形式が使えないとき）。
+  - **iPhone 11 の実測（2026-11-29、フォーマット一覧と切り替えの確認）**: 自動切替カメラ（DualWide）の 16:9 は **4K は 30fps まで**（4K60 なし）。4K30 では超広角⇄広角がズームだけで切り替わる（実際のレンズ `activePrimaryConstituent` も切り替わることを確認）。単体の超広角・広角・前面はどれも 4K60 がある。→ 4K60 では単体レンズを使い、レンズ切り替えは一瞬止まる（同じファイル）。それ以外の組み合わせ（1080p60 など）は自動切替カメラでシームレス。
+- 選んだカメラの `formats` から、要求した解像度と fps を満たすものを `activeFormat` に設定し、`activeVideoMin/MaxFrameDuration` で fps を固定する。満たせない場合は一番近いもの（縦横比 16:9 を守り、fps より解像度を優先。例 4K60 が無ければ 4K30）にして、実際の値を状態として返す。同じフォーマットなら設定し直さない（映像が一瞬止まるため）。
 - **解像度は 720p / 1080p / 4K、fps は 24 / 30 / 60**。120fps と高画質モードは入れない（2026-11-28 決定）。
 - **手ぶれ補正は既定で「オフ」**（画角が狭くなるのを避けるため）。設定で off / standard / cinematic を選べる。
-- 向き: `videoRotationAngle` で横固定（既定は横向き、設定で縦も選べる）。
-- ライト: `AVCaptureDevice.torchMode` を切り替える。前面カメラ・ライトのない機種では押せない。発熱の状態になったら自動でオフにして知らせる。状態は PC と共有する（4 章 `config.torch`）。
+- 向き: `videoRotationAngle` で横固定（既定は横向き、設定で縦も選べる）。`AVCaptureDevice.RotationCoordinator` の `videoRotationAngleForHorizonLevelCapture`（端末の傾き）を見て、横向きならどちらに倒して持っても 0° / 180° のうち正立する方にする（縦向き設定なら 90° / 270°）。端末を平らに置いた・縦にしたときは直前の向きを保つ。録画中に持ち替えても正立を保つ（寸法は変わらないので同じファイル）。画面は縦固定のまま。
+- ライト: `AVCaptureDevice.torchMode` を切り替える。前面カメラ・ライトのない機種では押せない（前面に切り替えると消える）。発熱（`.serious` 以上）になったら自動でオフにして知らせる。状態は PC と共有する（4 章 `config.torch`）。
 - 画面スリープ防止: `UIApplication.shared.isIdleTimerDisabled = true`。
 - 中断（着信・バックグラウンド）は `AVCaptureSession.wasInterruptedNotification` で検知する。復帰したら再開し、録画中なら新しいパートとして続ける。iOS の制約でバックグラウンドでは撮れない。
 - 発熱: `ProcessInfo.thermalState` が `.serious` 以上でカード「高温です」と「1080p・30fpsに下げる」「続ける」を出す。`.critical` になったら自動で 1080p・30fps に下げて知らせる。
@@ -70,7 +77,13 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - `AVAssetWriter(contentType: .mpeg4Movie)` を使い、`outputFileTypeProfile = .mpeg4AppleHLS`、`preferredOutputSegmentInterval = 1 秒` で、ファイルを書かずにデリゲートで fMP4 断片（初期化セグメント + 各セグメント）を受け取る。
 - コーデック: HEVC（既定）/ H.264。ビットレートは自動（4K30 ≒ 45Mbps、4K60 ≒ 70Mbps 目安）または指定。音声は AAC 48kHz。
 - 断片は順序番号を付けて送り、**ack を受けるまで保持**する。メモリ上限（既定 256MB）を超えたらアプリの一時フォルダ（`tmp/`）に退避し、ack を受けたら即削除する。
-- 設定変更（カメラ・解像度・fps・コーデック）で録画を区切り、`part2…` として続ける（Web 版と同じ挙動）。
+- 解像度・fps・コーデックの変更、切り替え先で同じ形式が使えないとき、中断（着信など）で録画を区切り、`part2…` として続ける。レンズ・前面⇄背面の切り替えだけでは区切らない（3.1）。
+- 撮影情報（フェーズ 2 で決定。位置情報は記録しない）:
+  1. **mp4 のファイル単位のメタデータ**: 機種・アプリ名とバージョン・撮影日時・開始時のレンズ名と焦点距離（35mm 換算）・解像度・fps・コーデック。iPhone は init のヘッダー `info` で送り、サーバーが ffmpeg の再 mux で `-movflags +faststart+use_metadata_tags -map_metadata 0 -metadata …` として QuickTime の mdta キー（`com.apple.quicktime.make/model/software/creationdate`、`com.mado.lens/camera/focal_length_35mm/zoom_factor/resolution/fps/codec/os`）で書く。あとで自分で ffmpeg を通すときも `-map_metadata 0 -movflags use_metadata_tags` を付ければ残る。AVAssetWriter の HLS 断片には `metadata` が入らない（確認済み）ので、ffmpeg が無い PC では mp4 には入らず json だけになる。
+     - 焦点距離（35mm 換算）は `activeFormat.videoFieldOfView`（横の画角）と `videoZoomFactor` から、動画の横幅を 36mm とみなして `18 × zoom / tan(画角/2)` で出す。
+  2. **撮影の記録（json）**: 録画ファイルごとに同じ名前の `.json` をサーバーに保存する。`events` に時系列で: `lens`（カメラ・倍率・焦点距離）、`lens-active`（実際に映しているレンズ）、`exposure`（ISO・シャッター速度・ホワイトバランス K/tint・フォーカス位置。変化したとき、または 1 秒ごと）、`stabilization`、`orientation`（回転角）、`torch`、`connection`（iPhone から見た切断/接続、`by:"pc"` は PC から見た切断/再接続）、`thermal`、`interrupted`。各項目に `t`（そのファイルの先頭からの秒数）と `at`（iPhone の時刻 ms）。part の最初に今の状態をまとめて記録する。
+     - iPhone はセグメントのヘッダー `log`（そのセグメントの間の分）と rec-end の `log`・`duration` で送る。断片と同じく ack まで保持し、tmp にも `seg-N.log.json` として書くので、切断中・アプリ再起動後も失われない。重複したセグメントの `log` は取り込まない。
+     - サーバーは 3 秒ごとと確定時に json を書く（確定時は `complete:true`）。ビューアーの「録画したファイル」から保存できる。
 
 ### 3.3 接続が切れたときの録画
 - **録画は止めない**。まだ PC に届いていない断片は `tmp/` に置き、つながり直したら `seq` 順に送る。PC から ack が来た断片はすぐ消す。
@@ -81,9 +94,15 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.4 プレビュー系（Web カメラ用）
 - `VTCompressionSession` で H.264 をリアルタイムエンコードする（RealTime=true、AllowFrameReordering=false、キーフレーム間隔 1〜2 秒）。
-- 解像度・fps・ビットレートは録画と別に設定する（既定 1280×720 / 30fps / 3Mbps）。縮小は `VTPixelTransferSession`。
+- 解像度・fps・ビットレートは録画と別に設定する（既定 1280×720 / 30fps / 3Mbps）。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `540p30`（2Mbps）/ `720p30`（3Mbps、既定）/ `720p60`（5Mbps）/ `1080p30`（6Mbps）。縦横比はカメラのまま、短い辺を合わせる。fps はカメラのフレームを間引いて合わせる。
+- 録画系と同じカメラのフレーム（同じ向き・同じレンズ）を使う。H.264 Main、`MaxFrameDelayCount=0`。
 - キーフレームには SPS/PPS を付けて送る。ビューアーが途中から接続した時は、次のキーフレームを要求できる。
-- 送信が詰まったら古いフレームを捨てる（遅延を貯めない）。録画系とは逆の方針。
+- 送信が詰まったら古いフレームを捨てる（遅延を貯めない）。録画系とは逆の方針。具体的には:
+  - プレビューは録画とは**別の WebSocket 接続**（preview チャンネル、4 章）で送る。録画の大きな断片（4K60 で 1 個 約 9MB）の後ろで待たされないため。
+  - サーバーは受け取ったフレームごとに `preview-ack {pts}` を返す。iPhone は ack 待ちが 3 フレームを超えたら新しいフレームを捨て、次のキーフレームまで送らない（キーフレームを要求する）。1 秒返事が無いものは失われたとみなす。往復時間は遅延の目安にも使う。
+  - エンコーダーが 2 フレーム以上処理中のときもそのフレームは捨てる。
+  - サーバーはビューアーごとに、送信バッファが 1MB を超えたら次のキーフレームまで送らない。ビューアーはデコード待ちが 2 を超えたら捨ててキーフレームを要求する。
+- ビューアーが 1 つも無いときは、サーバーの `preview {enabled:false}` でエンコードを止める（電池・発熱）。
 
 ### 3.5 端末名
 - iOS 16 以降、`UIDevice.current.name` では端末名を読めない（`com.apple.developer.device-information.user-assigned-device-name` は Apple の承認が要る）。
@@ -94,12 +113,18 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 WebSocket（iPhone が `ws://<iPhone>:8765/` で待ち受け）。テキストフレームは JSON、バイナリフレームは次の形式。
 
+サーバーは同じ iPhone に **2 本**接続する（フェーズ 2）。接続したら最初に `{type:"channel", name:"main"|"preview"}` を送る（来なければ main とみなす）。
+- **main**: 録画断片・ack・設定・状態など、下の表の全部。
+- **preview**: プレビュー映像（0x03）と `preview-ack` だけ。main がつながったあとに張り、main が切れたら閉じる。同じ種類の新しい接続が来たら iPhone は古い方を閉じる。
+
 ```
 [1 byte: kind][4 bytes: ヘッダー長 N (uint32 BE)][N bytes: ヘッダー JSON][残り: ペイロード]
 kind 0x01 = 録画の初期化セグメント   header: {recId, part, mime, width, height, fps}
 kind 0x02 = 録画のセグメント         header: {recId, part, seq}
-kind 0x03 = プレビュー映像 (H.264 Annex B, 1 アクセスユニット)
-                                     header: {pts (µs), key: bool, codec: "avc1.xxxxxx", width, height}
+kind 0x03 = プレビュー映像 (H.264 Annex B, 1 アクセスユニット。preview チャンネルで送る)
+                                     header: {pts (µs), key: bool, codec: "avc1.xxxxxx", width, height,
+                                              lat (撮影→送信 ms), net (iPhone→サーバー ms の目安 = preview-ack の往復の半分)}
+                                     サーバーがビューアーへ中継するときに st (サーバーの受信時刻 ms) を足す
 kind 0x04 = プレビュー音声 (任意・後回し)
 ```
 
@@ -107,20 +132,24 @@ JSON メッセージ:
 
 | 方向 | type | 内容 |
 | --- | --- | --- |
-| iPhone → サーバー | `hello` | `{app:"mado-ios", version, device, model, cameras:[{id,label,position,hasTorch}]}` |
-| iPhone → サーバー | `status` | Web 版の status と同じ形（actual, caps, recording, uploads, error…）+ `transport`, `pendingBytes`, `thermal`, `torch` |
-| iPhone → サーバー | `rec-end` | `{recId, part, lastSeq}` |
+| iPhone → サーバー | `hello` | `{app:"mado-ios", version, device, model, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`） |
+| iPhone → サーバー | `status` | Web 版の status と同じ形（actual, caps, recording, uploads, error…）+ `transport`, `pendingBytes`, `thermal`, `torch`, `dimmed`, `preview` |
+| iPhone → サーバー | `rec-end` | `{recId, part, lastSeq, log?, duration?}` |
 | iPhone → サーバー | `config` | iPhone 側で設定を変えたとき（下と同じ形）。サーバーが保存し、ほかのビューアーに配る |
 | サーバー → iPhone | `config` | 共有設定（`data/config.json`）と同じキー + `stabilization`, `orientation`, `torch` |
 | サーバー → iPhone | `record` | `{action:"start"|"stop"}` |
 | サーバー → iPhone | `ack` | `{recId, part, seq}` |
-| サーバー → iPhone | `keyframe` | プレビューのキーフレーム要求 |
+| サーバー → iPhone | `keyframe` | プレビューのキーフレーム要求（ビューアーが来たとき・取りこぼしたとき。500ms に 1 回まで） |
+| サーバー → iPhone | `preview` | `{enabled}`。ビューアーが 1 つ以上あれば true |
+| サーバー → iPhone | `dim` | `{on}`。iPhone の画面を暗くする（黒画面）/ 戻す |
+| サーバー → iPhone | `preview-ack` | `{pts}`（preview チャンネル）。受け取ったプレビューのフレーム |
+| サーバー → iPhone | `channel` | `{name:"main"|"preview"}`。接続の最初に 1 回 |
 
 録画の送信と ack（フェーズ 1 で決定）:
 - `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
-- `status` の主な項目: `actual {width,height,frameRate,stabilization}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi"`, `thermal`, `torch`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status}` として流す（Web 版の `status` とは別）。
-- 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。
-- セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。
+- `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi"`, `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（Web 版の `status` とは別。`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
+- 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。ヘッダーの `info` はファイル単位の撮影情報（3.2）: `{make, model, machine, app, version, os, createdAt, camera, lens, zoom, focal35, width, height, fps, codec, bitrate, stabilization, rotation}`。
+- セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。ヘッダーの `log` はそのセグメントの間の撮影記録（3.2、配列）。重複したセグメントの `log` は捨てる。
 - `rec-end {recId, part, lastSeq}`（セグメントが 0 個なら `lastSeq:-1`）。サーバーは lastSeq まで書き終えたら確定し `ack {recId, part, end:true}` を返す。iPhone はこの ack を受けるまで rec-end を再送する。
 - iPhone は part の全項目が ack されるまで init を保持し、（再）接続のたびに **init → 未 ack のセグメント（seq 順）→ rec-end** の順に送り直す。
 - サーバー: 開いている part への init は重複として ack だけ返す。知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後）新しいファイル（確定済みの続きなら名前に `cont`、サーバー再起動後なら `_2` など）を作り、最初に来た seq から受け付ける。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
@@ -129,8 +158,13 @@ JSON メッセージ:
 - ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
 
 - **録画の設定は iPhone と PC で 1 つを共有する**。どちらで変えても両方に反映する。録画中は変更不可（UI で無効表示）。
+  - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる。
+  - iPhone は PC から `config` を受け取ったら、当てたあとの実際の設定を `config` で送り返す（使えないカメラ・前面のライトなどを直した値）。サーバーは差分だけを保存・配信するので往復は止まる。
+  - カメラはサーバーの `data/config.json` では `nativeDeviceId` として持ち、iPhone とは `config.deviceId` でやりとりする（Web 版の `deviceId` = ブラウザのカメラ ID とぶつけないため）。
+  - `config.webcam`: Webカメラ用の画質（3.4）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる（`/upload` と同じ考え方）。
-- サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte で JPEG/H.264 を区別する）。
+- サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte で区別: `0x03` = H.264 フレーム（上の形式 + `st`）、`0xFF` = Web 版の JPEG）。各ビューアーにはキーフレームから送る。
+- ビューアー → サーバー（`/ws`）: `setConfig {patch}`、`record {action}`（iPhone アプリがつながっていればそちらへ、無ければ Web 版カメラへ）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
 
 ## 5. サーバー（server.js）
 
@@ -140,7 +174,10 @@ JSON メッセージ:
   2. Bonjour（`_mado._tcp`）で見つけたもの
   3. USB（usbmuxd 経由）
 - 録画断片は既存の `createRecording` / `finalizeRecording` / ffmpeg 再 mux をそのまま使う。保存先は `REC_DIR`（既定は PC アプリの設定で選ぶ。iCloud Drive の中は避けるよう案内する）。
-- ビューアーの URL に `?iphone=<IP>` が付いていたら、その IP に接続する（iPhone の「共有」ボタンから開いたとき用）。
+- ビューアーの URL に `?iphone=<IP>` が付いていたら、その IP に接続する（iPhone の「共有」ボタンから開いたとき用。ビューアーが `native-connect` を送る）。
+- 録画ファイルと同じ名前の `.json`（撮影の記録、3.2）を保存する。`/api/recordings` は mp4 ごとに `json`（あれば）と `duration`（faststart 済みなら mvhd、無ければ json の値）を返し、json 単体は並べない。
+- `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
+- 旧ビューアー（Web 版カメラの詳しい設定つき）は `/viewer-web` に残す。
 - USB:
   - フェーズ 3a: libimobiledevice の `iproxy 8765 8765` を子プロセスで起動し、`ws://127.0.0.1:8765` に接続する。
   - フェーズ 3b: usbmuxd に直接つなぐ（macOS/Linux: `/var/run/usbmuxd`、Windows: `127.0.0.1:27015`。plist プロトコル）。lockdown で `DeviceName` も読む。
@@ -263,7 +300,10 @@ JSON メッセージ:
   3. Webカメラ用の映像: 画質（既定 720p・30fps）、OBS に入れる URL とコピー。
   4. 録画したファイル: 一覧（名前・サイズ・日時・長さ、再生・保存）、保存先、「フォルダを開く」。
 - 接続待ち: 映像の場所に「iPhone の Mado を開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
-- WebCodecs の `VideoDecoder` で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は JPEG 中継にフォールバック。遅延の目安を出す（iPhone の pts とサーバー受信時刻から）。
+- WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は JPEG 中継にフォールバック（**未実装**。今は「このブラウザでは表示できません」と出す）。
+- 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（`st` と、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。
+- 「録画したファイル」の各項目に「再生」「保存」「撮影の記録 (json)」。
+- 「録画の設定」には、要求した形式がそのカメラで使えないとき・実際の値が違うとき・背面レンズの切り替えがシームレスでないとき（`actual.seamless=false`）の注意を出す。
 - Web 版 `camera.html` からのカメラも引き続き表示できる（予備）。
 
 ## 10. フェーズと完了条件

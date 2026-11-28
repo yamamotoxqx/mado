@@ -75,7 +75,8 @@ struct CameraView: View {
                           selection: Binding(get: { model.settings.deviceId }, set: { model.selectCamera($0) }))
             }
             HStack(spacing: 10) {
-                RoundIconButton(icon: "bolt", label: "ライト", enabled: false) {}   // ライトはフェーズ 2b
+                RoundIconButton(icon: model.settings.torch ? "bolt.fill" : "bolt", label: "ライト",
+                                enabled: model.currentCameraHasTorch, on: model.settings.torch) { model.toggleTorch() }
                 RoundIconButton(icon: "moon", label: "黒画面") { model.dim() }
                 recordButton
                 RoundIconButton(icon: "gearshape", label: "設定") { model.showSettings = true }
@@ -83,7 +84,7 @@ struct CameraView: View {
             HStack {
                 Text(footerLeft).monospacedDigit()
                 Spacer()
-                Text("PC表示なし")   // プレビューはフェーズ 2
+                Text(model.previewActive ? "PC表示 \(model.settings.webcam.label)" : "PC表示なし")
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.muted)

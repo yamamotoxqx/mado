@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ビューアー (Web 版) - Mado</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="viewer">
+  <div class="stage" id="stage">
+    <video id="remote" playsinline autoplay muted></video>
+    <canvas id="jpeg" class="hidden"></canvas>
+    <div class="placeholder" id="placeholder">カメラの接続を待っています…<br><span class="small">iPhone で /camera を開き「カメラを開始」をタップしてください</span></div>
+    <div class="overlay">
+      <span class="pill"><span class="dot" id="camDot"></span><span id="camText">カメラ未接続</span></span>
+      <span class="pill" id="statPill">—</span>
+      <span class="pill hidden" id="recBadge"><span class="dot bad blink"></span>REC <span id="recBadgeTime"></span></span>
+    </div>
+    <div class="controls">
+      <button id="muteBtn">🔇 ミュート中</button>
+      <button id="refreshBtn" title="プレビューを再接続">↻</button>
+      <button id="fsBtn" title="全画面">⛶</button>
+    </div>
+  </div>
+
+  <aside class="side">
+    <h1>Mado</h1>
+    <div class="row small muted" style="justify-content:flex-start;gap:12px">
+      <span><span class="dot" id="srvDot"></span> サーバー</span>
+      <span id="viewerCount">視聴 0</span>
+      <span id="ffmpegInfo"></span>
+    </div>
+    <div id="errBox" class="errbox hidden"></div>
+
+    <h2>iPhone アプリ (Mado)</h2>
+    <div class="card">
+      <div class="row">
+        <label class="field"><span>iPhone の IP</span><input type="text" id="nativeIp" placeholder="192.168.1.23" inputmode="decimal" autocomplete="off"></label>
+        <button id="nativeBtn" style="flex:0 0 auto">つなぐ</button>
+      </div>
+      <div class="small muted"><span class="dot" id="nativeDot"></span> <span id="nativeText">未設定</span></div>
+      <div class="small muted" id="nativeDetail"></div>
+    </div>
+
+    <h2>録画 (サーバーに保存)</h2>
+    <div class="card">
+      <div class="row">
+        <div class="recinfo" id="recTime">00:00:00</div>
+        <button class="recbtn" id="recBtn" style="flex:0 0 auto"><span class="ico"></span><span id="recLabel">録画開始</span></button>
+      </div>
+      <div class="small muted" id="recDetail">停止中</div>
+      <div class="uploads" id="uploads"></div>
+    </div>
+
+    <h2>カメラ</h2>
+    <label class="field"><span>使用するカメラ</span><select id="deviceSel"></select></label>
+    <div class="row">
+      <label class="field"><span>録画解像度</span><select id="resSel"></select></label>
+      <label class="field"><span>フレームレート</span><select id="fpsSel"></select></label>
+    </div>
+    <div id="actualWarn" class="warnbox hidden"></div>
+    <div class="row">
+      <label class="field"><span>コーデック</span><select id="codecSel"></select></label>
+      <label class="field"><span>ビットレート Mbps (0=自動)</span><input type="number" id="brInput" min="0" max="200" step="1"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="audioChk"> マイク音声</label>
+    <p class="hint" id="capsInfo"></p>
+    <p class="hint">録画中に変更すると、ファイルが区切られて続きが新しいファイルに保存されます。</p>
+
+    <h2>リアルタイム表示</h2>
+    <label class="field"><span>方式</span>
+      <select id="modeSel">
+        <option value="webrtc">WebRTC (低遅延・推奨)</option>
+        <option value="jpeg">JPEG 中継 (WebRTC が繋がらない時用)</option>
+      </select>
+    </label>
+    <div class="row">
+      <label class="field"><span>表示の画質 (縦)</span><select id="phSel"></select></label>
+      <label class="field"><span>表示 fps</span><select id="pfSel"></select></label>
+    </div>
+    <div class="row">
+      <label class="field" id="pbField"><span>表示ビットレート Mbps</span><input type="number" id="pbInput" min="0.1" max="20" step="0.1"></label>
+      <label class="field hidden" id="jqField"><span>JPEG 画質 (0.1〜1)</span><input type="number" id="jqInput" min="0.1" max="1" step="0.05"></label>
+    </div>
+    <p class="hint">表示の画質は録画には影響しません。録画は常に上の「録画解像度」で保存されます。</p>
+
+    <h2>録画ファイル</h2>
+    <div class="small muted" id="recDir"></div>
+    <div class="reclist" id="recList"><div class="muted">なし</div></div>
+
+    <h2>OBS で使う</h2>
+    <p class="hint">ブラウザソースに <code id="obsUrl"></code> を指定すると映像だけを表示します。「OBSで音声を制御」をオンにすると音声も取り込めます。</p>
+  </aside>
+</div>
+
+<script src="/common.js"></script>
+<script src="/viewer-web.js"></script>
+</body>
+</html>

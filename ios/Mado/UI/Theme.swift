@@ -180,14 +180,15 @@ struct RoundIconButton: View {
     let icon: String
     var label: String
     var enabled = true
+    var on = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(on ? Theme.onAccent : Theme.ink)
                 .frame(width: 44, height: 44)
-                .background(Theme.surface2, in: Circle())
+                .background(on ? Theme.accent : Theme.surface2, in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

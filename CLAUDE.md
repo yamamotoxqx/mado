@@ -10,6 +10,8 @@ server.js            Node.js サーバー (HTTP 8080 / HTTPS 8443)。録画受�
 public/              ブラウザ側
   camera.html/js     iPhone Safari 用の送信ページ (Web 版。ネイティブ版完成後も予備として残す)
   viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用
+  viewer.css         ビューアーの見た目 (Kasane すみ)。style.css は Web 版 (camera / index / viewer-web) 用
+  viewer-web.html/js 旧ビューアー (Web 版カメラの詳しい設定つき。予備)
   common.js style.css index.html
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。フェーズ 5a で作る
@@ -23,7 +25,8 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 
 - サーバー起動: `npm install && npm start` (保存先変更: `REC_DIR=~/Movies/Mado npm start`)
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
-- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成を確認。swift と ffmpeg が要る)
+- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成・プレビュー中継・設定共有・撮影情報を確認。swift と ffmpeg が要る)
+- 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 構文チェック: `node --check server.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`

@@ -1,22 +1,53 @@
 import Foundation
 import Network
+import QuartzCore
 
 /// iPhone 側の WebSocket サーバー (SPEC 2・4)。ws://<iPhone>:8765/ で待ち受け、Bonjour で _mado._tcp を告知する。
-/// PC のサーバーが接続してくる。接続は 1 本だけ (新しい接続が来たら古いものを閉じる)。
+/// PC のサーバーが接続してくる。接続は 2 本:
+/// - main: 録画断片・ack・設定・状態。最初に {type:"channel", name:"main"} が来る (来なければ main とみなす)
+/// - preview: Webカメラ用の映像 (kind 0x03) だけ。最初に {type:"channel", name:"preview"} が来る
+/// 録画の大きな断片の後ろでプレビューが待たされないよう、TCP を分けている。同じ種類の新しい接続が来たら古い方を閉じる。
 final class CameraServer {
     static let port: NWEndpoint.Port = 8765
     static let maxInFlight = 4
+    /// プレビューで ack を待たずに送ってよいフレーム数 (これを超えたら捨てる = 遅延を貯めない)
+    static let previewWindow = 3
 
     private let queue = DispatchQueue(label: "mado.net")
     private var listener: NWListener?
     private var conn: NWConnection?
+    private var previewConn: NWConnection?
+    private var pending: [ObjectIdentifier: NWConnection] = [:]
     private var inFlight = 0
     private let outbox: Outbox
 
+    // プレビューの送信状態 (queue でだけ触る)
+    private var previewSent: [(pts: Int64, at: CFTimeInterval)] = []
+    private var previewNeedsKey = true
+    private var rttMs: Double = 0
+    private var statFrames = 0
+    private var statBytes = 0
+    private var statDropped = 0
+    private var statAt = CACurrentMediaTime()
+    private var stats = PreviewStats()
+
+    struct PreviewStats {
+        var fps = 0.0
+        var kbps = 0.0
+        var dropped = 0
+        var rttMs = 0.0
+        var width = 0
+        var height = 0
+    }
+
     /// 接続状態が変わった (メインスレッドで呼ぶ)
     var onConnectedChange: ((Bool) -> Void)?
+    /// プレビューの接続が変わった (メインスレッドで呼ぶ)
+    var onPreviewChannel: ((Bool) -> Void)?
     /// ack 以外の JSON を受け取った (メインスレッドで呼ぶ)
     var onMessage: (([String: Any]) -> Void)?
+    /// プレビューを捨てたのでキーフレームが要る (任意のスレッド)
+    var onNeedKeyframe: (() -> Void)?
     /// 接続したときに送る hello (setHello で更新)
     private var hello: [String: Any] = [:]
     /// 待ち受けのエラー (メインスレッドで呼ぶ)
@@ -34,6 +65,17 @@ final class CameraServer {
     func start() {
         queue.async { self.startListener() }
     }
+
+    /// プレビューの送信状況 (status 用)
+    var previewStats: PreviewStats {
+        queue.sync {
+            var s = stats
+            if previewConn == nil || CACurrentMediaTime() - statAt > 2.5 { s.fps = 0; s.kbps = 0 }
+            return s
+        }
+    }
+
+    var hasPreviewChannel: Bool { queue.sync { previewConn != nil } }
 
     private func startListener() {
         guard listener == nil else { return }
@@ -75,20 +117,17 @@ final class CameraServer {
         }
     }
 
+    /// 新しい接続。最初のメッセージ (channel) で main か preview かを決める
     private func accept(_ c: NWConnection) {
-        if let old = conn { old.stateUpdateHandler = nil; old.cancel() }
-        conn = c
-        inFlight = 0
+        let key = ObjectIdentifier(c)
+        pending[key] = c
         c.stateUpdateHandler = { [weak self, weak c] state in
-            guard let self, let c, c === self.conn else { return }
+            guard let self, let c else { return }
             switch state {
             case .ready:
-                self.outbox.resetSendState()
-                DispatchQueue.main.async { self.onConnectedChange?(true) }
-                if !self.hello.isEmpty { self.sendJSON(self.hello) }
-                self.receive(on: c)
-                self.pump()
+                if self.pending[key] != nil { self.receive(on: c) }
             case .failed, .cancelled:
+                self.pending[key] = nil
                 self.dropConnection(c)
             default: break
             }
@@ -96,7 +135,35 @@ final class CameraServer {
         c.start(queue: queue)
     }
 
+    private func becomeMain(_ c: NWConnection) {
+        if let old = conn, old !== c { old.stateUpdateHandler = nil; old.cancel() }
+        conn = c
+        inFlight = 0
+        outbox.resetSendState()
+        DispatchQueue.main.async { self.onConnectedChange?(true) }
+        if !hello.isEmpty { sendJSON(hello) }
+        pump()
+    }
+
+    private func becomePreview(_ c: NWConnection) {
+        if let old = previewConn, old !== c { old.stateUpdateHandler = nil; old.cancel() }
+        previewConn = c
+        previewSent.removeAll()
+        previewNeedsKey = true
+        onNeedKeyframe?()
+        DispatchQueue.main.async { self.onPreviewChannel?(true) }
+    }
+
     private func dropConnection(_ c: NWConnection) {
+        if c === previewConn {
+            previewConn = nil
+            previewSent.removeAll()
+            c.stateUpdateHandler = nil
+            c.cancel()
+            stats = PreviewStats()
+            DispatchQueue.main.async { self.onPreviewChannel?(false) }
+            return
+        }
         guard c === conn else { return }
         conn = nil
         inFlight = 0
@@ -104,30 +171,45 @@ final class CameraServer {
         c.cancel()
         outbox.spillAll()
         DispatchQueue.main.async { self.onConnectedChange?(false) }
+        // main が切れたら preview も閉じる (サーバーが両方つなぎ直す)
+        if let p = previewConn { dropConnection(p) }
     }
 
     private func receive(on c: NWConnection) {
         c.receiveMessage { [weak self] data, context, _, error in
             guard let self else { return }
-            if error != nil { self.dropConnection(c); return }
+            if error != nil { self.pending[ObjectIdentifier(c)] = nil; self.dropConnection(c); return }
             if let meta = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata {
-                if meta.opcode == .close { self.dropConnection(c); return }
+                if meta.opcode == .close { self.pending[ObjectIdentifier(c)] = nil; self.dropConnection(c); return }
                 if meta.opcode == .text, let data,
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    self.handle(obj)
+                    self.handle(obj, from: c)
                 }
             }
-            if c === self.conn { self.receive(on: c) }
+            if c === self.conn || c === self.previewConn || self.pending[ObjectIdentifier(c)] != nil { self.receive(on: c) }
         }
     }
 
-    private func handle(_ m: [String: Any]) {
-        if m["type"] as? String == "ack" {
+    private func handle(_ m: [String: Any], from c: NWConnection) {
+        let type = m["type"] as? String
+        if pending.removeValue(forKey: ObjectIdentifier(c)) != nil {
+            if type == "channel", m["name"] as? String == "preview" { becomePreview(c); return }
+            becomeMain(c)
+            if type == "channel" { return }
+        }
+        switch type {
+        case "ack":
             outbox.handleAck(m)
             pump()
-            return
+        case "preview-ack":
+            if let pts = (m["pts"] as? NSNumber)?.int64Value, let i = previewSent.firstIndex(where: { $0.pts == pts }) {
+                let rtt = (CACurrentMediaTime() - previewSent[i].at) * 1000
+                rttMs = rttMs == 0 ? rtt : rttMs * 0.8 + rtt * 0.2
+                previewSent.removeFirst(i + 1)   // それより前のものも届いている
+            }
+        default:
+            DispatchQueue.main.async { self.onMessage?(m) }
         }
-        DispatchQueue.main.async { self.onMessage?(m) }
     }
 
     /// 送信待ちを順に送る (in-flight は最大 4 個)
@@ -146,9 +228,9 @@ final class CameraServer {
         let meta = NWProtocolWebSocket.Metadata(opcode: opcode)
         let ctx = NWConnection.ContentContext(identifier: "mado", metadata: [meta])
         c.send(content: data, contentContext: ctx, isComplete: true, completion: .contentProcessed { [weak self] error in
-            guard let self, c === self.conn else { return }
+            guard let self, c === self.conn || c === self.previewConn else { return }
             if error != nil { self.dropConnection(c); return }
-            if counted { self.inFlight = max(0, self.inFlight - 1); self.pump() }
+            if counted && c === self.conn { self.inFlight = max(0, self.inFlight - 1); self.pump() }
         })
     }
 
@@ -159,5 +241,52 @@ final class CameraServer {
                   let d = try? JSONSerialization.data(withJSONObject: obj) else { return }
             self.send(d, opcode: .text, on: c, counted: false)
         }
+    }
+
+    // MARK: プレビュー (SPEC 3.4: 詰まったら古いフレームを捨てる)
+
+    /// エンコード済みのフレームを送る。ack 待ちが previewWindow を超えていたら捨て、次のキーフレームまで送らない
+    func sendPreview(_ f: PreviewEncoder.Frame) {
+        queue.async {
+            guard let c = self.previewConn, c.state == .ready else { return }
+            let now = CACurrentMediaTime()
+            self.previewSent.removeAll { now - $0.at > 1.0 }   // 1 秒返事が無いものは失われたとみなす
+            if self.previewNeedsKey && !f.key { self.countDrop(); return }
+            if self.previewSent.count >= Self.previewWindow {
+                self.countDrop()
+                self.previewNeedsKey = true
+                self.onNeedKeyframe?()
+                return
+            }
+            self.previewNeedsKey = false
+            let h: [String: Any] = ["pts": f.ptsMicros, "key": f.key, "codec": f.codec, "width": f.width, "height": f.height,
+                                    "lat": f.latencyMs, "net": Int((self.rttMs / 2).rounded())]
+            let frame = Outbox.frame(kind: 0x03, header: h, payload: f.data)
+            self.previewSent.append((f.ptsMicros, now))
+            self.send(frame, opcode: .binary, on: c, counted: false)
+            self.statFrames += 1
+            self.statBytes += frame.count
+            self.stats.width = f.width
+            self.stats.height = f.height
+            self.updateStats(now)
+        }
+    }
+
+    private func countDrop() {
+        statDropped += 1
+        updateStats(CACurrentMediaTime())
+    }
+
+    private func updateStats(_ now: CFTimeInterval) {
+        let dt = now - statAt
+        guard dt >= 1 else { return }
+        stats.fps = Double(statFrames) / dt
+        stats.kbps = Double(statBytes) * 8 / dt / 1000
+        stats.dropped += statDropped
+        stats.rttMs = rttMs
+        statFrames = 0
+        statBytes = 0
+        statDropped = 0
+        statAt = now
     }
 }

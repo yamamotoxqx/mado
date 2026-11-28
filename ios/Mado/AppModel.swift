@@ -20,14 +20,17 @@ final class AppModel: ObservableObject {
     @Published var listenerError: String?
     @Published var showSettings = false
     @Published var now = Date()
+    /// PC にプレビューを送っているか (撮影画面の「PC表示 720p」)
+    @Published var previewActive = false
 
     let outbox: Outbox
     let camera: CameraController
     let server: CameraServer
 
     private var recId: String?
-    private var pendingConfig: [String: Any]?
     private var timer: Timer?
+    private var previewChannel = false
+    private var previewWanted = true   // サーバーの {type:"preview", enabled}。ビューアーが 1 つも無ければ false
     private var started = false
     private var savedBrightness: CGFloat = 0.5
 
@@ -44,15 +47,24 @@ final class AppModel: ObservableObject {
         server = CameraServer(outbox: outbox)
         pendingBytes = outbox.pendingBytes
 
-        camera.onActual = { [weak self] a in self?.actual = a }
+        camera.onActual = { [weak self] a in self?.actualChanged(a) }
         camera.onError = { [weak self] e in self?.lastError = e }
         server.onConnectedChange = { [weak self] c in
             guard let self else { return }
             self.connected = c
-            if c { self.lastError = nil }
+            if c { self.lastError = nil; self.previewWanted = true }
+            self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
         }
+        server.onPreviewChannel = { [weak self] on in self?.previewChannel = on; self?.updatePreview() }
         server.onMessage = { [weak self] m in self?.handle(m) }
         server.onListenerError = { [weak self] e in self?.listenerError = e }
+        // プレビュー: エンコード → 送信。送信側で捨てたら次はキーフレーム
+        let encoder = camera.preview
+        camera.preview.onFrame = { [weak server] f in server?.sendPreview(f) }
+        server.onNeedKeyframe = { [weak encoder] in encoder?.requestKeyframe() }
+        NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.thermalChanged() }
+        }
         updateHello()
     }
 
@@ -93,6 +105,9 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         camera.apply(settings)
         server.start()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-madoDumpFormats") { camera.dumpFormats() }
+        #endif
         wifiAddress = DeviceInfo.wifiAddress
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -104,6 +119,7 @@ final class AppModel: ObservableObject {
     private func tick() {
         now = Date()
         pendingBytes = outbox.pendingBytes
+        previewActive = server.previewStats.fps > 0
         if !connected { wifiAddress = DeviceInfo.wifiAddress }
         if isRecording, DeviceInfo.freeBytes < Self.minFreeBytes {
             stopRecording()
@@ -140,25 +156,35 @@ final class AppModel: ObservableObject {
         camera.stopRecording()
         recStartedAt = nil
         recId = nil
-        if let c = pendingConfig { pendingConfig = nil; applyRemoteConfig(c) }
         if connected { server.sendJSON(statusJSON()) }
     }
 
     // MARK: 設定
 
-    /// iPhone で設定を変えた (録画中はカメラ切替だけ)
+    /// iPhone で設定を変えた (録画中はカメラ切替・ライト・Webカメラの画質だけ)
     func update(_ change: (inout RecSettings) -> Void) {
         var s = settings
         change(&s)
+        fixTorch(&s)
         guard s != settings else { return }
-        if isRecording, s.resolution != settings.resolution || s.fps != settings.fps || s.codec != settings.codec { return }
+        if isRecording, s.recordingKeysDiffer(from: settings) { return }
         settings = s
         s.save()
         camera.apply(s)
+        updatePreview()
         server.sendJSON(["type": "config", "config": s.asConfig])
     }
 
     func selectCamera(_ id: String) { update { $0.deviceId = id } }
+
+    func toggleTorch() { update { $0.torch.toggle() } }
+
+    /// 今のカメラにライトが無ければ消す (前面など)
+    private func fixTorch(_ s: inout RecSettings) {
+        if s.torch, camera.option(s.deviceId)?.hasTorch != true { s.torch = false }
+    }
+
+    var currentCameraHasTorch: Bool { camera.option(settings.deviceId)?.hasTorch == true }
 
     /// 接続待ちの「切り替え」: 単体レンズと前面を順に
     func cycleCamera() {
@@ -168,13 +194,44 @@ final class AppModel: ObservableObject {
         selectCamera(list[(i + 1) % list.count].id)
     }
 
+    /// PC からの設定。録画中は録画の項目を変えない。最後に iPhone の実際の設定を送り返す (設定を 1 つに保つ。SPEC 4)
     private func applyRemoteConfig(_ c: [String: Any]) {
-        if isRecording { pendingConfig = c; return }   // 録画中は変えない (終わったら当てる)
-        let s = settings.merged(with: c, cameraIds: Set(cameras.map(\.id)))
-        guard s != settings else { return }
-        settings = s
-        s.save()
-        camera.apply(s)
+        var s = settings.merged(with: c, cameraIds: Set(cameras.map(\.id)))
+        if isRecording {
+            s.resolution = settings.resolution; s.fps = settings.fps; s.codec = settings.codec
+            s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
+        }
+        fixTorch(&s)
+        if s != settings {
+            settings = s
+            s.save()
+            camera.apply(s)
+            updatePreview()
+        }
+        server.sendJSON(["type": "config", "config": s.asConfig])
+    }
+
+    // MARK: プレビュー (SPEC 3.4)
+
+    private func updatePreview() {
+        camera.setPreview(enabled: previewChannel && previewWanted, quality: settings.webcam)
+    }
+
+    // MARK: 発熱 (SPEC 3.1)
+
+    private func thermalChanged() {
+        camera.logEvent(["type": "thermal", "state": DeviceInfo.thermal])
+        let t = ProcessInfo.processInfo.thermalState
+        if (t == .serious || t == .critical) && settings.torch {
+            update { $0.torch = false }
+            notice = "高温のためライトを消しました"
+        }
+        if connected { server.sendJSON(statusJSON()) }
+    }
+
+    private func actualChanged(_ a: CameraActual) {
+        actual = a
+        if connected { server.sendJSON(statusJSON()) }
     }
 
     // MARK: 黒画面 (SPEC 8)
@@ -212,13 +269,21 @@ final class AppModel: ObservableObject {
             if let c = m["config"] as? [String: Any] { applyRemoteConfig(c) }
         case "record":
             (m["action"] as? String) == "stop" ? stopRecording() : startRecording()
+        case "keyframe":
+            camera.preview.requestKeyframe()
+        case "preview":
+            previewWanted = (m["enabled"] as? Bool) ?? true
+            updatePreview()
+        case "dim":
+            if (m["on"] as? Bool) ?? true { if !dimmed { dim() } } else if dimmed { undim() }
         default: break
         }
     }
 
     private func updateHello() {
         let cams: [[String: Any]] = cameras.map {
-            ["id": $0.id, "label": $0.label, "position": $0.position == .front ? "front" : "back", "hasTorch": $0.hasTorch]
+            ["id": $0.id, "label": $0.label, "detail": $0.detail, "position": $0.position == .front ? "front" : "back",
+             "hasTorch": $0.hasTorch, "modes": $0.modes]
         }
         server.setHello(["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "device": DeviceInfo.modelName,
                          "model": DeviceInfo.machine, "cameras": cams])
@@ -227,17 +292,22 @@ final class AppModel: ObservableObject {
     private func statusJSON() -> [String: Any] {
         var recording: Any = NSNull()
         if let id = recId, let t = recStartedAt { recording = ["recId": id, "startedAt": Int(t.timeIntervalSince1970 * 1000)] }
+        let p = server.previewStats
         return [
             "type": "status",
-            "actual": ["width": actual.width, "height": actual.height, "frameRate": actual.fps, "stabilization": actual.stabilization],
+            "actual": ["width": actual.width, "height": actual.height, "frameRate": actual.fps, "stabilization": actual.stabilization,
+                       "lens": actual.lens, "zoom": Double(actual.zoom), "focal35": actual.focal35, "rotation": actual.rotation, "seamless": actual.seamless],
             "caps": ["width": actual.maxWidth, "frameRate": actual.maxFps],
             "camera": actual.cameraId,
             "codec": settings.codec.rawValue,
             "recording": recording,
-            "pendingBytes": pendingBytes,
+            "pendingBytes": outbox.pendingBytes,
             "transport": "wifi",
             "thermal": DeviceInfo.thermal,
-            "torch": false,
+            "torch": actual.torch,
+            "dimmed": dimmed,
+            "preview": ["width": p.width, "height": p.height, "fps": (p.fps * 10).rounded() / 10, "kbps": Int(p.kbps),
+                        "dropped": p.dropped, "rttMs": Int(p.rttMs.rounded()), "quality": settings.webcam.rawValue],
             "freeBytes": DeviceInfo.freeBytes,
             "error": lastError ?? NSNull(),
         ]

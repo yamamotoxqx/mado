@@ -2,7 +2,9 @@
 // iPhone アプリ Mado の代わりに録画断片を送り、server.js の受信を確かめるテスト。
 //   npm run test:native
 // 確認: hello/config、init・セグメントの ack、重複 seq、欠けの破棄、切断 → 再接続後の再送、
-//       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (cont)、ビューアーへの状態配信。
+//       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (cont)、ビューアーへの状態配信、
+//       (フェーズ 2) main / preview の 2 本の接続、プレビューの中継と preview-ack、設定の共有 (deviceId ↔ nativeDeviceId)、
+//       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -39,14 +41,22 @@ function frame(kind, header, payload) {
 
 // ---------------------------------------------------------------- 偽 iPhone
 const wss = new WebSocketServer({ port: PORT });
-let phone = null;               // 今の接続
-const inbox = [];               // 受け取った JSON
+let phone = null;               // 今の main 接続
+let pvSock = null;              // 今の preview 接続
+const inbox = [];               // main で受け取った JSON
+const pvInbox = [];             // preview で受け取った JSON
 let waiters = [];
 wss.on('connection', ws => {
-  phone = ws;
+  let role = null;              // 最初のメッセージ {type:'channel'} で決まる
   ws.on('message', (d, bin) => {
     if (bin) return;
     const m = JSON.parse(d);
+    if (!role) {
+      role = m.type === 'channel' && m.name === 'preview' ? 'preview' : 'main';
+      if (role === 'preview') pvSock = ws; else phone = ws;
+      if (m.type === 'channel') return;
+    }
+    if (role === 'preview') { pvInbox.push(m); return; }
     inbox.push(m);
     waiters = waiters.filter(w => !(w.pred(m) && (w.resolve(m), true)));
   });
@@ -108,32 +118,70 @@ async function waitFile(pred, ms = 15000) {
   ws.send(JSON.stringify({ type: 'config', config: { resolution: '4k', fps: 60, codec: 'hevc', deviceId: 'back-ultrawide' } }));
   await sleep(300);
   const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
-  ok(saved.resolution === '4k' && saved.fps === 60 && saved.deviceId === 'back-ultrawide', 'iPhone からの config が data/config.json に保存された');
+  ok(saved.resolution === '4k' && saved.fps === 60 && saved.nativeDeviceId === 'back-ultrawide', 'iPhone からの config が data/config.json に保存された (カメラは nativeDeviceId)');
+  ok(saved.deviceId === '', 'Web 版の deviceId は iPhone のカメラ ID で上書きされない');
 
   // ビューアーから見えるか
   const viewer = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
   const vmsgs = [];
-  viewer.on('message', d => vmsgs.push(JSON.parse(d)));
+  const vbins = [];
+  viewer.on('message', (d, bin) => { if (bin) vbins.push(d); else vmsgs.push(JSON.parse(d)); });
   await new Promise(r => viewer.on('open', r));
   viewer.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
   ws.send(JSON.stringify({ type: 'status', pendingBytes: 1234, actual: { width: 3840, height: 2160, frameRate: 60 } }));
   await sleep(300);
-  const srv = vmsgs.find(m => m.type === 'server');
+  const srv = [...vmsgs].reverse().find(m => m.type === 'server');
   ok(srv && srv.native && srv.native.connected && srv.native.device === 'Test iPhone', 'ビューアーに接続状態 (native.connected) が届く');
   ok(vmsgs.some(m => m.type === 'native-status' && m.status && m.status.pendingBytes === 1234), 'ビューアーに native-status が届く');
 
+  console.log('\n[1b] プレビュー (2 本目の接続) と操作の転送');
+  ok(await waitMsg(m => m.type === 'preview' && m.enabled === true).then(() => true, () => false), 'ビューアーが来たら preview {enabled:true} が届く');
+  ok(await waitMsg(m => m.type === 'keyframe').then(() => true, () => false), 'ビューアーが来たらキーフレームを要求される');
+  for (let i = 0; i < 50 && !pvSock; i++) await sleep(100);
+  ok(!!pvSock, 'サーバーが preview の接続を張った ({type:"channel", name:"preview"})');
+  const AU = Buffer.from([0, 0, 0, 1, 0x67, 0x4d, 0x40, 0x1f, 0, 0, 0, 1, 0x68, 0xee, 0, 0, 0, 1, 0x65, 0x88]);
+  pvSock.send(frame(3, { pts: 1000, key: false, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+  pvSock.send(frame(3, { pts: 2000, key: true, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+  await sleep(300);
+  ok(pvInbox.some(m => m.type === 'preview-ack' && m.pts === 2000), 'プレビューのフレームに preview-ack {pts} が返る');
+  const vb = vbins.map(b => Buffer.from(b)).filter(b => b[0] === 3);
+  const vh = vb.map(b => JSON.parse(b.subarray(5, 5 + b.readUInt32BE(1)).toString()));
+  ok(vb.length === 1 && vh[0].pts === 2000 && vh[0].key === true && typeof vh[0].st === 'number', 'ビューアーにはキーフレームから中継される (サーバー時刻 st 付き、その前の差分フレームは捨てる)');
+  ok(vb.length === 1 && vb[0].subarray(vb[0].length - AU.length).equals(AU), '中継した映像データが同じ');
+  viewer.send(JSON.stringify({ type: 'setConfig', patch: { nativeDeviceId: 'front', torch: true } }));
+  const cfg2 = await waitMsg(m => m.type === 'config' && m.config.deviceId === 'front').catch(() => null);
+  ok(cfg2 && cfg2.config.torch === true, 'ビューアーで変えたカメラ・ライトが iPhone に config.deviceId / torch として届く');
+  viewer.send(JSON.stringify({ type: 'dim', on: true }));
+  viewer.send(JSON.stringify({ type: 'record', action: 'start' }));
+  ok(await waitMsg(m => m.type === 'dim' && m.on === true).then(() => true, () => false), '「暗くする」が iPhone に届く');
+  ok(await waitMsg(m => m.type === 'record' && m.action === 'start').then(() => true, () => false), '録画開始が iPhone に届く');
+  ws.send(JSON.stringify({ type: 'status', recording: { recId: 'x', startedAt: Date.now() }, pendingBytes: 0 }));
+  await sleep(200);
+  vmsgs.length = 0;
+  viewer.send(JSON.stringify({ type: 'setConfig', patch: { resolution: '720p', nativeDeviceId: 'back-wide' } }));
+  await sleep(300);
+  const cfgNow = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
+  ok(vmsgs.some(m => m.type === 'error') && cfgNow.resolution === '4k', '録画中は解像度を変えられない (エラーを返す)');
+  ok(cfgNow.nativeDeviceId === 'back-wide', '録画中もカメラの切り替えはできる');
+  ws.send(JSON.stringify({ type: 'status', recording: null, pendingBytes: 0 }));
+  await sleep(100);
+
   console.log('\n[2] init とセグメントの ack、重複、欠け');
   const R = 'rec-test-1';
-  ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4; codecs="hvc1"', width: 1280, height: 720, fps: 30 }, INIT));
+  const INFO = { make: 'Apple', model: 'iPhone 11', app: 'Mado', version: 'test', createdAt: '2026-11-29T10:00:00+09:00',
+    camera: 'back-ultrawide', lens: '超広角', zoom: 1, focal35: 13, width: 1280, height: 720, fps: 30, codec: 'hevc' };
+  ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4; codecs="hvc1"', width: 1280, height: 720, fps: 30, info: INFO }, INIT));
   await waitMsg(ackOf(R, 1, 'init', true));
   ok(true, 'init の ack');
-  for (let i = 0; i < 3; i++) ws.send(frame(2, { recId: R, part: 1, seq: i }, SEGS[i]));
+  for (let i = 0; i < 3; i++) {
+    ws.send(frame(2, { recId: R, part: 1, seq: i, log: [{ type: 'exposure', iso: 100 + i, shutter: '1/60', t: i, at: Date.now() }] }, SEGS[i]));
+  }
   for (let i = 0; i < 3; i++) await waitMsg(ackOf(R, 1, 'seq', i));
   ok(true, 'seq 0〜2 の ack');
   const file = await waitFile(n => n.endsWith('.mp4'));
   const sizeBefore = fs.statSync(file).size;
   ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT)); // init の重複
-  ws.send(frame(2, { recId: R, part: 1, seq: 1 }, SEGS[1])); // セグメントの重複
+  ws.send(frame(2, { recId: R, part: 1, seq: 1, log: [{ type: 'exposure', iso: 999, t: 1 }] }, SEGS[1])); // セグメントの重複 (記録も取り込まない)
   await waitMsg(ackOf(R, 1, 'init', true));
   await waitMsg(ackOf(R, 1, 'seq', 1));
   await sleep(200);
@@ -150,8 +198,8 @@ async function waitFile(pred, ms = 15000) {
   ok(true, `サーバーが再接続した (${Date.now() - t0} ms)`);
   // iPhone の再送手順: init → 未 ack のセグメント → rec-end
   ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
-  for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R, part: 1, seq: i }, SEGS[i]));
-  ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1 }));
+  for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R, part: 1, seq: i, log: i === 4 ? [{ type: 'lens', camera: 'back-wide', label: '広角', zoomFactor: 2, t: 4 }] : undefined }, SEGS[i]));
+  ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1, duration: 6.0, log: [{ type: 'thermal', state: 'fair', t: 5.9 }] }));
   await waitMsg(ackOf(R, 1, 'init', true));
   for (let i = 3; i < SEGS.length; i++) await waitMsg(ackOf(R, 1, 'seq', i));
   ok(true, `seq 3〜${SEGS.length - 1} の ack (3 は重複だった可能性あり)`);
@@ -169,6 +217,25 @@ async function waitFile(pred, ms = 15000) {
   ok(p && Math.abs(Number(p.format.duration) - 6) < 0.5, `長さ ${p && p.format.duration} 秒`);
   const whole = fs.readFileSync(file);
   ok(whole.indexOf('moov') < whole.indexOf('mdat') && whole.indexOf('moof') === -1, '再 mux 済み (moof なし、moov が mdat より前 = faststart)');
+  const tags = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', file]).stdout).format.tags || {};
+  ok(tags['com.apple.quicktime.model'] === 'iPhone 11' && tags['com.mado.lens'] === '超広角' && tags['com.mado.focal_length_35mm'] === '13'
+    && tags['com.apple.quicktime.software'] === 'Mado test' && tags['com.mado.resolution'] === '1280x720',
+    `mp4 に撮影情報のメタデータ (機種 ${tags['com.apple.quicktime.model']}, レンズ ${tags['com.mado.lens']}, ${tags['com.mado.focal_length_35mm']}mm)`);
+  const re = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-map', '0', '-c', 'copy', '-map_metadata', '0', '-movflags', 'use_metadata_tags', path.join(WORK, 'again.mp4')]);
+  const tags2 = re.status === 0 ? JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', path.join(WORK, 'again.mp4')]).stdout).format.tags || {} : {};
+  ok(tags2['com.mado.lens'] === '超広角', 'ffmpeg でもう一度 mux しても (-movflags use_metadata_tags) メタデータが残る');
+  const jsonFile = file.replace(/\.mp4$/, '.json');
+  const J = fs.existsSync(jsonFile) ? JSON.parse(fs.readFileSync(jsonFile, 'utf8')) : null;
+  ok(!!J && J.complete === true && J.info.lens === '超広角' && J.duration === 6, `同じ名前の .json がある (${path.basename(jsonFile)})`);
+  const types = J ? J.events.map(e => e.type) : [];
+  ok(J && J.events.filter(e => e.type === 'exposure').length === 3 && !J.events.some(e => e.iso === 999), '記録: 露出 3 件 (重複セグメントの分は入らない)');
+  ok(types.includes('lens') && types.includes('thermal'), '記録: レンズの切り替えと rec-end の分 (発熱) が入る');
+  ok(J && J.events.some(e => e.type === 'connection' && e.state === 'lost' && e.by === 'pc') && J.events.some(e => e.type === 'connection' && e.state === 'restored'),
+    '記録: PC 側で見た切断と再接続が入る');
+  const list = await (await fetch(`http://127.0.0.1:${HTTP_PORT}/api/recordings`)).json();
+  const item = list.find(x => x.name === path.basename(file));
+  ok(item && item.json === path.basename(jsonFile) && Math.abs(item.duration - 6) < 0.5 && !list.some(x => x.name.endsWith('.json')),
+    `/api/recordings に json と長さ (${item && item.duration} 秒) が載り、json 単体は並ばない`);
   const dupEnd = waitMsg(ackOf(R, 1, 'end', true), 2000);
   ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1 }));
   ok(!!(await dupEnd.catch(() => null)), '確定後の rec-end の再送にも ack を返す');
@@ -190,7 +257,7 @@ async function waitFile(pred, ms = 15000) {
   for (let i = 3; i < SEGS.length; i++) await waitMsg(ackOf(R2, 2, 'seq', i));
   await waitMsg(ackOf(R2, 2, 'end', true), 10000);
   await sleep(1500);
-  const files = fs.readdirSync(REC_DIR).filter(n => n.includes('part2'));
+  const files = fs.readdirSync(REC_DIR).filter(n => n.includes('part2') && n.endsWith('.mp4'));
   ok(files.length === 2, `part2 が 2 ファイル (停止前 + 続き): ${files.join(', ')}`);
   for (const f of files) {
     const q = probe(path.join(REC_DIR, f));

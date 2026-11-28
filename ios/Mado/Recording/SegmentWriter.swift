@@ -2,10 +2,15 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 /// 1 つの part を fMP4 断片にする (SPEC 3.2)。ファイルは書かず、デリゲートで受け取った断片を Outbox に渡す。
-/// 状態はキャプチャのキューと AVAssetWriter のコールバックからだけ触る (seq は lock で守る)
+/// 状態はキャプチャのキューと AVAssetWriter のコールバックからだけ触る (seq と記録は lock で守る)
+///
+/// 撮影の記録 (log) は、次に出てくるセグメントのヘッダーに載せる。最後のセグメント以降の分は rec-end に載せる。
 final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
     let recId: String
     let part: Int
+    let width: Int
+    let height: Int
+    let fps: Int
     private let outbox: Outbox
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
@@ -14,13 +19,19 @@ final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable 
     private var nextSeq = 0
     private var started = false
     private var finishing = false
-    private let meta: Outbox.Meta
+    private var meta: Outbox.Meta
+    private var events: [[String: Any]] = []
+    private var startPTS: CMTime = .invalid
+    private var lastPTS: CMTime = .invalid
     private(set) var error: Error?
 
-    /// 最初の映像フレームの寸法で作る
-    init?(recId: String, part: Int, width: Int, height: Int, fps: Int, settings: RecSettings, audio: Bool, outbox: Outbox) {
+    /// 最初の映像フレームの寸法で作る。info はファイル単位の撮影情報 (SPEC 3.2)
+    init?(recId: String, part: Int, width: Int, height: Int, fps: Int, settings: RecSettings, audio: Bool, info: [String: Any], outbox: Outbox) {
         self.recId = recId
         self.part = part
+        self.width = width
+        self.height = height
+        self.fps = fps
         self.outbox = outbox
         let w = AVAssetWriter(contentType: UTType(AVFileType.mp4.rawValue)!)
         w.outputFileTypeProfile = .mpeg4AppleHLS
@@ -54,8 +65,9 @@ final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable 
         }
 
         let codecTag = codec == .hevc ? "hvc1" : "avc1"
+        let infoJSON = (try? JSONSerialization.data(withJSONObject: info)).map { String(decoding: $0, as: UTF8.self) }
         meta = Outbox.Meta(recId: recId, part: part, mime: "video/mp4; codecs=\"\(codecTag),mp4a.40.2\"",
-                           width: width, height: height, fps: fps, createdAt: Date().timeIntervalSince1970)
+                           width: width, height: height, fps: fps, createdAt: Date().timeIntervalSince1970, info: infoJSON)
         super.init()
         w.delegate = self
     }
@@ -63,20 +75,35 @@ final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable 
     /// キャプチャのキューから呼ぶ
     func appendVideo(_ sb: CMSampleBuffer) {
         if finishing { return }
+        let t = CMSampleBufferGetPresentationTimeStamp(sb)
         if !started {
-            let t = CMSampleBufferGetPresentationTimeStamp(sb)
             writer.initialSegmentStartTime = t
             guard writer.startWriting() else { error = writer.error; finishing = true; return }
             writer.startSession(atSourceTime: t)
+            lock.lock(); startPTS = t; lock.unlock()
             started = true
         }
         if writer.status == .failed { error = writer.error; return }
-        if videoInput.isReadyForMoreMediaData { videoInput.append(sb) }
+        if videoInput.isReadyForMoreMediaData {
+            videoInput.append(sb)
+            lock.lock(); lastPTS = t; lock.unlock()
+        }
     }
 
     func appendAudio(_ sb: CMSampleBuffer) {
         guard started, !finishing, let a = audioInput, writer.status == .writing, a.isReadyForMoreMediaData else { return }
         a.append(sb)
+    }
+
+    /// 撮影の記録を 1 件足す (どのスレッドからでも)。t はこのファイルの先頭からの秒数 (ホストクロック基準)
+    func log(_ event: [String: Any], hostTime: CMTime = CMClockGetTime(CMClockGetHostTimeClock())) {
+        var e = event
+        lock.lock()
+        let t = startPTS.isValid ? max(0, (hostTime - startPTS).seconds) : 0
+        e["t"] = (t * 1000).rounded() / 1000
+        e["at"] = Int64(Date().timeIntervalSince1970 * 1000)
+        events.append(e)
+        lock.unlock()
     }
 
     /// 終わらせる。最後の断片を出し終えたら Outbox に rec-end を積む
@@ -97,9 +124,21 @@ final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable 
         }
     }
 
+    private func takeEvents() -> Data? {
+        // lock 済みで呼ぶ
+        guard !events.isEmpty else { return nil }
+        let d = try? JSONSerialization.data(withJSONObject: events)
+        events.removeAll()
+        return d
+    }
+
     private func endPart() {
-        lock.lock(); let last = nextSeq - 1; lock.unlock()
-        outbox.endPart(recId: recId, part: part, lastSeq: last)
+        lock.lock()
+        let last = nextSeq - 1
+        let log = takeEvents()
+        let dur = startPTS.isValid && lastPTS.isValid ? (lastPTS - startPTS).seconds + 1 / Double(max(1, fps)) : nil
+        lock.unlock()
+        outbox.endPart(recId: recId, part: part, lastSeq: last, log: log, duration: dur)
     }
 
     // MARK: AVAssetWriterDelegate
@@ -109,8 +148,8 @@ final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable 
         case .initialization:
             outbox.beginPart(meta: meta, initData: segmentData)
         case .separable:
-            lock.lock(); let seq = nextSeq; nextSeq += 1; lock.unlock()
-            outbox.addSegment(recId: recId, part: part, seq: seq, data: segmentData)
+            lock.lock(); let seq = nextSeq; nextSeq += 1; let log = takeEvents(); lock.unlock()
+            outbox.addSegment(recId: recId, part: part, seq: seq, data: segmentData, log: log)
         @unknown default:
             break
         }
