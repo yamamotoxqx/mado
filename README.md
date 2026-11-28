@@ -1,91 +1,173 @@
-# Mado
+<p align="center">
+  <img src="docs/design/icon/AppIcon-light.png" width="120" alt="Mado のアイコン">
+</p>
 
-iPhone の Safari でページを開くだけで、カメラ映像を
+<h1 align="center">Mado</h1>
 
-- **リアルタイム表示**: 低遅延 (WebRTC、画質は控えめ) で別のページから確認
-- **録画**: フル画質 (最大 4K) をサーバーの指定フォルダに保存 (遅延あり・iPhone には保存しない)
+<p align="center">iPhone のカメラを、PC への高画質録画と PC の Web カメラの両方に使う自作システム</p>
 
-できる Web アプリです。サーバーは Node.js だけで動くので macOS / Linux / Windows のどれでも使えます。
+---
+
+## Mado でできること
+
+- **録画**: 最大 4K / 60fps のフル画質を PC に保存する。iPhone には送り終えた録画を残さない。
+- **Web カメラ**: 低遅延の映像を PC に表示し、OBS などを通して Zoom / Discord のカメラとして使う。
+- **どちらからでも操作**: カメラ切替・解像度・fps・録画開始/停止・ライトを iPhone と PC のブラウザーのどちらからでも操作できる。設定は 1 つを共有する。
+- **つなぎ方を選べる**: Wi-Fi・有線 LAN・USB 直結。
+- **ローカルだけで動く**: 同じ LAN と USB の中だけ。クラウドやアカウントは使わない。
+
+| iPhone (録画中) | PC ビューアー |
+| --- | --- |
+| <img src="docs/design/MadoCamera.png" width="260" alt="iPhone の撮影画面"> | <img src="docs/design/MadoViewer.png" width="520" alt="PC ビューアー"> |
+
+画像はデザイン案です (`docs/design/`)。実装はフェーズごとに近づけています。
+
+## しくみ
+
+```
+iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバー → のちに Tauri アプリ)
+  録画系: AVAssetWriter → fMP4 断片  ──録画──▶  順番に書き込み・ack → recordings/*.mp4
+  プレビュー系: H.264 低遅延          ──映像──▶  ビューアーへ中継
+  WebSocket サーバー (8765, _mado._tcp) ◀─操作──  ビューアー (http://localhost:8080/)
+                                                 └ Webカメラ用の画面 → OBS → 仮想カメラ
+```
+
+- iPhone アプリが常に WebSocket サーバーになり、PC 側から接続しにいきます。Wi-Fi でも USB でも、違いは「どこに TCP 接続するか」だけです。
+- 録画データは順序番号付きで送り、PC から ack が来るまで iPhone が保持します。接続が切れても録画は止めず、つながり直したら残りを送ります。
+- 録画とプレビューは別々にエンコードするので、録画は高画質、プレビューは低遅延にできます。
+
+詳しい設計は [docs/SPEC.md](docs/SPEC.md) (仕様の正) を見てください。
+
+## いまの状態
+
+| フェーズ | 内容 | 状態 |
+| --- | --- | --- |
+| 0 | 準備 (名前の統一・git・道具の確認) | 済み |
+| 1 | iPhone アプリ最小版 + PC で録画を受け取る (Wi-Fi、IP 手入力) | 済み (実機で 1080p60 / 4K30 / 4K60 を確認) |
+| 2 | プレビュー (H.264 + WebCodecs) + ブラウザーからの操作 + 新しい PC ビューアー | 作業中 |
+| 2b | iPhone の残りの画面 (ようこそ・使い方・設定の全項目・発熱・ライト・共有) | これから |
+| 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | これから |
+| 4a | OBS で Web カメラ化 | これから |
+| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | これから |
+| 4b | Mac 用の仮想カメラ (有料の Apple Developer Program が要る見込み) | 未定 |
+
+完了条件は SPEC.md の 10 章、各フェーズで Claude Code に渡す指示文は [docs/PROMPTS.md](docs/PROMPTS.md) にあります。
 
 ## 必要なもの
 
+- iPhone (iOS 17 以上。開発は iPhone 11 で確認)
+- Mac (iPhone アプリのビルドに Xcode が要る。PC サーバーは macOS / Windows / Linux で動く)
 - Node.js 18 以上
-- (推奨) ffmpeg — 録画終了後に無劣化で再mux し、シークや再生時間の表示を安定させます。無くても録画はできます。
-  - macOS: `brew install ffmpeg` / Ubuntu: `sudo apt install ffmpeg` / Windows: `winget install ffmpeg`
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
+- ffmpeg (推奨。録画を確定するときに再 mux する) — `brew install ffmpeg`
+- Apple ID (無料で可。下の「無料の Apple ID での注意」を参照)
 
-## 起動
+## セットアップ
+
+### 1. PC のサーバーを起動する
 
 ```bash
 npm install
 npm start
 ```
 
-起動するとターミナルに URL と QR コードが出ます。
+保存先を変えるとき:
+
+```bash
+REC_DIR=~/Movies/Mado npm start
+```
+
+iCloud Drive の中は避けてください (書き込みが詰まることがあります)。
+
+### 2. iPhone アプリを入れる
+
+初回だけ:
+
+1. Xcode → Settings → Accounts に Apple ID を追加する。
+2. iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオンにする。
+3. `ios/Local.xcconfig` を作り、Team ID と Bundle ID を書く (Git 管理しない)。
+
+```bash
+cp ios/Local.xcconfig.example ios/Local.xcconfig   # 中の説明に従って書き換える
+```
+
+ビルドしてインストール:
+
+```bash
+cd ios && xcodegen generate && cd ..
+xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build
+xcrun devicectl list devices                                   # iPhone の ID を調べる
+xcrun devicectl device install app --device <ID> <ビルドされた Mado.app のパス>
+```
+
+初めて起動するときは、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼します。
+
+### 3. つなぐ
+
+1. iPhone で Mado を開き、カメラ・マイク・ローカルネットワークを許可する。接続待ちの画面に iPhone の IP が出る。
+2. PC で接続する。どちらか:
+   - 起動時に指定: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
+   - ビューアー `http://localhost:8080/viewer` の入力欄に iPhone の IP を入れる
+3. iPhone の撮影画面で「録画開始」。録画は PC の `recordings/` に mp4 で届く。
+
+PC と iPhone は同じネットワークにつないでください。macOS のファイアウォールの確認が出たら許可します。
+
+## 主な URL
 
 | 用途 | URL |
 | --- | --- |
-| iPhone (カメラ送信) | `https://<サーバーのIP>:8443/camera` |
-| PC (確認・操作) | `http://<サーバーのIP>:8080/viewer` |
-| OBS ブラウザソース | `http://localhost:8080/viewer?clean=1` |
+| PC ビューアー (確認・操作) | `http://<PC のアドレス>:8080/viewer` |
+| Webカメラ用の画面 (OBS のブラウザソース) | `http://localhost:8080/viewer?clean=1` |
+| Web 版の送信ページ (予備) | `https://<PC のアドレス>:8443/camera` |
 
-### iPhone で初めて開くとき
-
-自己署名証明書を使うため「この接続ではプライバシーが保護されません」と表示されます。
-**詳細を表示 → このWebサイトを閲覧** で進み、「カメラを開始」をタップしてカメラ・マイクを許可してください。
-(Safari でカメラを使うには HTTPS が必須なので、証明書は初回起動時に自動生成しています。)
-
-警告を出したくない場合は [mkcert](https://github.com/FiloSottile/mkcert) などで証明書を作り、iPhone にルート証明書をインストールしたうえで次のように指定します。
-
-```bash
-TLS_CERT=./mycert.pem TLS_KEY=./mykey.pem npm start
-```
-
-## 使い方
-
-- **カメラ切替**: 前面 / 背面広角 / 超広角 / 望遠 など、Safari が見せるカメラから選べます (iPhone 側の「切替」ボタンでも順送り)。
-- **録画解像度・fps**: 720p / 1080p / 4K、24〜60fps。要求どおりにならない組み合わせ (例: 機種によっては 4K60) のときは実際の値と警告が表示されます。
-- **コーデック・ビットレート**: 自動 (H.264) / HEVC / VP9 (端末が対応しているもののみ)。ビットレート 0 は自動 (4K30 で 45Mbps など)。
-- **録画中に設定を変えた場合**: その時点でファイルを区切り、続きを `_part2` などの新しいファイルに保存します。
-- **リアルタイム表示の画質**: 縦解像度・fps・ビットレートを録画とは別に設定できます。WebRTC が繋がらない環境 (別ネットワーク越しなど) では「JPEG 中継」に切り替えるとサーバー経由で表示できます。
-- **黒画面**: iPhone 側の「黒画面」で画面を真っ黒にでき、発熱・電池消費を少し抑えられます (送信・録画は継続)。
-
-## 録画の仕組み
-
-1. iPhone の MediaRecorder がフル画質で 1 秒ごとにチャンクを作る
-2. 録画専用の WebSocket でサーバーへ順番に送信 (サーバーが受け取った分だけ iPhone のメモリから消す)
-3. 回線が細くて送信が追いつかなくても、iPhone 側で溜めながら順に送り続ける (iPhone の画面に「未送信 ○MB」と表示)
-4. 接続が切れても自動で再接続し、未着のチャンクから再送 (5 分以内)
-5. 停止後、ffmpeg があれば `-c copy` で再mux して完成
-
-保存先は既定で `./recordings`。変更するには:
-
-```bash
-REC_DIR=/mnt/storage/camera npm start
-# または
-node server.js --rec-dir /mnt/storage/camera
-```
-
-ファイル名の例: `20261128-174512_3840x2160_30fps.mp4`
-
-## 設定一覧 (環境変数 / 引数)
+## 設定 (環境変数 / 引数)
 
 | 環境変数 | 引数 | 既定値 | 内容 |
 | --- | --- | --- | --- |
-| `HTTPS_PORT` | `--https-port` | 8443 | HTTPS ポート (iPhone 用) |
-| `HTTP_PORT` | `--http-port` | 8080 | HTTP ポート (ビューアー・OBS 用、0 で無効) |
 | `REC_DIR` | `--rec-dir` | `./recordings` | 録画の保存先 |
-| `REMUX` | `--remux` | auto | `off` で再mux しない |
+| `NATIVE_CAMERA` | | | iPhone の Mado の接続先 (`192.168.x.x:8765`) |
+| `HTTP_PORT` | `--http-port` | 8080 | ビューアー・OBS 用 (0 で無効) |
+| `HTTPS_PORT` | `--https-port` | 8443 | Web 版の送信ページ用 |
+| `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json`) の保存先 |
+| `REMUX` | `--remux` | auto | `off` で再 mux しない |
 | `FFMPEG_PATH` | | `ffmpeg` | ffmpeg の場所 |
-| `TLS_CERT` / `TLS_KEY` | | (自動生成) | 自前の証明書 |
-| `ICE_SERVERS` | | `[]` | 例: `[{"urls":"stun:stun.l.google.com:19302"}]` |
+| `TLS_CERT` / `TLS_KEY` | | (自動生成) | Web 版用の自前の証明書 |
+| `ICE_SERVERS` | | `[]` | Web 版の WebRTC 用 (LAN 内なら不要) |
 
-画面で変更した設定は `data/config.json` に保存され、次回も引き継がれます。
+## 無料の Apple ID での注意
 
-## 注意点
+Mado は有料の Apple Developer Program なしで使える範囲で作っています。
 
-- 送信中は Safari を前面にして画面を点けたままにしてください。他のアプリに切り替える・ロックすると iOS がカメラを止めます (戻ると自動で再開し、録画は新しい part に続きます)。
-  設定 → 画面表示と明るさ → 自動ロック を「なし」にしておくと安心です。
-- 4K・60fps が使えるかは iPhone の機種と iOS / Safari のバージョン次第です。実際の解像度は画面に表示されます。
-- 4K で長時間録画すると iPhone が熱くなりやすいです。充電しながら、ケースを外すなどしてください。
-- このサーバーには認証がありません。LAN 内で使うか、外部公開する場合はリバースプロキシで認証をかけてください。
-- ファイアウォールで 8443 / 8080 を許可してください (macOS は初回起動時のダイアログ、Windows は Defender の許可)。
+- 実機に入れたアプリは **7 日で起動できなくなります**。ビルドして入れ直せば直り、設定は消えません。
+- 無料の Apple ID で同時に入れられる自作アプリは 3 つまで。App ID は 7 日に 10 個までしか作れないので、**Bundle ID は一度決めたら変えない**でください。
+- Mado が使う機能 (カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket) はすべて無料で使えます。
+- 有料登録が要るのは、7 日ごとの入れ直しをやめたいとき、Mac 用の仮想カメラ (4b)、PC アプリの公証です。
+
+## Web 版 (予備)
+
+iPhone の Safari で `https://<PC のアドレス>:8443/camera` を開くだけでも送信できます (`public/camera.*`)。アプリを入れられないときの予備として残しています。
+
+- 自己署名証明書のため初回は警告が出ます。「詳細を表示 → このWebサイトを閲覧」で進みます。
+- 1080p60 などが出ない、USB 直結ができない、Safari を前面に出し続ける必要がある、などの制約があります。
+
+## フォルダ構成
+
+```
+server.js      PC のサーバー (録画受信・iPhone への接続・ビューアー配信)
+public/        ブラウザー側 (ビューアー、Web 版の送信ページ)
+ios/           iPhone アプリ (Swift / SwiftUI、XcodeGen)。詳しくは ios/README.md
+desktop/       PC アプリ (Tauri、フェーズ 5a で作る)
+docs/SPEC.md   設計書 (仕様の正)
+docs/PROMPTS.md フェーズごとの Claude Code への指示文
+docs/design/   デザインの書き出し画像 (一覧は docs/design/README.md)
+test/          サーバーのテスト (npm run test:native)
+```
+
+## 開発
+
+```bash
+npm run test:native   # 偽の iPhone で ack・重複・再接続・mp4 生成を確認 (swift と ffmpeg が要る)
+node --check server.js && for f in public/*.js; do node --check "$f"; done
+```
+
+開発のルールは [CLAUDE.md](CLAUDE.md) にあります。
