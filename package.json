@@ -1,0 +1,18 @@
+{
+  "name": "mado",
+  "version": "1.0.0",
+  "description": "iPhoneのカメラを低遅延プレビュー＋サーバー側4K録画するWebアプリ",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "qrcode-terminal": "^0.12.0",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.23.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}

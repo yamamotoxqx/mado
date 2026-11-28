@@ -1,0 +1,42 @@
+# docs/design
+
+claude.ai のキャンバス「Mado デザイン」から書き出した画像。2026-11-28 書き出し。
+正はキャンバス (https://claude.ai/artifact/37VF2BQX9eoK8mmSH69ix9)。画面を変えたらここも差し替える。
+
+- 映像の部分はダミーの枠。数値・ファイル名・IP は仮の値。
+- 画像は実寸より大きく書き出している (iPhone 画面は 390×844pt を約 1.7 倍)。寸法は SPEC 7 章のトークンを正とする。
+- スクロールする画面 (設定・PC ビューアー) は、最初に見える範囲だけ写っている。続きの項目は SPEC 8.3 / 9 章を見る。
+
+## iPhone アプリ
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoLaunch.png / MadoLaunchDark.png | 起動画面 | 1 |
+| MadoPermission.png | はじめての許可 | 1 |
+| MadoDenied.png | カメラが使えない | 1 |
+| MadoConnect.png / MadoConnectDark.png | 接続待ち | 1 |
+| MadoCameraIdle.png | 撮影画面・待機中 | 1 |
+| MadoCamera.png / MadoCameraDark.png | 撮影画面・録画中 | 1 |
+| MadoCameraLost.png | 撮影画面・再接続中 | 1 |
+| MadoDim.png | 黒画面 | 1 |
+| MadoSettings.png / MadoSettingsDark.png | 設定 | 2b (フェーズ 1 は解像度・fps・形式だけ) |
+| MadoCameraHot.png | 撮影画面・発熱 | 2b |
+| MadoWelcome.png | ようこそ | 2b |
+| MadoGuide.png / MadoGuideWindows.png | 使い方 (Mac / Windows) | 2b |
+
+## PC
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoViewer.png / MadoViewerDark.png | ビューアー・録画中 | 2 |
+| MadoViewerWaiting.png | ビューアー・接続待ち | 2 |
+| MadoServerApp.png | PC アプリの窓とメニューバー / トレイ | 5a |
+
+## アイコン
+
+| ファイル | 中身 |
+| --- | --- |
+| MadoIcon.png | アイコンのデザイン一覧 (参考) |
+| icon/AppIcon-light.png / -dark.png / -tinted.png | AppIcon 用 1024×1024 (角丸なし・透過なし)。Asset Catalog にそのまま入れる |
+| icon/logo-mark-light.svg / -dark.svg | アプリ内ロゴ (線 7)。SwiftUI では Shape で描くか、SVG を PDF にして Asset Catalog に入れる |
+| icon/*.svg | 上の PNG の元データ |

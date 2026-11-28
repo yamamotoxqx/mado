@@ -1,0 +1,9 @@
+node_modules/
+recordings/
+cert/
+data/
+ios/*.xcodeproj
+ios/Local.xcconfig
+DerivedData/
+desktop/target/
+.DS_Store
