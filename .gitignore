@@ -7,3 +7,4 @@ ios/Local.xcconfig
 DerivedData/
 desktop/target/
 .DS_Store
+build/

@@ -144,6 +144,9 @@ function renderStatus() {
   $('placeholder').classList.toggle('hidden', !!hasPicture);
   if (camOn && !hasPicture && mode === 'webrtc' && S.pc && S.pc.connectionState === 'failed') {
     $('placeholder').innerHTML = 'WebRTC で接続できませんでした。<br><span class="small">同じネットワークか確認するか、「方式」を JPEG 中継に変えてください。</span>';
+  } else if (!hasPicture && !camOn && S.server.native && S.server.native.connected) {
+    // iPhone アプリ (ネイティブ) の映像表示はフェーズ 2
+    $('placeholder').innerHTML = 'iPhone アプリと接続中<br><span class="small">録画は iPhone の「録画開始」で PC に保存されます。この画面での映像表示は準備中です。</span>';
   } else if (!hasPicture) {
     $('placeholder').innerHTML = camOn ? '映像を受信中…' : 'カメラの接続を待っています…<br><span class="small">iPhone で /camera を開き「カメラを開始」をタップしてください</span>';
   }
