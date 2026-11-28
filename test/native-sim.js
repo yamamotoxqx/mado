@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// iPhone アプリ Mado の代わりに録画断片を送り、server.js の受信を確かめるテスト。
+//   npm run test:native
+// 確認: hello/config、init・セグメントの ack、重複 seq、欠けの破棄、切断 → 再接続後の再送、
+//       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (cont)、ビューアーへの状態配信。
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { WebSocketServer, WebSocket } = require('ws');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = 18765;
+const HTTP_PORT = 18080;
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-test-'));
+const REC_DIR = path.join(WORK, 'rec');
+const DATA_DIR = path.join(WORK, 'data');
+const FX = path.join(WORK, 'fx');
+
+let failures = 0;
+function ok(cond, msg) { console.log(`${cond ? '  ✓' : '  ✗'} ${msg}`); if (!cond) failures++; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- 断片を用意
+console.log('fMP4 断片を作成 (test/make-fmp4.swift) …');
+const mk = spawnSync('swift', [path.join(__dirname, 'make-fmp4.swift'), FX, '6', '1280', '720', '30', 'hevc'], { stdio: ['ignore', 'pipe', 'pipe'] });
+if (mk.status !== 0) { console.error(mk.stderr.toString()); process.exit(1); }
+const INIT = fs.readFileSync(path.join(FX, 'init.mp4'));
+const SEGS = fs.readdirSync(FX).filter(n => n.startsWith('seg-')).sort().map(n => fs.readFileSync(path.join(FX, n)));
+console.log(`  init ${INIT.length} B, セグメント ${SEGS.length} 個`);
+
+function frame(kind, header, payload) {
+  const h = Buffer.from(JSON.stringify(header));
+  const b = Buffer.alloc(5);
+  b[0] = kind; b.writeUInt32BE(h.length, 1);
+  return Buffer.concat([b, h, payload]);
+}
+
+// ---------------------------------------------------------------- 偽 iPhone
+const wss = new WebSocketServer({ port: PORT });
+let phone = null;               // 今の接続
+const inbox = [];               // 受け取った JSON
+let waiters = [];
+wss.on('connection', ws => {
+  phone = ws;
+  ws.on('message', (d, bin) => {
+    if (bin) return;
+    const m = JSON.parse(d);
+    inbox.push(m);
+    waiters = waiters.filter(w => !(w.pred(m) && (w.resolve(m), true)));
+  });
+});
+function waitMsg(pred, ms = 5000) {
+  const hit = inbox.find(pred);
+  if (hit) { inbox.splice(inbox.indexOf(hit), 1); return Promise.resolve(hit); }
+  return new Promise((resolve, reject) => {
+    const w = { pred, resolve: m => { clearTimeout(t); inbox.splice(inbox.indexOf(m), 1); resolve(m); } };
+    const t = setTimeout(() => { waiters = waiters.filter(x => x !== w); reject(new Error('timeout')); }, ms);
+    waiters.push(w);
+  });
+}
+async function waitConnection(prev, ms = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { if (phone && phone !== prev && phone.readyState === WebSocket.OPEN) return phone; await sleep(50); }
+  throw new Error('サーバーが接続してこない');
+}
+const ackOf = (recId, part, key, val) => m => m.type === 'ack' && m.recId === recId && m.part === part && m[key] === val;
+
+// ---------------------------------------------------------------- サーバー
+let server = null;
+function startServer() {
+  server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    env: { ...process.env, NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT), HTTPS_PORT: '18443' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));
+  server.stderr.on('data', d => process.stdout.write('[server:err] ' + d));
+}
+function stopServer() {
+  return new Promise(r => { server.once('exit', r); server.kill('SIGINT'); setTimeout(() => server.kill('SIGINT'), 100); });
+}
+
+function probe(file) {
+  const r = spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,nb_read_frames:format=duration', '-of', 'json', file]);
+  if (r.status !== 0) return null;
+  return JSON.parse(r.stdout);
+}
+async function waitFile(pred, ms = 15000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const f = fs.existsSync(REC_DIR) && fs.readdirSync(REC_DIR).find(n => pred(n) && !n.includes('remux-tmp'));
+    if (f) return path.join(REC_DIR, f);
+    await sleep(100);
+  }
+  return null;
+}
+
+(async () => {
+  startServer();
+
+  console.log('\n[1] 接続と hello / config');
+  let ws = await waitConnection(null);
+  ok(true, 'サーバーが NATIVE_CAMERA へ接続した');
+  ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+  const cfg = await waitMsg(m => m.type === 'config');
+  ok(cfg.config && cfg.config.resolution && cfg.config.stabilization === 'off', `config を受信 (resolution=${cfg.config.resolution}, stabilization=${cfg.config.stabilization})`);
+  ws.send(JSON.stringify({ type: 'config', config: { resolution: '4k', fps: 60, codec: 'hevc', deviceId: 'back-ultrawide' } }));
+  await sleep(300);
+  const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
+  ok(saved.resolution === '4k' && saved.fps === 60 && saved.deviceId === 'back-ultrawide', 'iPhone からの config が data/config.json に保存された');
+
+  // ビューアーから見えるか
+  const viewer = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+  const vmsgs = [];
+  viewer.on('message', d => vmsgs.push(JSON.parse(d)));
+  await new Promise(r => viewer.on('open', r));
+  viewer.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
+  ws.send(JSON.stringify({ type: 'status', pendingBytes: 1234, actual: { width: 3840, height: 2160, frameRate: 60 } }));
+  await sleep(300);
+  const srv = vmsgs.find(m => m.type === 'server');
+  ok(srv && srv.native && srv.native.connected && srv.native.device === 'Test iPhone', 'ビューアーに接続状態 (native.connected) が届く');
+  ok(vmsgs.some(m => m.type === 'native-status' && m.status && m.status.pendingBytes === 1234), 'ビューアーに native-status が届く');
+
+  console.log('\n[2] init とセグメントの ack、重複、欠け');
+  const R = 'rec-test-1';
+  ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4; codecs="hvc1"', width: 1280, height: 720, fps: 30 }, INIT));
+  await waitMsg(ackOf(R, 1, 'init', true));
+  ok(true, 'init の ack');
+  for (let i = 0; i < 3; i++) ws.send(frame(2, { recId: R, part: 1, seq: i }, SEGS[i]));
+  for (let i = 0; i < 3; i++) await waitMsg(ackOf(R, 1, 'seq', i));
+  ok(true, 'seq 0〜2 の ack');
+  const file = await waitFile(n => n.endsWith('.mp4'));
+  const sizeBefore = fs.statSync(file).size;
+  ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT)); // init の重複
+  ws.send(frame(2, { recId: R, part: 1, seq: 1 }, SEGS[1])); // セグメントの重複
+  await waitMsg(ackOf(R, 1, 'init', true));
+  await waitMsg(ackOf(R, 1, 'seq', 1));
+  await sleep(200);
+  ok(fs.statSync(file).size === sizeBefore, '重複した init / seq は ack だけ返して書き込まない');
+  ws.send(frame(2, { recId: R, part: 1, seq: 5 }, SEGS[5])); // 欠け (3,4 が無い)
+  let gapAck = await waitMsg(ackOf(R, 1, 'seq', 5), 700).catch(() => null);
+  ok(!gapAck, '欠けた seq (5) は ack しない');
+
+  console.log('\n[3] 切断 → サーバーが再接続 → 未 ack 分を再送');
+  ws.send(frame(2, { recId: R, part: 1, seq: 3 }, SEGS[3]));
+  ws.terminate(); // ack を受け取る前に切る想定
+  const t0 = Date.now();
+  ws = await waitConnection(ws);
+  ok(true, `サーバーが再接続した (${Date.now() - t0} ms)`);
+  // iPhone の再送手順: init → 未 ack のセグメント → rec-end
+  ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+  for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R, part: 1, seq: i }, SEGS[i]));
+  ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1 }));
+  await waitMsg(ackOf(R, 1, 'init', true));
+  for (let i = 3; i < SEGS.length; i++) await waitMsg(ackOf(R, 1, 'seq', i));
+  ok(true, `seq 3〜${SEGS.length - 1} の ack (3 は重複だった可能性あり)`);
+  await waitMsg(ackOf(R, 1, 'end', true), 10000);
+  ok(true, 'rec-end の ack');
+
+  console.log('\n[4] 確定した mp4');
+  await sleep(1500); // 再 mux を待つ
+  const p = probe(file);
+  const v = p && p.streams.find(s => s.codec_type === 'video');
+  const a = p && p.streams.find(s => s.codec_type === 'audio');
+  ok(!!p, `ffprobe で読める: ${path.basename(file)}`);
+  ok(v && Number(v.nb_read_frames) === 180, `映像フレーム数 ${v && v.nb_read_frames} (期待 180 = 6 秒 × 30fps、欠けなし)`);
+  ok(a && Number(a.nb_read_frames) > 250, `音声あり (${a && a.nb_read_frames} フレーム)`);
+  ok(p && Math.abs(Number(p.format.duration) - 6) < 0.5, `長さ ${p && p.format.duration} 秒`);
+  const whole = fs.readFileSync(file);
+  ok(whole.indexOf('moov') < whole.indexOf('mdat') && whole.indexOf('moof') === -1, '再 mux 済み (moof なし、moov が mdat より前 = faststart)');
+  const dupEnd = waitMsg(ackOf(R, 1, 'end', true), 2000);
+  ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1 }));
+  ok(!!(await dupEnd.catch(() => null)), '確定後の rec-end の再送にも ack を返す');
+
+  console.log('\n[5] サーバー再起動をまたいだ続き');
+  const R2 = 'rec-test-2';
+  ws.send(frame(1, { recId: R2, part: 2, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+  await waitMsg(ackOf(R2, 2, 'init', true));
+  for (let i = 0; i < 3; i++) ws.send(frame(2, { recId: R2, part: 2, seq: i }, SEGS[i]));
+  for (let i = 0; i < 3; i++) await waitMsg(ackOf(R2, 2, 'seq', i));
+  await stopServer();
+  ok(true, 'サーバーを停止 (受信済み分は確定される)');
+  startServer();
+  ws = await waitConnection(ws, 15000);
+  ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+  ws.send(frame(1, { recId: R2, part: 2, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+  for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R2, part: 2, seq: i }, SEGS[i]));
+  ws.send(JSON.stringify({ type: 'rec-end', recId: R2, part: 2, lastSeq: SEGS.length - 1 }));
+  for (let i = 3; i < SEGS.length; i++) await waitMsg(ackOf(R2, 2, 'seq', i));
+  await waitMsg(ackOf(R2, 2, 'end', true), 10000);
+  await sleep(1500);
+  const files = fs.readdirSync(REC_DIR).filter(n => n.includes('part2'));
+  ok(files.length === 2, `part2 が 2 ファイル (停止前 + 続き): ${files.join(', ')}`);
+  for (const f of files) {
+    const q = probe(path.join(REC_DIR, f));
+    const vv = q && q.streams.find(s => s.codec_type === 'video');
+    ok(vv && Number(vv.nb_read_frames) > 0, `${f}: 映像 ${vv && vv.nb_read_frames} フレーム`);
+  }
+  // 続きのファイルの先頭は前の GOP を参照するフレームがありデコード数は減るので、パケット数で欠けがないか見る
+  const packets = f => Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, f)]).stdout).streams[0].nb_read_packets);
+  const total = files.reduce((n, f) => n + packets(f), 0);
+  ok(total === 180, `2 ファイルの映像パケット合計 ${total} (期待 180)`);
+
+  console.log('\n[6] アプリが落ちて欠けた part (recovered)');
+  const R3 = 'rec-test-3';
+  ws.send(frame(1, { recId: R3, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30, recovered: true }, INIT));
+  for (const i of [0, 1, 4, 5]) ws.send(frame(2, { recId: R3, part: 1, seq: i }, SEGS[i])); // 2,3 が失われた
+  ws.send(JSON.stringify({ type: 'rec-end', recId: R3, part: 1, lastSeq: 5 }));
+  for (const i of [0, 1, 4, 5]) await waitMsg(ackOf(R3, 1, 'seq', i));
+  await waitMsg(ackOf(R3, 1, 'end', true), 10000);
+  ok(true, '飛びのある seq も ack され、rec-end で確定した');
+
+  viewer.close();
+  await stopServer();
+  wss.close();
+  console.log(failures ? `\n失敗 ${failures} 件 (作業フォルダ ${WORK})` : '\nすべて成功');
+  if (!failures) fs.rmSync(WORK, { recursive: true, force: true });
+  process.exit(failures ? 1 : 0);
+})().catch(async e => {
+  console.error('\nテスト中断:', e.message);
+  if (server) server.kill('SIGKILL');
+  process.exit(1);
+});

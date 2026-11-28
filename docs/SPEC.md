@@ -116,6 +116,18 @@ JSON メッセージ:
 | サーバー → iPhone | `ack` | `{recId, part, seq}` |
 | サーバー → iPhone | `keyframe` | プレビューのキーフレーム要求 |
 
+録画の送信と ack（フェーズ 1 で決定）:
+- `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
+- `status` の主な項目: `actual {width,height,frameRate,stabilization}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi"`, `thermal`, `torch`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status}` として流す（Web 版の `status` とは別）。
+- 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。
+- セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。
+- `rec-end {recId, part, lastSeq}`（セグメントが 0 個なら `lastSeq:-1`）。サーバーは lastSeq まで書き終えたら確定し `ack {recId, part, end:true}` を返す。iPhone はこの ack を受けるまで rec-end を再送する。
+- iPhone は part の全項目が ack されるまで init を保持し、（再）接続のたびに **init → 未 ack のセグメント（seq 順）→ rec-end** の順に送り直す。
+- サーバー: 開いている part への init は重複として ack だけ返す。知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後）新しいファイル（確定済みの続きなら名前に `cont`、サーバー再起動後なら `_2` など）を作り、最初に来た seq から受け付ける。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
+- アプリ起動時に tmp から戻した part は、init のヘッダーに `recovered:true` を付ける（落ちる前にメモリにあった分は失われているため）。サーバーはその part に限り seq の飛びを受け入れ、rec-end で確定する。
+- サーバーは 4 秒ごとに WebSocket の ping を送り、応答がなければ切断して 2 秒ごとにつなぎ直す。切断中の part は 6 時間届かなければ受信済み分で確定する。
+- ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
+
 - **録画の設定は iPhone と PC で 1 つを共有する**。どちらで変えても両方に反映する。録画中は変更不可（UI で無効表示）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる（`/upload` と同じ考え方）。
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte で JPEG/H.264 を区別する）。

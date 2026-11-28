@@ -23,6 +23,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 
 - サーバー起動: `npm install && npm start` (保存先変更: `REC_DIR=~/Movies/Mado npm start`)
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
+- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成を確認。swift と ffmpeg が要る)
 - 構文チェック: `node --check server.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`

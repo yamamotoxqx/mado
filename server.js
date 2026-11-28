@@ -9,7 +9,9 @@
  *   HTTPS_PORT / --https-port  既定 8443  (iPhone はこちら。カメラには HTTPS が必須)
  *   HTTP_PORT  / --http-port   既定 8080  (ビューアー・OBS 用。0 で無効)
  *   REC_DIR    / --rec-dir     既定 ./recordings
+ *   DATA_DIR   / --data-dir    既定 ./data  (config.json / native.json)
  *   REMUX      / --remux       既定 auto (ffmpeg があれば録画終了後に faststart 付きで再mux)
+ *   NATIVE_CAMERA              ネイティブアプリ (iPhone の Mado) の接続先 "192.168.x.x:8765"
  *   TLS_CERT, TLS_KEY          自前の証明書を使う場合のパス (mkcert 等)
  *   ICE_SERVERS                WebRTC の ICE サーバー (JSON)。LAN 内なら不要
  */
@@ -37,7 +39,7 @@ const ROOT = __dirname;
 const HTTPS_PORT = parseInt(arg('https-port', 'HTTPS_PORT', '8443'), 10);
 const HTTP_PORT = parseInt(arg('http-port', 'HTTP_PORT', '8080'), 10);
 const REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
-const DATA_DIR = path.join(ROOT, 'data');
+const DATA_DIR = path.resolve(arg('data-dir', 'DATA_DIR', path.join(ROOT, 'data')));
 const CERT_DIR = path.join(ROOT, 'cert');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const REMUX_OPT = String(arg('remux', 'REMUX', 'auto')).toLowerCase();
@@ -73,6 +75,9 @@ const DEFAULT_CONFIG = {
   previewBitrate: 1.5,   // Mbps (WebRTC)
   previewFps: 30,        // WebRTC: 上限 fps / JPEG: 送信 fps
   jpegQuality: 0.6,
+  stabilization: 'off',  // ネイティブ: off / standard / cinematic
+  orientation: 'landscape', // ネイティブ: landscape / portrait
+  torch: false,          // ネイティブ: ライト
 };
 let config = { ...DEFAULT_CONFIG };
 try { config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) }; } catch { /* first run */ }
@@ -90,6 +95,9 @@ const CONFIG_RULES = {
   previewBitrate: v => typeof v === 'number' && v >= 0.1 && v <= 20,
   previewFps: v => [5, 10, 15, 20, 24, 30, 60].includes(v),
   jpegQuality: v => typeof v === 'number' && v >= 0.1 && v <= 1,
+  stabilization: v => ['off', 'standard', 'cinematic'].includes(v),
+  orientation: v => ['landscape', 'portrait'].includes(v),
+  torch: v => typeof v === 'boolean',
 };
 
 function applyConfigPatch(patch) {
@@ -257,7 +265,10 @@ function broadcastViewers(obj) {
 }
 function camera() { return cameraId && clients.get(cameraId); }
 function serverState() {
-  return { type: 'server', cameraConnected: !!camera(), viewers: viewerIds().length, ffmpeg: !!FFMPEG, recDir: REC_DIR };
+  return {
+    type: 'server', cameraConnected: !!camera() || native.connected, viewers: viewerIds().length, ffmpeg: !!FFMPEG, recDir: REC_DIR,
+    native: native.info(),
+  };
 }
 function notifyViewerList() {
   const cam = camera();
@@ -314,7 +325,16 @@ wssMain.on('connection', (ws, req) => {
         const changed = applyConfigPatch(msg.patch);
         if (Object.keys(changed).length) {
           for (const c of clients.values()) sendTo(c.ws, { type: 'config', config, changed, by: me.role });
+          native.sendConfig();
         }
+        break;
+      }
+      case 'native-connect': { // ビューアーの IP 入力欄から
+        if (me.role !== 'viewer') return;
+        const t = parseNativeTarget(msg.target);
+        if (msg.target && !t) return sendTo(ws, { type: 'error', message: 'IP の形式が正しくありません (例 192.168.1.23)' });
+        native.setTarget(t, true);
+        broadcastViewers(serverState());
         break;
       }
       case 'record': { // ビューアー → カメラ
@@ -478,6 +498,220 @@ wssUpload.on('connection', ws => {
   });
 });
 
+
+// ---------------------------------------------------------------- ネイティブカメラ (iPhone アプリ Mado)
+// iPhone が ws://<iPhone>:8765/ で待ち受け、サーバーがそこへ接続する (SPEC 4)。
+// バイナリ: [1 byte kind][uint32 BE N][N bytes header JSON][payload]
+//   0x01 録画の初期化セグメント {recId, part, mime, width, height, fps}
+//   0x02 録画のセグメント       {recId, part, seq}
+// 受け取ったら書き込み完了後に ack {recId, part, init:true | seq | end:true} を返す。
+const NATIVE_FILE = path.join(DATA_DIR, 'native.json');
+const NATIVE_ORPHAN_TIMEOUT = 6 * 3600e3; // 切断中も iPhone は録画を続けるので長めに待つ
+const NATIVE_RETRY_MS = 2000;
+
+function parseNativeTarget(s) {
+  const m = /^\s*(?:wss?:\/\/)?([0-9A-Za-z.\-]+|\[[0-9a-fA-F:]+\])(?::(\d{1,5}))?\/?\s*$/.exec(String(s || ''));
+  if (!m) return null;
+  const port = m[2] ? parseInt(m[2], 10) : 8765;
+  if (!(port > 0 && port < 65536)) return null;
+  return `${m[1]}:${port}`;
+}
+
+function parseNativeFrame(buf) {
+  if (buf.length < 5) return null;
+  const kind = buf[0];
+  const n = buf.readUInt32BE(1);
+  if (5 + n > buf.length) return null;
+  let header;
+  try { header = JSON.parse(buf.subarray(5, 5 + n).toString('utf8')); } catch { return null; }
+  return { kind, header, payload: buf.subarray(5 + n) };
+}
+
+const native = {
+  target: null,       // "host:port"
+  ws: null,
+  connected: false,
+  hello: null,
+  status: null,
+  retryTimer: null,
+  pingTimer: null,
+  parts: new Map(),   // `${recId}:${part}` -> rec (createRecording の戻り値 + nextSeq 管理)
+  counter: 0,
+
+  info() {
+    return { target: this.target, connected: this.connected, device: this.hello && this.hello.device, model: this.hello && this.hello.model };
+  },
+
+  load() {
+    const env = parseNativeTarget(process.env.NATIVE_CAMERA);
+    if (env) return this.setTarget(env, true);
+    try {
+      const t = parseNativeTarget(JSON.parse(fs.readFileSync(NATIVE_FILE, 'utf8')).target);
+      if (t) this.setTarget(t, false);
+    } catch { /* 未設定 */ }
+  },
+
+  setTarget(target, save) {
+    if (save) fs.writeFile(NATIVE_FILE, JSON.stringify({ target: target || '' }, null, 2), () => {});
+    if (target === this.target && (this.ws || this.retryTimer)) return;
+    this.target = target;
+    this.disconnect();
+    if (target) this.connect();
+  },
+
+  disconnect() {
+    clearTimeout(this.retryTimer); this.retryTimer = null;
+    if (this.ws) { const w = this.ws; this.ws = null; w.removeAllListeners(); w.on('error', () => {}); try { w.terminate(); } catch { /* noop */ } }
+    this.onClosed();
+  },
+
+  connect() {
+    clearTimeout(this.retryTimer); this.retryTimer = null;
+    if (!this.target) return;
+    const url = `ws://${this.target}/`;
+    const ws = new WebSocket(url, { perMessageDeflate: false, maxPayload: 512 * 1024 * 1024, handshakeTimeout: 5000 });
+    this.ws = ws;
+    ws.isAlive = true;
+    ws.on('open', () => {
+      this.connected = true;
+      console.log(`◎ ネイティブカメラに接続 ${this.target}`);
+      for (const rec of this.parts.values()) clearTimeout(rec.orphanTimer);
+      clearInterval(this.pingTimer);
+      this.pingTimer = setInterval(() => {
+        if (!ws.isAlive) { console.warn('ネイティブカメラの応答がありません。切断します'); try { ws.terminate(); } catch { /* noop */ } return; }
+        ws.isAlive = false; try { ws.ping(); } catch { /* noop */ }
+      }, 4000);
+      broadcastViewers(serverState());
+    });
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('message', (data, isBinary) => {
+      ws.isAlive = true;
+      if (isBinary) return this.onBinary(Buffer.isBuffer(data) ? data : Buffer.concat(data));
+      let msg; try { msg = JSON.parse(data); } catch { return; }
+      this.onJson(msg);
+    });
+    ws.on('error', e => { if (!this.connected) this._lastErr = e.message; });
+    ws.on('close', () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.connected) console.log(`○ ネイティブカメラから切断 ${this.target}`);
+      this.onClosed();
+      this.retryTimer = setTimeout(() => this.connect(), NATIVE_RETRY_MS);
+    });
+  },
+
+  onClosed() {
+    const was = this.connected;
+    this.connected = false;
+    clearInterval(this.pingTimer); this.pingTimer = null;
+    this.status = null;
+    for (const rec of this.parts.values()) {
+      if (rec.closed) continue;
+      clearTimeout(rec.orphanTimer);
+      rec.orphanTimer = setTimeout(() => finalizeRecording(rec, 'iPhone から長時間届かないため受信済み分で確定'), NATIVE_ORPHAN_TIMEOUT);
+    }
+    if (was) { broadcastViewers(serverState()); broadcastViewers({ type: 'native-status', status: null }); }
+  },
+
+  send(obj) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj)); },
+  sendConfig() { this.send({ type: 'config', config }); },
+
+  onJson(msg) {
+    switch (msg.type) {
+      case 'hello':
+        this.hello = msg;
+        console.log(`  iPhone: ${msg.device || '?'} (${msg.model || '?'}) Mado ${msg.version || '?'}`);
+        this.sendConfig();
+        broadcastViewers(serverState());
+        break;
+      case 'status':
+        this.status = msg;
+        broadcastViewers({ type: 'native-status', status: msg });
+        break;
+      case 'config': { // iPhone 側で設定を変えた
+        const changed = applyConfigPatch(msg.config);
+        if (Object.keys(changed).length) {
+          for (const c of clients.values()) sendTo(c.ws, { type: 'config', config, changed, by: 'native' });
+        }
+        break;
+      }
+      case 'rec-end': this.onRecEnd(msg); break;
+      case 'log': console.log('[iPhone]', String(msg.message).slice(0, 500)); break;
+    }
+  },
+
+  onBinary(buf) {
+    const f = parseNativeFrame(buf);
+    if (!f) return;
+    const h = f.header || {};
+    if (f.kind !== 0x01 && f.kind !== 0x02) return; // 0x03/0x04 (プレビュー) はフェーズ 2
+    if (typeof h.recId !== 'string' || !/^[\w-]{1,80}$/.test(h.recId)) return;
+    const part = Number.isInteger(h.part) && h.part >= 1 ? h.part : 1;
+    const key = `${h.recId}:${part}`;
+    if (f.kind === 0x01) return this.onInit(key, h, part, f.payload);
+    this.onSegment(key, h, part, f.payload);
+  },
+
+  onInit(key, h, part, payload) {
+    let rec = this.parts.get(key);
+    if (rec && !rec.closed) { // 重複
+      if (h.recovered) rec.allowGaps = true;
+      return this.send({ type: 'ack', recId: h.recId, part, init: true });
+    }
+    // 初めて / 確定済みの part に init が来たら (サーバー再起動・長時間切断の続き) 新しいファイルを作る
+    const continued = !!rec;
+    rec = createRecording(`native-${++this.counter}-${key}`, {
+      ext: 'mp4', width: h.width, height: h.height, fps: h.fps, segment: part,
+      label: continued ? 'cont' : '', mimeType: h.mime || 'video/mp4',
+    });
+    rec.native = { recId: h.recId, part };
+    rec.nextSeq = null; // 最初に来た seq から受け付ける
+    rec.allowGaps = !!h.recovered; // アプリが落ちて iPhone 側で欠けた part は飛びを許す
+    this.parts.set(key, rec);
+    rec.bytes += payload.length;
+    rec.stream.write(payload, () => this.send({ type: 'ack', recId: h.recId, part, init: true }));
+    broadcastViewers({ type: 'recordings-changed' });
+  },
+
+  onSegment(key, h, part, payload) {
+    const rec = this.parts.get(key);
+    const seq = h.seq;
+    if (!Number.isInteger(seq) || seq < 0) return;
+    if (!rec || rec.closed) return; // init が来ていない (再接続時に init から送り直される)
+    if (rec.nextSeq === null) rec.nextSeq = seq;
+    if (seq < rec.nextSeq) return this.send({ type: 'ack', recId: h.recId, part, seq }); // 重複は捨てて ack だけ
+    if (seq > rec.nextSeq) {
+      if (!rec.allowGaps) return; // 欠け。iPhone が未 ack 分を順に送り直すので捨てる
+      console.warn(`  ${rec.fileName}: seq ${rec.nextSeq}〜${seq - 1} が iPhone 側で失われています`);
+      rec.nextSeq = seq;
+    }
+    rec.nextSeq++;
+    rec.bytes += payload.length;
+    rec.stream.write(payload, () => {
+      this.send({ type: 'ack', recId: h.recId, part, seq });
+      if (rec.pendingEnd !== undefined && rec.nextSeq > rec.pendingEnd) this.finishPart(rec);
+    });
+  },
+
+  onRecEnd(msg) {
+    const part = Number.isInteger(msg.part) && msg.part >= 1 ? msg.part : 1;
+    const rec = this.parts.get(`${msg.recId}:${part}`);
+    const lastSeq = Number.isInteger(msg.lastSeq) ? msg.lastSeq : -1;
+    if (!rec || rec.closed) return this.send({ type: 'ack', recId: msg.recId, part, end: true });
+    rec.pendingEnd = lastSeq;
+    if (lastSeq < 0 || rec.allowGaps || (rec.nextSeq !== null && rec.nextSeq > lastSeq)) {
+      // 書き込みが終わってから確定 (直前の write の完了を待つ)
+      rec.stream.write(Buffer.alloc(0), () => this.finishPart(rec));
+    }
+  },
+
+  finishPart(rec) {
+    if (rec.closed) return;
+    this.send({ type: 'ack', recId: rec.native.recId, part: rec.native.part, end: true });
+    finalizeRecording(rec, '正常終了');
+  },
+};
+
 // ---------------------------------------------------------------- 起動
 function attachUpgrade(server) {
   server.on('upgrade', (req, socket, head) => {
@@ -513,6 +747,7 @@ function printQR(text) {
     await new Promise((resolve, reject) => httpServer.listen(HTTP_PORT, '0.0.0.0', resolve).on('error', reject));
   }
 
+  native.load();
   const addrs = lanAddresses();
   const main = addrs[0] ? addrs[0].address : 'localhost';
   console.log('\n=== Mado 起動 ===');
@@ -524,6 +759,7 @@ function printQR(text) {
   if (HTTP_PORT > 0) for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer`);
   for (const a of addrs) console.log(`  https://${a.address}:${HTTPS_PORT}/viewer`);
   if (HTTP_PORT > 0) console.log(`  OBS ブラウザソース: http://localhost:${HTTP_PORT}/viewer?clean=1`);
+  console.log(`\n[iPhone アプリ Mado] ${native.target ? `接続先 ${native.target}` : '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
   console.log('\niPhone のカメラで読み取り:');
   printQR(`https://${main}:${HTTPS_PORT}/camera`);
 })().catch(e => {
@@ -536,6 +772,7 @@ function shutdown() {
   if (shuttingDown) process.exit(0);
   shuttingDown = true;
   console.log('\n終了中… 録画中のファイルを確定します (もう一度 Ctrl+C で強制終了)');
+  native.target = null; native.disconnect();
   for (const rec of recordings.values()) finalizeRecording(rec, 'サーバー終了');
   setTimeout(() => process.exit(0), 800);
 }

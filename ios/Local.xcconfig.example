@@ -1,0 +1,8 @@
+// これをコピーして ios/Local.xcconfig を作る (Git 管理しない)。
+//   cp ios/Local.xcconfig.example ios/Local.xcconfig
+// DEVELOPMENT_TEAM: Xcode → Settings → Accounts で Apple ID を追加すると出る Team の ID (10 文字)。
+//   調べ方: Xcode で一度何かのプロジェクトの Signing & Capabilities の Team を選ぶか、
+//   キーチェーンアクセスの「Apple Development: …」証明書の「組織単位」の値。
+// PRODUCT_BUNDLE_IDENTIFIER: 世界で重ならない ID。一度決めたら変えない (無料 Apple ID は 7 日に 10 個まで)。
+DEVELOPMENT_TEAM = ABCDE12345
+PRODUCT_BUNDLE_IDENTIFIER = com.yourname.mado

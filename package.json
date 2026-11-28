@@ -4,7 +4,8 @@
   "description": "iPhoneのカメラを低遅延プレビュー＋サーバー側4K録画するWebアプリ",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test:native": "node test/native-sim.js"
   },
   "dependencies": {
     "qrcode-terminal": "^0.12.0",

@@ -1,0 +1,34 @@
+import SwiftUI
+
+@main
+struct MadoApp: App {
+    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(model)
+                .onChange(of: scenePhase) { _, p in model.scenePhaseChanged(p) }
+        }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ZStack {
+            switch model.phase {
+            case .launch: LaunchView()
+            case .permission: PermissionView()
+            case .denied: DeniedView()
+            case .main:
+                if model.showsCamera { CameraView() } else { ConnectView() }
+            }
+            if model.dimmed { DimView().transition(.opacity) }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.dimmed)
+        .statusBarHidden(model.dimmed)
+    }
+}

@@ -1,0 +1,82 @@
+import SwiftUI
+
+/// 接続待ち (MadoConnect)。許可済みで PC とつながっていないとき
+struct ConnectView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ZStack {
+            Theme.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 20) {
+                    Header(subtitle: "PCにつないで使います")
+                        .padding(.top, 40)
+                        .padding(.bottom, 4)
+
+                    Card {
+                        CameraPreview(session: model.camera.session)
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
+                        HStack {
+                            Text(currentLabel).font(.system(size: 15)).foregroundStyle(Theme.muted)
+                            Spacer()
+                            Button { model.cycleCamera() } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 15, weight: .semibold))
+                                    Text("切り替え").font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundStyle(Theme.ink)
+                                .padding(.horizontal, 16).padding(.vertical, 9)
+                                .background(Theme.surface2, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Card {
+                        Text("つなぎ方").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
+                        // USB はフェーズ 3。今は薄く表示
+                        InfoRow(icon: "cable.connector", title: "USB", detail: "挿すだけで開始").opacity(0.45)
+                        InfoRow(icon: "wifi", title: "Wi-Fi", detail: wifiDetail) {
+                            // 共有はフェーズ 2b
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
+                                Text("共有").font(.system(size: 15, weight: .bold))
+                            }
+                            .foregroundStyle(Theme.ink)
+                            .opacity(0.35)
+                        }
+                        if let e = model.listenerError {
+                            Text(e).font(.system(size: 13)).foregroundStyle(Theme.danger)
+                        }
+                        Badge(text: "接続待ち", icon: "info.circle", fg: Theme.info, bg: Theme.infoSoft)
+                    }
+
+                    HStack {
+                        Text("録画はPCに保存。iPhoneには残りません").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                        Spacer()
+                        // 使い方はフェーズ 2b
+                        HStack(spacing: 6) {
+                            Image(systemName: "questionmark.circle").font(.system(size: 16))
+                            Text("使い方").font(.system(size: 14, weight: .bold)).underline()
+                        }
+                        .foregroundStyle(Theme.ink)
+                        .opacity(0.35)
+                    }
+                    .padding(.horizontal, 8)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+        }
+    }
+
+    private var currentLabel: String {
+        model.cameras.first { $0.id == model.settings.deviceId }?.label ?? ""
+    }
+
+    private var wifiDetail: String {
+        if let ip = model.wifiAddress { return "PCで \(ip) を入力" }
+        return "Wi-Fiにつないでください"
+    }
+}

@@ -1,0 +1,4 @@
+// 共通の設定。署名 (Team ID / Bundle ID) は Local.xcconfig (Git 管理しない) に書く。
+PRODUCT_BUNDLE_IDENTIFIER = local.mado.app
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

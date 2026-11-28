@@ -9,7 +9,7 @@ const params = new URLSearchParams(location.search);
 const CLEAN = params.has('clean');
 if (CLEAN) { document.body.classList.add('clean'); video.muted = false; }
 
-const S = { ws: null, ready: false, config: null, status: null, server: {}, iceServers: [], pc: null, camId: null, lastStats: null };
+const S = { ws: null, ready: false, config: null, status: null, server: {}, iceServers: [], pc: null, camId: null, lastStats: null, native: null };
 
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
 function setConfig(patch) { send({ type: 'setConfig', patch }); }
@@ -46,8 +46,9 @@ function handle(m) {
       $('viewerCount').textContent = `視聴 ${m.viewers}`;
       $('ffmpegInfo').textContent = m.ffmpeg ? 'ffmpeg ✓' : 'ffmpeg なし';
       $('recDir').textContent = `保存先: ${m.recDir}`;
-      renderStatus();
+      renderStatus(); renderNative();
       break;
+    case 'native-status': S.native = m.status; renderNative(); break;
     case 'status':
       S.status = m.status;
       if (!m.status) closePc();
@@ -225,6 +226,27 @@ async function loadRecordings() {
   } catch { /* noop */ }
 }
 setInterval(() => { if (S.status && S.status.uploads && S.status.uploads.some(u => !u.done)) loadRecordings(); }, 5000);
+
+// iPhone アプリ (ネイティブカメラ) の状態
+function renderNative() {
+  const n = S.server.native || {};
+  const st = S.native;
+  const ip = $('nativeIp');
+  if (document.activeElement !== ip && n.target && !ip.value) ip.value = n.target.replace(/:8765$/, '');
+  $('nativeDot').className = 'dot ' + (n.connected ? 'ok' : n.target ? 'warn' : 'bad');
+  $('nativeText').textContent = n.connected ? `接続中 · ${n.device || 'iPhone'}` : n.target ? `接続待ち (${n.target})` : '未設定';
+  if (n.connected && st) {
+    const a = st.actual || {};
+    const rec = st.recording;
+    const parts = [`${a.width || '?'}×${a.height || '?'} ${Math.round(a.frameRate || 0)}fps`, (st.codec || '').toUpperCase()];
+    if (rec) parts.unshift(`録画中 ${C.fmtDuration(Date.now() - rec.startedAt)}`);
+    parts.push(`未送信 ${C.fmtBytes(st.pendingBytes || 0)}`);
+    $('nativeDetail').textContent = parts.filter(Boolean).join(' · ');
+  } else $('nativeDetail').textContent = '';
+}
+setInterval(renderNative, 1000);
+$('nativeBtn').onclick = () => send({ type: 'native-connect', target: $('nativeIp').value.trim() });
+$('nativeIp').onkeydown = e => { if (e.key === 'Enter') $('nativeBtn').click(); };
 
 // ------------------------------------------------------------------ 操作
 $('recBtn').onclick = () => send({ type: 'record', action: S.status && S.status.recording ? 'stop' : 'start' });
