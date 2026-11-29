@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mado — iPhone をPCのカメラに</title>
+<meta name="description" content="Mado は iPhone のカメラを、PC への高画質録画 (最大 4K/60fps) とライブ映像 (Webカメラ) に使うアプリです。映像は自分の PC にだけ届きます。">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<script>
+  // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
+  (function () {
+    var q = new URLSearchParams(location.search).get('lang');
+    var l = q === 'en' || q === 'ja' ? q : ((navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+    document.documentElement.lang = l;
+    document.documentElement.dataset.l = l;
+  })();
+</script>
+<style>
+/* Kasane「すみ」。ライト/ダークは OS の設定に従う。枠線・影は使わず面の色で区切る。外部の読み込みは無し */
+:root {
+  --bg: #eeecea; --surface: #fbfaf8; --surface-2: #e4e3e0; --surface-3: #d7d5d2;
+  --ink: #201f1e; --muted: #646361; --accent: #2e2e2e; --on-accent: #ffffff;
+  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef;
+  --r14: 14px; --r18: 18px; --r28: 28px;
+  --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-head: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", var(--font);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171717; --surface: #222121; --surface-2: #2a2a29; --surface-3: #343433;
+    --ink: #e8e8e7; --muted: #939290; --accent: #d7d7d7; --on-accent: #171717;
+    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 var(--font); -webkit-text-size-adjust: 100%; }
+a { color: inherit; text-underline-offset: 3px; }
+img { display: block; max-width: 100%; height: auto; }
+h1, h2, h3 { font-family: var(--font-head); line-height: 1.35; margin: 0; }
+
+/* 言語の切り替え */
+html[data-l="ja"] [lang="en"]:not(html), html[data-l="en"] [lang="ja"]:not(html) { display: none !important; }
+
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+header.top { display: flex; align-items: center; gap: 12px; padding: 20px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 26px/1 var(--font-head); text-decoration: none; }
+.brand svg { width: 32px; height: 32px; }
+.grow { flex: 1; }
+.lang { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--surface-2); }
+.lang a { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--muted); text-decoration: none; line-height: 1.2; }
+html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"] { background: var(--surface); color: var(--ink); }
+
+.hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; padding: 40px 0 56px; }
+.hero h1 { font-size: clamp(32px, 5.4vw, 52px); letter-spacing: .01em; }
+.hero p.lead { font-size: 18px; color: var(--muted); margin: 18px 0 26px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--surface-3); white-space: nowrap; }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.info { background: var(--info-soft); color: var(--info); }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 17px; text-decoration: none; }
+.btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
+.btn.sub { background: var(--surface-2); color: var(--ink); }
+.phones { display: flex; gap: 16px; justify-content: center; }
+.phone { width: min(46%, 230px); border-radius: 34px; background: var(--surface); padding: 8px; }
+.phone img { border-radius: 27px; }
+.phone:nth-child(2) { margin-top: 48px; }
+
+section { padding: 56px 0; }
+section > h2 { font-size: clamp(24px, 3.6vw, 32px); margin-bottom: 8px; }
+section > p.sub { color: var(--muted); margin: 0 0 28px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.card { background: var(--surface); border-radius: var(--r28); padding: 26px 26px 24px; }
+.card h3 { font-size: 19px; margin-bottom: 8px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.card .ic { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; margin-bottom: 16px; }
+.card .ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.shot { background: var(--surface); border-radius: var(--r28); padding: 12px; }
+.shot img { border-radius: 20px; width: 100%; }
+.shot figcaption { color: var(--muted); font-size: 14px; padding: 10px 8px 2px; }
+
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.steps li { counter-increment: s; background: var(--surface); border-radius: var(--r18); padding: 16px 18px 16px 64px; position: relative; }
+.steps li::before { content: counter(s); position: absolute; left: 18px; top: 14px; width: 32px; height: 32px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; }
+.steps b { display: block; }
+.steps span { color: var(--muted); font-size: 15px; }
+
+.privacy { background: var(--surface); border-radius: var(--r28); padding: clamp(24px, 4vw, 44px); }
+.privacy h2 { font-size: clamp(24px, 3.6vw, 32px); margin-bottom: 6px; }
+.privacy .sum { background: var(--ok-soft); color: var(--ok); border-radius: var(--r18); padding: 14px 18px; font-weight: 700; margin: 18px 0 24px; }
+.privacy h3 { font-size: 17px; margin: 24px 0 6px; }
+.privacy p, .privacy li { color: var(--muted); font-size: 15px; }
+.privacy p { margin: 0; }
+.privacy ul { margin: 6px 0 0; padding-left: 1.2em; }
+.privacy .date { margin-top: 28px; font-size: 13px; }
+
+footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+
+@media (max-width: 820px) {
+  .hero { grid-template-columns: 1fr; gap: 32px; padding-top: 16px; }
+  .grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 100 100"><rect x="18.5" y="18.5" width="63" height="63" rx="10" fill="none" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" style="fill:var(--bg)" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><svg aria-hidden="true"><use href="#logo"/></svg><span>Mado</span></a>
+    <span class="grow"></span>
+    <nav class="lang" aria-label="Language"><a href="?lang=ja" data-to="ja">日本語</a><a href="?lang=en" data-to="en">English</a></nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1 lang="ja">iPhone を、<br>PC のカメラに。</h1>
+        <h1 lang="en">Your iPhone,<br>as your computer’s camera.</h1>
+        <p class="lead" lang="ja">Mado は iPhone のカメラで、PC に高画質で録画したり、ライブ映像を Webカメラとして使ったりできるアプリです。映像は自分の PC にだけ届きます。</p>
+        <p class="lead" lang="en">Mado turns your iPhone camera into a high‑quality recorder for your computer and a low‑latency live camera (webcam). Video goes only to your own computer.</p>
+        <div class="chips">
+          <span class="chip">4K · 60fps</span>
+          <span class="chip ok">USB</span>
+          <span class="chip info">Wi‑Fi</span>
+          <span class="chip">LAN</span>
+          <span class="chip">macOS</span>
+        </div>
+        <div class="cta">
+          <a class="btn" aria-disabled="true" lang="ja">ダウンロード (準備中)</a>
+          <a class="btn" aria-disabled="true" lang="en">Download (coming soon)</a>
+          <a class="btn sub" href="#privacy" lang="ja">プライバシー</a>
+          <a class="btn sub" href="#privacy" lang="en">Privacy</a>
+        </div>
+      </div>
+      <div class="phones">
+        <div class="phone">
+          <picture><source srcset="img/camera-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/camera.webp" width="660" height="1429" alt="Mado の撮影画面 (録画中) / Mado camera screen while recording"></picture>
+        </div>
+        <div class="phone">
+          <picture><source srcset="img/connect-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/connect.webp" width="660" height="1429" alt="Mado の接続待ちの画面 / Mado waiting for a computer"></picture>
+        </div>
+      </div>
+    </div>
+
+    <section>
+      <h2 lang="ja">できること</h2>
+      <h2 lang="en">What it does</h2>
+      <p class="sub" lang="ja">iPhone のアプリと、PC のアプリの組み合わせで動きます。</p>
+      <p class="sub" lang="en">Mado is an iPhone app that works together with a companion app on your computer.</p>
+      <div class="grid">
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg></div>
+          <h3 lang="ja">PC に録画</h3>
+          <h3 lang="en">Record to your computer</h3>
+          <p lang="ja">最大 4K · 60fps、HEVC / H.264。録画はそのまま PC に保存され、iPhone には残りません。接続が切れても録画は止まらず、つながり直すと続きが届きます。</p>
+          <p lang="en">Up to 4K at 60fps in HEVC or H.264. Recordings are saved straight to your computer and never kept on the iPhone. If the connection drops, recording continues and catches up when it reconnects.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div>
+          <h3 lang="ja">ライブ映像</h3>
+          <h3 lang="en">Live video</h3>
+          <p lang="ja">遅れの少ない映像を PC に送ります。OBS に読み込めば、Zoom などで Webカメラとして使えます。</p>
+          <p lang="en">Low‑latency live video on your computer. Add it to OBS and use your iPhone as a webcam in Zoom and other apps.</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></svg></div>
+          <h3 lang="ja">USB · Wi‑Fi · LAN</h3>
+          <h3 lang="en">USB, Wi‑Fi or LAN</h3>
+          <p lang="ja">ケーブルを挿すだけで USB でつながります。同じネットワークなら Wi‑Fi でも。PC の画面から録画やレンズの切り替えもできます。</p>
+          <p lang="en">Plug in a cable to connect over USB, or use Wi‑Fi on the same network. Start recording and switch lenses from your computer.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 lang="ja">PC の画面</h2>
+      <h2 lang="en">On your computer</h2>
+      <p class="sub" lang="ja">映像を見ながら、録画・レンズ・ライトを操作できます。</p>
+      <p class="sub" lang="en">Watch the camera and control recording, lenses and the light.</p>
+      <figure class="shot" style="margin:0">
+        <picture><source srcset="img/viewer-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/viewer.webp" width="1110" height="830" alt="Mado の PC ビューアー (録画中) / Mado viewer on a computer while recording"></picture>
+        <figcaption lang="ja">画面はデザイン段階のものです。</figcaption>
+        <figcaption lang="en">Screens shown are from the design and may change.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2 lang="ja">使い方</h2>
+      <h2 lang="en">How it works</h2>
+      <p class="sub" lang="ja">アカウント登録はいりません。</p>
+      <p class="sub" lang="en">No account needed.</p>
+      <ol class="steps" lang="ja">
+        <li><b>PC で Mado を起動</b><span>まずは macOS から。</span></li>
+        <li><b>iPhone で Mado を開く</b><span>USB で挿すか、同じ Wi‑Fi につなぎます。</span></li>
+        <li><b>録画する / ライブ映像を使う</b><span>録画は PC に保存されます。</span></li>
+      </ol>
+      <ol class="steps" lang="en">
+        <li><b>Open Mado on your computer</b><span>macOS first.</span></li>
+        <li><b>Open Mado on your iPhone</b><span>Connect with a USB cable or join the same Wi‑Fi.</span></li>
+        <li><b>Record, or use the live video</b><span>Recordings are saved on your computer.</span></li>
+      </ol>
+    </section>
+
+    <section id="privacy">
+      <div class="privacy" lang="ja">
+        <h2>プライバシー</h2>
+        <p>Mado (iPhone アプリと PC アプリ) が扱う情報について。</p>
+        <div class="sum">映像・音声・端末名は、あなた自身の PC にだけ送られます。開発者のサーバーや第三者には送りません。</div>
+
+        <h3>集めない情報</h3>
+        <p>Mado は個人情報を集めません。アカウント登録、広告、アクセス解析、トラッキング、クラッシュレポートの送信はありません。開発者がサーバーを持っておらず、データを受け取る仕組みがありません。</p>
+
+        <h3>映像と音声</h3>
+        <p>カメラとマイクは、撮影した映像と音声をあなたの PC の Mado に送るためだけに使います。送る先は、同じローカルネットワーク (Wi‑Fi · 有線 LAN) か USB ケーブルでつないだ PC だけです。録画ファイルは PC にだけ保存され、iPhone には送信が終わるまでの一時的なデータしか残りません (届いたらすぐ消します)。位置情報は記録しません。</p>
+
+        <h3>端末名</h3>
+        <p>iPhone の名前 (「設定 &gt; 一般 &gt; 情報 &gt; 名前」) は、PC の画面で「どの iPhone がつながっているか」を表示するためだけに使います。端末名はあなたの PC の Mado にだけ送られ、インターネットには送りません。残るのは、あなたの PC にある録画の記録ファイルの中だけです。</p>
+
+        <h3>ローカルネットワーク</h3>
+        <p>ローカルネットワークの許可は、同じネットワークにある PC の Mado を見つけて (Bonjour) つなぐために使います。</p>
+
+        <h3>このサイト</h3>
+        <p>このページは Cookie もアクセス解析も使わず、外部のサービスを読み込みません。</p>
+
+        <h3>変更</h3>
+        <p>この内容を変えるときは、このページを更新します。</p>
+        <p class="date">2026-11-30</p>
+      </div>
+
+      <div class="privacy" lang="en">
+        <h2>Privacy</h2>
+        <p>How Mado (the iPhone app and the companion computer app) handles your information.</p>
+        <div class="sum">Video, audio and your device name are sent only to your own computer. Nothing is sent to the developer or to any third party.</div>
+
+        <h3>What we don’t collect</h3>
+        <p>Mado does not collect personal data. There are no accounts, no ads, no analytics, no tracking and no crash reporting. The developer runs no servers for Mado and has no way to receive your data.</p>
+
+        <h3>Camera and microphone</h3>
+        <p>The camera and microphone are used only to send the video and audio you capture to Mado on your own computer, over your local network (Wi‑Fi or wired LAN) or a USB cable. Recordings are saved only on your computer. The iPhone keeps only a temporary buffer of data that hasn’t been delivered yet, and deletes it as soon as your computer confirms receipt. Location is not recorded.</p>
+
+        <h3>Device name</h3>
+        <p>Your iPhone’s name (Settings &gt; General &gt; About &gt; Name) is used only to show which iPhone is connected in Mado on your computer. It is sent only to Mado on your own computer over the local network or USB, never to the internet. The only place it may be kept is the recording log file on your own computer.</p>
+
+        <h3>Local network</h3>
+        <p>Local network access is used to find (via Bonjour) and connect to Mado on a computer on the same network.</p>
+
+        <h3>This website</h3>
+        <p>This page uses no cookies and no analytics, and loads nothing from third‑party services.</p>
+
+        <h3>Changes</h3>
+        <p>If this policy changes, this page will be updated.</p>
+        <p class="date">Last updated: November 30, 2026</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>© 2026 Mado</span>
+    <a href="#privacy" lang="ja">プライバシー</a>
+    <a href="#privacy" lang="en">Privacy</a>
+  </footer>
+</div>
+<script>
+  // 切り替えはページを読み直さずに。URL は ?lang= を残す (共有用)
+  document.querySelectorAll('.lang a').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      var l = a.dataset.to;
+      document.documentElement.lang = l;
+      document.documentElement.dataset.l = l;
+      history.replaceState(null, '', '?lang=' + l + location.hash);
+    });
+  });
+</script>
+</body>
+</html>
