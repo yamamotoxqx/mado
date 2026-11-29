@@ -70,11 +70,12 @@ html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"]
 .btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
 .btn.sub { background: var(--surface-2); color: var(--ink); }
 .phones { display: flex; gap: 16px; justify-content: center; }
-/* iPhone のモック (CSS で描く汎用の端末枠) */
-.phone { position: relative; width: min(46%, 240px); aspect-ratio: 660 / 1429; box-sizing: content-box; padding: 9px; border-radius: 44px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
+/* iPhone のモック (CSS で描く汎用の端末枠。中は実機 iPhone 11 のスクリーンショット) */
+.phone { position: relative; width: min(46%, 240px); aspect-ratio: 828 / 1792; box-sizing: content-box; padding: 11px; border-radius: 46px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
 .phone picture, .phone img { display: block; width: 100%; height: 100%; }
 .phone img { border-radius: 35px; object-fit: cover; }
-.phone::before { content: ""; position: absolute; top: calc(9px + 2.1%); left: 50%; transform: translateX(-50%); width: 31%; height: 3.6%; border-radius: 999px; background: #000; }
+.phone picture { overflow: hidden; border-radius: 35px; }
+.phone::before { content: ""; position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 50%; height: 3.4%; border-radius: 0 0 14px 14px; background: #1b1b1b; }
 .phone::after { content: ""; position: absolute; right: -3px; top: 27%; width: 3px; height: 11%; border-radius: 0 2px 2px 0; background: #2a2a2a; }
 .phone .btns { position: absolute; left: -3px; top: 17%; width: 3px; height: 27%; border-radius: 2px 0 0 2px; background: linear-gradient(#2a2a2a 0 14%, transparent 14% 28%, #2a2a2a 28% 60%, transparent 60% 68%, #2a2a2a 68%); }
 .phone:nth-child(2) { margin-top: 48px; }
@@ -151,10 +152,10 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
       </div>
       <div class="phones">
         <div class="phone"><i class="btns" aria-hidden="true"></i>
-          <picture><source srcset="img/camera-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/camera.webp" width="660" height="1429" alt="Mado の撮影画面 (録画中) / Mado camera screen while recording"></picture>
+          <picture><img src="img/camera.webp" width="828" height="1792" alt="Mado の撮影画面 (録画中) / Mado camera screen while recording"></picture>
         </div>
         <div class="phone"><i class="btns" aria-hidden="true"></i>
-          <picture><source srcset="img/connect-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/connect.webp" width="660" height="1429" alt="Mado の接続待ちの画面 / Mado waiting for a computer"></picture>
+          <picture><img src="img/connect.webp" width="828" height="1792" alt="Mado の接続待ちの画面 / Mado waiting for a computer"></picture>
         </div>
       </div>
     </div>
@@ -196,8 +197,8 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
       <p class="sub" lang="en">Watch the camera and control recording, lenses and the light.</p>
       <figure class="shot" style="margin:0">
         <picture><source srcset="img/viewer-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/viewer.webp" width="1110" height="830" alt="Mado の PC ビューアー (録画中) / Mado viewer on a computer while recording"></picture>
-        <figcaption lang="ja">画面はデザイン段階のものです。映像の写真: videodeck / Unsplash</figcaption>
-        <figcaption lang="en">Screens shown are from the design and may change. Photo: videodeck / Unsplash</figcaption>
+        <figcaption lang="ja">PC の画面はデザイン段階のものです。映像の写真: videodeck / Unsplash</figcaption>
+        <figcaption lang="en">The computer screen is from the design and may change. Photo: videodeck / Unsplash</figcaption>
       </figure>
     </section>
 
