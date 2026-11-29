@@ -93,9 +93,9 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - 空き容量が 2 GB を切ったら録画を止め、撮影画面のカードで知らせる。
 - Wi-Fi の帯域が録画のビットレートより細いときは、未送信が増え続ける。未送信量は撮影画面と PC に常に出す。
 
-### 3.4 プレビュー系（Web カメラ用）
+### 3.4 プレビュー系（ライブ映像）
 - `VTCompressionSession` で H.264 をリアルタイムエンコードする（RealTime=true、AllowFrameReordering=false、キーフレーム間隔 1〜2 秒）。
-- 解像度・fps・ビットレートは録画と別に設定する（既定 1280×720 / 30fps / 3Mbps）。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `540p30`（2Mbps）/ `720p30`（3Mbps、既定）/ `720p60`（5Mbps）/ `1080p30`（6Mbps）。縦横比はカメラのまま、短い辺を合わせる。fps はカメラのフレームを間引いて合わせる。
+- 呼び名は「ライブ映像」（PC の画面と OBS に出す映像）。解像度・fps・ビットレートは録画と別に設定する。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `1080p30`（6Mbps）/ `1080p60`（10Mbps、既定。USB の標準）/ `4k30`（20Mbps）。縦横比はカメラのまま、短い辺（1080 または 2160）を合わせる。fps はカメラのフレームを間引いて合わせる。**カメラの映像より大きくはしない・fps を増やさない**（例: 録画が 1080p30 のときライブ映像を 4K30 にしても 1080p30 のまま）。録画中も変えられるが、`4k30` にすることだけは録画中は選べない（iPhone・ビューアーとも 4K30 を無効表示、サーバーも断る）。iPhone の設定とビューアーのどちらでも、録画の画質と同じセグメントで選ぶ。以前の `540p30` / `720p30` / `720p60` は廃止（保存されていたら既定に戻す）。
 - 録画系と同じカメラのフレーム（同じ向き・同じレンズ）を使う。H.264 Main、`MaxFrameDelayCount=0`。
 - キーフレームには SPS/PPS を付けて送る。ビューアーが途中から接続した時は、次のキーフレームを要求できる。
 - 送信が詰まったら古いフレームを捨てる（遅延を貯めない）。録画系とは逆の方針。具体的には:
@@ -148,7 +148,7 @@ JSON メッセージ:
 
 録画の送信と ack（フェーズ 1 で決定）:
 - `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
-- `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi"`, `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（Web 版の `status` とは別。`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
+- `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi" | "usb"`(iPhone から見た接続元が 127.0.0.1 / ::1 なら USB。iproxy 経由のため), `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（Web 版の `status` とは別。`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
 - 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。ヘッダーの `info` はファイル単位の撮影情報（3.2）: `{make, model, machine, app, version, os, createdAt, camera, lens, zoom, focal35, width, height, fps, codec, bitrate, stabilization, rotation}`。
 - セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。ヘッダーの `log` はそのセグメントの間の撮影記録（3.2、配列）。重複したセグメントの `log` は捨てる。
 - `rec-end {recId, part, lastSeq}`（セグメントが 0 個なら `lastSeq:-1`）。サーバーは lastSeq まで書き終えたら確定し `ack {recId, part, end:true}` を返す。iPhone はこの ack を受けるまで rec-end を再送する。
@@ -159,10 +159,10 @@ JSON メッセージ:
 - ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
 
 - **録画の設定は iPhone と PC で 1 つを共有する**。どちらで変えても両方に反映する。録画中は変更不可（UI で無効表示）。
-  - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる。
+  - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる（ただしライブ映像を `4k30` にすることだけは録画中は断る。ほかの画質へは変えられる）。
   - iPhone は PC から `config` を受け取ったら、当てたあとの実際の設定を `config` で送り返す（使えないカメラ・前面のライトなどを直した値）。サーバーは差分だけを保存・配信するので往復は止まる。
   - カメラはサーバーの `data/config.json` では `nativeDeviceId` として持ち、iPhone とは `config.deviceId` でやりとりする（Web 版の `deviceId` = ブラウザのカメラ ID とぶつけないため）。
-  - `config.webcam`: Webカメラ用の画質（3.4）。
+  - `config.webcam`: ライブ映像の画質（3.4。`1080p30` / `1080p60` / `4k30`）。
   - `config.lensSwitch`: 背面レンズの切り替え `smooth` / `instant`（3.1。既定 `smooth`。録画中も変更可）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる（`/upload` と同じ考え方）。
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte で区別: `0x03` = H.264 フレーム（上の形式 + `st`）、`0xFF` = Web 版の JPEG）。各ビューアーにはキーフレームから送る。
@@ -171,9 +171,11 @@ JSON メッセージ:
 ## 5. サーバー（server.js）
 
 - Node.js。HTTP 8080（ビューアー・API）、HTTPS 8443（Web 版 `camera.html` 用。予備として残す）。
-- 「ネイティブカメラ」接続。接続先は 3 通り:
-  1. 手動で指定した IP（環境変数 `NATIVE_CAMERA=192.168.x.x:8765`、またはビューアーの入力欄）
-  2. Bonjour（`_mado._tcp`）で見つけたもの
+- 「ネイティブカメラ」接続。経路は 3 通りを同時に待ち受ける:
+  1. USB（下の「USB」。常に待ち受ける）
+  2. 手動で指定した IP（環境変数 `NATIVE_CAMERA=192.168.x.x:8765`、またはビューアーの入力欄）
+  3. Bonjour（`_mado._tcp`）で見つけたもの
+  - **先につながった経路を使い、両方つながったら USB を優先する**。切り替えのボタンは無い。iPhone は main を 1 本しか持たない（新しい接続が古い方を置き換える）ので、つながっていないあいだだけ両方に接続を試し、USB を試している最中に Wi-Fi が先に開いたら 0.4 秒待って USB を優先する。Wi-Fi で使っているときも 2 秒ごとに USB を試し、つながれば USB に切り替える（録画中は切り替えない。接続した直後は iPhone の状態を受け取るまで待つ。録画は ack と再送で続く）。
   3. USB（usbmuxd 経由）
 - 録画断片は既存の `createRecording` / `finalizeRecording` / ffmpeg 再 mux をそのまま使う。保存先は `REC_DIR`（既定は PC アプリの設定で選ぶ。iCloud Drive の中は避けるよう案内する）。
 - ビューアーの URL に `?iphone=<IP>` が付いていたら、その IP に接続する（iPhone の「共有」ボタンから開いたとき用。ビューアーが `native-connect` を送る）。
@@ -181,7 +183,11 @@ JSON メッセージ:
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
 - 旧ビューアー（Web 版カメラの詳しい設定つき）は `/viewer-web` に残す。
 - USB:
-  - フェーズ 3a: libimobiledevice の `iproxy 8765 8765` を子プロセスで起動し、`ws://127.0.0.1:8765` に接続する。
+  - フェーズ 3a: libimobiledevice の `iproxy 8765 8765` を子プロセスで**サーバー起動時から常に**起動し、`ws://127.0.0.1:8765` に接続する（環境変数での切り替えは無い。テストや USB を使わない環境だけ `NATIVE_USB=0` で無効にできる）。
+    - iproxy が終了したら 3 秒後に起動し直す。iPhone の抜き差しは WebSocket の切断・2 秒ごとの再接続で自動的に追従する。
+    - `server` メッセージの `native.transport` は今使っている経路 `'usb'` / `'wifi'`、`native.usb` は `{running, missing, help?, error?}`。接続バッジは「<端末名> · USB」。
+    - ビューアーの USB の欄は**状態だけ**でボタンは無い: 待機中「ケーブルをつなぐと自動で始まります」、USB でつながったら「USB でつながりました」、iproxy が無いときは入れ方の案内。
+    - iproxy が無いとき（`ENOENT`）は `usb.missing` を立て、OS ごとのインストール方法（`usb.help`）をビューアーとサーバーのログ（1 回だけ）に出す。Wi-Fi は使える。10 秒ごとに再試行するので、入れたあとは再起動不要。
   - フェーズ 3b: usbmuxd に直接つなぐ（macOS/Linux: `/var/run/usbmuxd`、Windows: `127.0.0.1:27015`。plist プロトコル）。lockdown で `DeviceName` も読む。
 
 ## 6. PC アプリ（Tauri）
@@ -279,7 +285,7 @@ JSON メッセージ:
 - 下に「録画はPCに保存。iPhoneには残りません」と「使い方」。
 
 ### 8.3 設定
-- 使うカメラ（自動切替も含めた全部、0.5× などの説明つき。ラジオ）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、Webカメラ用の画質、この iPhone の名前（任意。3.5）、使い方。
+- 使うカメラ（自動切替も含めた全部、0.5× などの説明つき。ラジオ）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、ライブ映像の画質（セグメント）、この iPhone の名前（任意。3.5）、使い方。
 - 録画の設定は PC と共有。録画中は変更不可。
 
 ### 8.4 使い方
@@ -299,7 +305,7 @@ JSON メッセージ:
 - 右のカード:
   1. 録画: 経過時間、ファイル名、PC に届いた量と未送信量のバー、「録画はこのPCに保存され、iPhoneには残りません。」
   2. 録画の設定: 解像度・fps・保存形式・手ぶれ補正。iPhone と共有。録画中は変更不可。
-  3. Webカメラ用の映像: 画質（既定 720p・30fps）、OBS に入れる URL とコピー。
+  3. ライブ映像: 画質（セグメント。1080p30 / 1080p60 / 4K30、既定 1080p60）、OBS に入れる URL とコピー。
   4. 録画したファイル: 一覧（名前・サイズ・日時・長さ、再生・保存）、保存先、「フォルダを開く」。
 - 接続待ち: 映像の場所に「iPhone の Mado を開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
 - WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は JPEG 中継にフォールバック（**未実装**。今は「このブラウザでは表示できません」と出す）。

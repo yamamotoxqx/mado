@@ -40,7 +40,7 @@ struct CameraView: View {
                 Badge(text: "待機中")
             }
             if model.connected {
-                Badge(text: "Wi-Fi", icon: "checkmark", fg: Theme.ok, bg: Theme.okSoft)
+                Badge(text: model.viaUSB ? "USB" : "Wi-Fi", icon: "checkmark", fg: Theme.ok, bg: Theme.okSoft)
             } else {
                 Badge(text: "再接続中", icon: "arrow.triangle.2.circlepath", fg: Theme.info, bg: Theme.infoSoft)
             }
@@ -116,7 +116,7 @@ struct CameraView: View {
             HStack {
                 Text(footerLeft).monospacedDigit()
                 Spacer()
-                Text(model.previewActive ? "PC表示 \(model.settings.webcam.label)" : "PC表示なし")
+                Text(model.previewActive ? "ライブ映像 \(model.settings.webcam.label)" : "ライブ映像なし")
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.muted)

@@ -61,9 +61,9 @@ a { color: inherit; }
 .way .ic { width: 24px; height: 24px; margin-top: 8px; }
 .way b { display: block; font-size: 17px; }
 .way span { display: block; font-size: 13px; color: var(--muted); font-weight: 700; }
-.way.soon { opacity: .5; }
+.way .grow { flex: 1; min-width: 0; }
 .ipform { display: flex; gap: 10px; margin-top: 14px; }
-.ipform input { flex: 1; min-width: 0; height: 52px; padding: 0 16px; border-radius: var(--r14); border: 2px solid var(--surface-3); background: var(--surface); font-family: var(--font-num); font-size: 17px; }
+.ipform input { flex: 1; min-width: 0; height: 58px; padding: 0 16px; border-radius: var(--r14); border: 2px solid var(--surface-3); background: var(--surface); font-family: var(--font-num); font-size: 17px; }
 .ipform input:focus { outline: none; border-color: var(--ink); }
 .ipform + p { margin: 6px 0 0; min-height: 1em; }
 
@@ -133,8 +133,8 @@ a { color: inherit; }
 .switch[aria-checked="true"] i { left: 28px; background: var(--on-accent); }
 .switch:disabled { opacity: .5; cursor: not-allowed; }
 .copyrow input { flex: 1; min-width: 0; height: 52px; padding: 0 16px; border-radius: var(--r18); border: 2px solid var(--surface-3); background: var(--surface); font-size: 16px; }
-.btn { border: 0; border-radius: 999px; background: var(--surface-2); padding: 10px 20px; font-weight: 700; cursor: pointer; }
-.btn.primary { background: var(--accent); color: var(--on-accent); padding: 0 26px; height: 52px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: var(--surface-2); padding: 10px 20px; font-weight: 700; line-height: 1; cursor: pointer; }
+.btn.primary { background: var(--accent); color: var(--on-accent); padding: 0 28px; height: 58px; font-size: 17px; }
 .files { display: flex; flex-direction: column; gap: 8px; }
 .files .item { background: var(--surface-2); border-radius: var(--r18); padding: 14px 16px; }
 .files .name { font-weight: 700; font-size: 14px; word-break: break-all; font-family: var(--font-num), var(--font); }

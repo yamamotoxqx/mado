@@ -1,7 +1,7 @@
 import AVFoundation
 import VideoToolbox
 
-/// Webカメラ用の低遅延 H.264 (SPEC 3.4)。
+/// ライブ映像用の低遅延 H.264 (SPEC 3.4)。
 /// - 録画と同じカメラのフレームを VTPixelTransferSession で縮小し、VTCompressionSession でリアルタイムにエンコードする。
 /// - 1 フレーム = 1 アクセスユニット (Annex B)。キーフレームには SPS/PPS を前に付ける。
 /// - エンコーダーが詰まっている (2 フレーム以上処理中) ときは、そのフレームを捨てる (遅延を貯めない)。
@@ -20,7 +20,7 @@ final class PreviewEncoder: @unchecked Sendable {
     var onFrame: ((Frame) -> Void)?
 
     private let lock = NSLock()
-    private var quality: PreviewQuality = .p720
+    private var quality: PreviewQuality = .p1080x60
     private var session: VTCompressionSession?
     private var transfer: VTPixelTransferSession?
     private var size = (w: 0, h: 0)

@@ -12,6 +12,7 @@
  *   DATA_DIR   / --data-dir    既定 ./data  (config.json / native.json)
  *   REMUX      / --remux       既定 auto (ffmpeg があれば録画終了後に faststart 付きで再mux)
  *   NATIVE_CAMERA              ネイティブアプリ (iPhone の Mado) の接続先 "192.168.x.x:8765"
+ *   (USB)                      iproxy 8765 8765 を常に起動し ws://127.0.0.1:8765 も待ち受ける (libimobiledevice が必要)。NATIVE_USB=0 で無効
  *   TLS_CERT, TLS_KEY          自前の証明書を使う場合のパス (mkcert 等)
  *   ICE_SERVERS                WebRTC の ICE サーバー (JSON)。LAN 内なら不要
  */
@@ -79,7 +80,7 @@ const DEFAULT_CONFIG = {
   orientation: 'landscape', // ネイティブ: landscape / portrait
   torch: false,          // ネイティブ: ライト
   nativeDeviceId: 'back-wide', // ネイティブのカメラ (iPhone とは config.deviceId でやりとりする。Web 版の deviceId とは別に持つ)
-  webcam: '720p30',      // ネイティブ: Webカメラ用の画質 (SPEC 3.4)
+  webcam: '1080p60',     // ネイティブ: ライブ映像の画質 (SPEC 3.4)
   lensSwitch: 'smooth',  // ネイティブ: 背面レンズの切り替え smooth (ズームでなめらかに) / instant (すぐ。SPEC 3.1)
 };
 let config = { ...DEFAULT_CONFIG };
@@ -102,11 +103,13 @@ const CONFIG_RULES = {
   orientation: v => ['landscape', 'portrait'].includes(v),
   torch: v => typeof v === 'boolean',
   nativeDeviceId: v => /^(back-(ultrawide|wide|tele|auto)|front)$/.test(v),
-  webcam: v => ['540p30', '720p30', '1080p30', '720p60'].includes(v),
+  webcam: v => ['1080p30', '1080p60', '4k30'].includes(v),
   lensSwitch: v => ['smooth', 'instant'].includes(v),
 };
 // iPhone アプリの録画中は変えられない項目 (SPEC 4: 設定は 1 つを共有、録画中は変更不可)
 const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orientation', 'audio'];
+// 古い選択肢 (540p30 / 720p30 / 720p60) が保存されていたら既定に戻す
+if (!CONFIG_RULES.webcam(config.webcam)) config.webcam = DEFAULT_CONFIG.webcam;
 
 function applyConfigPatch(patch) {
   const changed = {};
@@ -379,6 +382,8 @@ wssMain.on('connection', (ws, req) => {
         let patch = { ...(msg.patch || {}) };
         if (native.isRecording()) {
           const blocked = Object.keys(patch).filter(k => NATIVE_REC_LOCKED.includes(k) && patch[k] !== config[k]);
+          // ライブ映像の 4K30 は録画中は選べない (ほかの画質には変えられる)
+          if (patch.webcam === '4k30' && config.webcam !== '4k30') blocked.push('webcam');
           if (blocked.length) {
             for (const k of blocked) delete patch[k];
             sendTo(ws, { type: 'error', message: '録画中は変更できません。止めてから変えてください' });
@@ -595,6 +600,9 @@ wssUpload.on('connection', ws => {
 const NATIVE_FILE = path.join(DATA_DIR, 'native.json');
 const NATIVE_ORPHAN_TIMEOUT = 6 * 3600e3; // 切断中も iPhone は録画を続けるので長めに待つ
 const NATIVE_RETRY_MS = 2000;
+const USB_PORT = 8765;
+const USB_TARGET = `127.0.0.1:${USB_PORT}`;
+const USB_RESTART_MS = 3000;
 const VIEWER_MAX_BUFFER = 1e6;            // ビューアーへの送信が詰まったら、そのビューアーには次のキーフレームまで送らない
 
 function parseNativeTarget(s) {
@@ -603,6 +611,15 @@ function parseNativeTarget(s) {
   const port = m[2] ? parseInt(m[2], 10) : 8765;
   if (!(port > 0 && port < 65536)) return null;
   return `${m[1]}:${port}`;
+}
+
+// iproxy (libimobiledevice) が無いときの案内 (OS ごと)
+function iproxyHelp() {
+  switch (process.platform) {
+    case 'darwin': return 'ターミナルで brew install libimobiledevice を実行してください (Homebrew が必要です)';
+    case 'win32': return 'libimobiledevice の Windows 版 (iproxy.exe) を入れて PATH に追加してください。iTunes か Apple Devices アプリも必要です。例: scoop install libimobiledevice';
+    default: return 'sudo apt install libimobiledevice-utils usbmuxd (Debian / Ubuntu)、sudo dnf install libimobiledevice-utils usbmuxd (Fedora) などで入れてください';
+  }
 }
 
 function parseNativeFrame(buf) {
@@ -662,67 +679,118 @@ const native = {
   connected: false,
   hello: null,
   status: null,
-  retryTimer: null,
   pvRetry: null,
   pingTimer: null,
   parts: new Map(),   // `${recId}:${part}` -> rec (createRecording の戻り値 + nextSeq 管理)
   counter: 0,
   lastKeyReq: 0,
   lastRecId: null,
+  route: null,        // 今使っている経路: 'usb' | 'wifi'
+  wifiTarget: null,   // Wi-Fi の接続先 "host:port" (未設定なら Wi-Fi は待ち受けない)
+  cand: { usb: null, wifi: null },   // 接続を試している最中の WebSocket
+  tickTimer: null,
+  usb: { proc: null, running: false, missing: false, restartTimer: null, lastErr: null, disabled: false },
 
   info() {
     const h = this.hello || {};
-    return { target: this.target, connected: this.connected, device: h.device, model: h.model, version: h.version, cameras: h.cameras || [], transport: 'wifi' };
+    const u = this.usb;
+    return {
+      target: this.connected ? this.target : this.wifiTarget, connected: this.connected, device: h.device, model: h.model, version: h.version, cameras: h.cameras || [],
+      transport: this.route || 'wifi',
+      usb: { running: u.running, missing: u.missing, help: u.missing ? iproxyHelp() : undefined, error: u.lastErr || undefined },
+    };
   },
 
   isRecording() { return !!(this.connected && this.status && this.status.recording); },
 
+  // USB (iproxy) と Wi-Fi の両方を常に待ち受ける。先につながった方を使い、両方つながれば USB を優先する (SPEC 5)
   load() {
+    let saved = {};
+    try { saved = JSON.parse(fs.readFileSync(NATIVE_FILE, 'utf8')) || {}; } catch { /* 未設定 */ }
     const env = parseNativeTarget(process.env.NATIVE_CAMERA);
-    if (env) return this.setTarget(env, true);
-    try {
-      const t = parseNativeTarget(JSON.parse(fs.readFileSync(NATIVE_FILE, 'utf8')).target);
-      if (t) this.setTarget(t, false);
-    } catch { /* 未設定 */ }
+    this.wifiTarget = env || parseNativeTarget(saved.target);
+    if (env) this.save();
+    this.usb.disabled = process.env.NATIVE_USB === '0';   // テストや USB を使わない環境用
+    this.startIproxy();
+    clearInterval(this.tickTimer);
+    this.tickTimer = setInterval(() => this.tick(), NATIVE_RETRY_MS);
+    this.tick();
   },
 
+  save() {
+    fs.writeFile(NATIVE_FILE, JSON.stringify({ target: this.wifiTarget || '' }, null, 2), () => {});
+  },
+
+  // Wi-Fi の接続先を変える
   setTarget(target, save) {
-    if (save) fs.writeFile(NATIVE_FILE, JSON.stringify({ target: target || '' }, null, 2), () => {});
-    if (target === this.target && (this.ws || this.retryTimer)) return;
-    this.target = target;
-    this.disconnect();
-    if (target) this.connect();
+    this.wifiTarget = target;
+    if (save) this.save();
+    this.dropCandidate('wifi');
+    if (this.route === 'wifi' && this.connected && this.target !== target) this.disconnect();
+    this.tick();
   },
 
-  disconnect() {
-    clearTimeout(this.retryTimer); this.retryTimer = null;
-    if (this.ws) { const w = this.ws; this.ws = null; w.removeAllListeners(); w.on('error', () => {}); try { w.terminate(); } catch { /* noop */ } }
-    this.onClosed();
+  dropCandidate(route) {
+    const w = this.cand[route];
+    this.cand[route] = null;
+    if (w) { w.removeAllListeners(); w.on('error', () => {}); try { w.terminate(); } catch { /* noop */ } }
   },
 
-  connect() {
-    clearTimeout(this.retryTimer); this.retryTimer = null;
-    if (!this.target) return;
-    const url = `ws://${this.target}/`;
-    const ws = new WebSocket(url, { perMessageDeflate: false, maxPayload: 512 * 1024 * 1024, handshakeTimeout: 5000 });
-    this.ws = ws;
-    ws.isAlive = true;
+  // 2 秒ごと: つながっていなければ両方の経路を試す。Wi-Fi でつながっていて USB が使えるなら USB に切り替える
+  tick() {
+    const usbOk = this.usb.running && !this.usb.disabled;
+    if (!this.connected) {
+      if (usbOk && !this.cand.usb) this.attempt('usb');
+      if (this.wifiTarget && !this.cand.wifi) this.attempt('wifi');
+    } else if (this.route === 'wifi' && usbOk && !this.cand.usb && this.status && !this.status.recording) {
+      this.attempt('usb');   // 録画中は切り替えない。iPhone の状態をまだ受け取っていない接続直後も、録画中かもしれないので待つ
+    }
+  },
+
+  attempt(route) {
+    const target = route === 'usb' ? USB_TARGET : this.wifiTarget;
+    if (!target) return;
+    let ws;
+    try { ws = new WebSocket(`ws://${target}/`, { perMessageDeflate: false, maxPayload: 512 * 1024 * 1024, handshakeTimeout: 5000 }); } catch { return; }
+    this.cand[route] = ws;
+    ws.on('error', e => { if (!this.connected) this._lastErr = e.message; });
+    ws.on('close', () => { if (this.cand[route] === ws) this.cand[route] = null; });
     ws.on('open', () => {
-      ws.send(JSON.stringify({ type: 'channel', name: 'main' }));
-      this.connected = true;
-      console.log(`◎ ネイティブカメラに接続 ${this.target}`);
-      for (const rec of this.parts.values()) {
-        clearTimeout(rec.orphanTimer);
-        if (!rec.closed && rec.log && rec.lostAt) { logEvents(rec, [{ type: 'connection', state: 'restored', by: 'pc', at: Date.now() }]); rec.lostAt = null; }
-      }
-      clearInterval(this.pingTimer);
-      this.pingTimer = setInterval(() => {
-        if (!ws.isAlive) { console.warn('ネイティブカメラの応答がありません。切断します'); try { ws.terminate(); } catch { /* noop */ } return; }
-        ws.isAlive = false; try { ws.ping(); } catch { /* noop */ }
-      }, 4000);
-      this.connectPreview();
-      broadcastViewers(serverState());
+      if (this.cand[route] !== ws) return;
+      const go = () => { if (this.cand[route] === ws && ws.readyState === WebSocket.OPEN) this.adopt(route, ws, target); };
+      // USB を試している最中に Wi-Fi が先に開いたら、少し待って USB を優先する
+      if (route === 'wifi' && !this.connected && this.cand.usb && this.cand.usb.readyState === WebSocket.CONNECTING) setTimeout(go, 400);
+      else go();
     });
+  },
+
+  // この経路を使う。使っていた経路 (Wi-Fi) があれば切り替え、ほかの試行は止める
+  adopt(route, ws, target) {
+    this.cand[route] = null;
+    this.dropCandidate(route === 'usb' ? 'wifi' : 'usb');
+    const swap = !!this.ws && this.ws !== ws;
+    if (swap) {
+      const old = this.ws; this.ws = null;
+      old.removeAllListeners(); old.on('error', () => {}); try { old.terminate(); } catch { /* noop */ }
+      this.closePreview();
+      clearInterval(this.pingTimer);
+      console.log(`◎ ${route === 'usb' ? 'USB' : 'Wi-Fi'} に切り替え ${target}`);
+    }
+    this.ws = ws; this.route = route; this.target = target;
+    ws.isAlive = true;
+    ws.removeAllListeners('close');
+    ws.send(JSON.stringify({ type: 'channel', name: 'main' }));
+    this.connected = true;
+    console.log(`◎ ネイティブカメラに接続 ${target} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
+    for (const rec of this.parts.values()) {
+      clearTimeout(rec.orphanTimer);
+      if (!rec.closed && rec.log && rec.lostAt) { logEvents(rec, [{ type: 'connection', state: 'restored', by: 'pc', at: Date.now() }]); rec.lostAt = null; }
+    }
+    clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => {
+      if (!ws.isAlive) { console.warn('ネイティブカメラの応答がありません。切断します'); try { ws.terminate(); } catch { /* noop */ } return; }
+      ws.isAlive = false; try { ws.ping(); } catch { /* noop */ }
+    }, 4000);
     ws.on('pong', () => { ws.isAlive = true; });
     ws.on('message', (data, isBinary) => {
       ws.isAlive = true;
@@ -730,14 +798,67 @@ const native = {
       let msg; try { msg = JSON.parse(data); } catch { return; }
       this.onJson(msg);
     });
-    ws.on('error', e => { if (!this.connected) this._lastErr = e.message; });
     ws.on('close', () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      if (this.connected) console.log(`○ ネイティブカメラから切断 ${this.target}`);
+      console.log(`○ ネイティブカメラから切断 ${this.target}`);
       this.onClosed();
-      this.retryTimer = setTimeout(() => this.connect(), NATIVE_RETRY_MS);
     });
+    this.connectPreview();
+    broadcastViewers(serverState());
+  },
+
+  // iproxy 8765 8765 を常に起動しておく。終了したら起動し直す。iPhone の抜き差しは WebSocket の切断・再接続で追従する
+  startIproxy() {
+    const u = this.usb;
+    clearTimeout(u.restartTimer); u.restartTimer = null;
+    if (u.disabled || u.proc) return;
+    let p;
+    try {
+      p = spawn('iproxy', [String(USB_PORT), String(USB_PORT)], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    } catch (e) { u.lastErr = e.message; return; }
+    u.proc = p;
+    let errTail = '';
+    p.stderr.on('data', d => { errTail = (errTail + d).slice(-400); });
+    p.on('spawn', () => { u.running = true; u.missing = false; u.lastErr = null; console.log(`◎ iproxy を起動 (USB ${USB_PORT} → 127.0.0.1:${USB_PORT})`); broadcastViewers(serverState()); });
+    p.on('error', e => {
+      if (u.proc !== p) return;
+      u.proc = null; u.running = false;
+      if (e.code === 'ENOENT') {
+        if (!u.missing) console.warn(`\n✗ iproxy が見つかりません。USB でつなぐには libimobiledevice が必要です (Wi-Fi は使えます)。\n  ${iproxyHelp()}\n`);
+        u.missing = true;
+      } else { u.lastErr = e.message; console.warn('iproxy を起動できません:', e.message); }
+      broadcastViewers(serverState());
+      u.restartTimer = setTimeout(() => this.startIproxy(), u.missing ? 10000 : USB_RESTART_MS);   // 入れたあとは再起動不要
+    });
+    p.on('exit', (code, sig) => {
+      if (u.proc !== p) return;
+      u.proc = null; u.running = false;
+      const last = (errTail.trim().split('\n').pop() || '').slice(0, 200) || null;
+      if (last !== u.lastErr) console.warn(`iproxy が終了しました (${sig || code})${last ? ': ' + last : ''}`);
+      u.lastErr = last;
+      this.dropCandidate('usb');
+      broadcastViewers(serverState());
+      u.restartTimer = setTimeout(() => this.startIproxy(), USB_RESTART_MS);
+    });
+  },
+
+  stopAll() {
+    const u = this.usb;
+    u.disabled = true;
+    clearInterval(this.tickTimer); this.tickTimer = null;
+    clearTimeout(u.restartTimer); u.restartTimer = null;
+    if (u.proc) { const p = u.proc; u.proc = null; p.removeAllListeners(); p.on('error', () => {}); try { p.kill(); } catch { /* noop */ } }
+    u.running = false;
+    this.wifiTarget = null;
+    this.dropCandidate('usb'); this.dropCandidate('wifi');
+    this.disconnect();
+  },
+
+  // 今の接続を切る (すぐ tick が繋ぎ直す)
+  disconnect() {
+    if (this.ws) { const w = this.ws; this.ws = null; w.removeAllListeners(); w.on('error', () => {}); try { w.terminate(); } catch { /* noop */ } }
+    this.onClosed();
   },
 
   // プレビュー用の 2 本目の接続 (main がつながっている間だけ)
@@ -763,7 +884,7 @@ const native = {
 
   onClosed() {
     const was = this.connected;
-    this.connected = false;
+    this.connected = false; this.route = null;
     clearInterval(this.pingTimer); this.pingTimer = null;
     this.closePreview();
     this.status = null;
@@ -992,7 +1113,7 @@ function printQR(text) {
   if (HTTP_PORT > 0) for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer`);
   for (const a of addrs) console.log(`  https://${a.address}:${HTTPS_PORT}/viewer`);
   if (HTTP_PORT > 0) console.log(`  OBS ブラウザソース: http://localhost:${HTTP_PORT}/viewer?clean=1`);
-  console.log(`\n[iPhone アプリ Mado] ${native.target ? `接続先 ${native.target}` : '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
+  console.log(`\n[iPhone アプリ Mado] USB (iproxy) と Wi-Fi の両方を待ち受け中 / Wi-Fi の接続先: ${native.wifiTarget || '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
   console.log('\niPhone のカメラで読み取り:');
   printQR(`https://${main}:${HTTPS_PORT}/camera`);
 })().catch(e => {
@@ -1005,7 +1126,7 @@ function shutdown() {
   if (shuttingDown) process.exit(0);
   shuttingDown = true;
   console.log('\n終了中… 録画中のファイルを確定します (もう一度 Ctrl+C で強制終了)');
-  native.target = null; native.disconnect();
+  native.stopAll();
   for (const rec of recordings.values()) finalizeRecording(rec, 'サーバー終了');
   setTimeout(() => process.exit(0), 800);
 }

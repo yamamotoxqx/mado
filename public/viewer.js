@@ -1,6 +1,6 @@
 'use strict';
 // Mado ビューアー (SPEC 9)。iPhone アプリのプレビュー (H.264) を WebCodecs で表示し、録画・設定を操作する。
-// Web 版カメラ (camera.html) の映像 (WebRTC / JPEG) も予備として表示できる。?clean=1 は Webカメラ (OBS) 用の映像だけの画面。
+// Web 版カメラ (camera.html) の映像 (WebRTC / JPEG) も予備として表示できる。?clean=1 は Webカメラ (OBS) 用のライブ映像だけの画面。
 (() => {
 const C = window.CamCommon;
 const $ = id => document.getElementById(id);
@@ -277,8 +277,13 @@ function render() {
 
   // 接続待ちの入力欄
   const ip = $('ip');
-  if (document.activeElement !== ip && !ip.value && n.target) ip.value = n.target.replace(/:8765$/, '');
-  $('ipState').textContent = !src && n.target ? `${n.target.replace(/:8765$/, '')} につないでいます…` : '';
+  const usb = n.usb || {};
+  const viaUsb = !!(n.connected && n.transport === 'usb');
+  if (document.activeElement !== ip && !ip.value && n.target && !viaUsb) ip.value = n.target.replace(/:8765$/, '');
+  $('ipState').textContent = !src && n.target && !viaUsb ? `${n.target.replace(/:8765$/, '')} につないでいます…` : '';
+  // USB の欄は状態だけ (USB と Wi-Fi は常に両方待ち受けていて、先につながった方を使う。両方なら USB)
+  $('usbSub').textContent = viaUsb ? 'USB でつながりました。' : usb.missing ? 'USB でつなぐには、準備が必要です。' : 'ケーブルをつなぐと自動で始まります。';
+  $('usbHelp').textContent = usb.missing ? usb.help || '' : '';
 
   // 映像の上のバッジ
   const recNow = src === 'native' ? nativeRecording() : webRecording();
@@ -396,8 +401,9 @@ function renderSettings(src, cfg, st, curCam) {
   $('modeWarn').textContent = warn.join(' ');
   $('modeWarn').classList.toggle('hidden', !warn.length);
 
-  const cam = $('camSel');
-  if (document.activeElement !== cam) cam.value = cfg.webcam || '720p30';
+  // ライブ映像の画質 (録画中も変えられる)。iPhone の設定と同じ
+  // 録画中は 4K30 を選べない (エンコーダーの負荷が急に上がって録画が乱れないように)
+  segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60'], ['4k30', '4K30', locked]], cfg.webcam || '1080p60', v => setConfig({ webcam: v }), false);
 }
 setInterval(render, 500);
 window.addEventListener('resize', () => { for (const b of document.querySelectorAll('.seg')) b._placed = false; render(); });
@@ -538,7 +544,6 @@ $('rotBtn').onclick = () => { S.rot = (S.rot + 90) % 360; applyRotation(); };
 $('fsBtn').onclick = toggleFullscreen;
 $('codecSel').onchange = e => setConfig({ codec: e.target.value });
 $('stabSw').onclick = () => setConfig({ stabilization: S.config && S.config.stabilization !== 'off' ? 'off' : 'standard' });
-$('camSel').onchange = e => setConfig({ webcam: e.target.value });
 $('ipForm').onsubmit = e => {
   e.preventDefault();
   const v = $('ip').value.trim();
