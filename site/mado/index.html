@@ -6,6 +6,9 @@
 <title>Mado — iPhone をPCのカメラに</title>
 <meta name="description" content="Mado は iPhone のカメラを、PC への高画質録画 (最大 4K/60fps) とライブ映像 (Webカメラ) に使うアプリです。映像は自分の PC にだけ届きます。">
 <meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <script>
@@ -18,14 +21,15 @@
   })();
 </script>
 <style>
-/* Kasane「すみ」。ライト/ダークは OS の設定に従う。枠線・影は使わず面の色で区切る。外部の読み込みは無し */
+/* Kasane「すみ」。ライト/ダークは OS の設定に従う。枠線・影は使わず面の色で区切る。フォントはアプリと同じ (Google Fonts) */
 :root {
   --bg: #eeecea; --surface: #fbfaf8; --surface-2: #e4e3e0; --surface-3: #d7d5d2;
   --ink: #201f1e; --muted: #646361; --accent: #2e2e2e; --on-accent: #ffffff;
   --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef;
   --r14: 14px; --r18: 18px; --r28: 28px;
-  --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+  --font: "LINE Seed JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
   --font-head: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", var(--font);
+  --font-num: "Inter", var(--font);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -58,7 +62,7 @@ html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"]
 .hero h1 { font-size: clamp(32px, 5.4vw, 52px); letter-spacing: .01em; }
 .hero p.lead { font-size: 18px; color: var(--muted); margin: 18px 0 26px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--surface-3); white-space: nowrap; }
+.chip { font-family: var(--font-num), var(--font); display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--surface-3); white-space: nowrap; }
 .chip.ok { background: var(--ok-soft); color: var(--ok); }
 .chip.info { background: var(--info-soft); color: var(--info); }
 .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -228,7 +232,7 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
         <p>ローカルネットワークの許可は、同じネットワークにある PC の Mado を見つけて (Bonjour) つなぐために使います。</p>
 
         <h3>このサイト</h3>
-        <p>このページは Cookie もアクセス解析も使わず、外部のサービスを読み込みません。</p>
+        <p>このページは Cookie もアクセス解析も使いません。文字の表示に Google Fonts を使っているため、フォントの読み込み時に Google にアクセスします。</p>
 
         <h3>変更</h3>
         <p>この内容を変えるときは、このページを更新します。</p>
@@ -253,7 +257,7 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
         <p>Local network access is used to find (via Bonjour) and connect to Mado on a computer on the same network.</p>
 
         <h3>This website</h3>
-        <p>This page uses no cookies and no analytics, and loads nothing from third‑party services.</p>
+        <p>This page uses no cookies and no analytics. It loads its fonts from Google Fonts, so your browser connects to Google to fetch them.</p>
 
         <h3>Changes</h3>
         <p>If this policy changes, this page will be updated.</p>

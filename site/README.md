@@ -1,6 +1,6 @@
 # site/
 
-Mado の紹介ページ (静的ファイルのみ。ビルド不要・外部の読み込みなし)。
+Mado の紹介ページ (静的ファイルのみ。ビルド不要。フォントはアプリと同じく Google Fonts)。
 
 - `mado/index.html` 紹介とプライバシー (`#privacy`)。日本語/英語はブラウザーの言語で決まり、`?lang=en` / `?lang=ja` で固定できる
 - `mado/img/` 画像 (`docs/design/` から切り出した webp)
