@@ -60,7 +60,17 @@ a { color: inherit; }
 .way { display: flex; gap: 14px; align-items: flex-start; background: var(--surface); border-radius: var(--r18); padding: 18px 18px; margin-top: 8px; }
 .way .ic { width: 24px; height: 24px; margin-top: 8px; }
 .way b { display: block; font-size: 17px; }
-.way span { display: block; font-size: 13px; color: var(--muted); font-weight: 700; }
+.way span { display: block; font-size: 13px; color: var(--ink); font-weight: 700; }
+/* つながった経路: 緑の印と文言 */
+.way.on .ic { color: var(--ok); }
+.way.on span { color: var(--ok); }
+/* もう一方の経路は控えめに (使えなくはないので薄くはしない) */
+.way.quiet { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); padding-block: 12px; }
+.way.quiet b { font-size: 15px; }
+.way.quiet span { color: var(--muted); }
+.way.quiet .ipform, .way.quiet #ipState, .way.on .ipform { display: none; }
+/* 本当に使えないときだけグレーアウト */
+.way.off { opacity: .45; }
 .way .grow { flex: 1; min-width: 0; }
 .ipform { display: flex; gap: 10px; margin-top: 14px; }
 .ipform input { flex: 1; min-width: 0; height: 58px; padding: 0 16px; border-radius: var(--r14); border: 2px solid var(--surface-3); background: var(--surface); font-family: var(--font-num); font-size: 17px; }

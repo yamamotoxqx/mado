@@ -267,9 +267,11 @@ function render() {
   jpegCanvas.classList.toggle('hidden', !(src === 'web' && mode === 'jpeg'));
   $('stage').classList.toggle('live', !!live);
   $('stage').classList.toggle('waiting', !src);
-  $('wait').classList.toggle('hidden', !!src);
+  // つながったが映像がまだ来ないあいだも、つなぎ方カードで「つながっています」を見せる
+  const connWait = src === 'native' && !live && HAS_WEBCODECS && !V.err;
+  $('wait').classList.toggle('hidden', !!src && !connWait);
   const msg = $('msg');
-  if (src === 'native' && !live) {
+  if (src === 'native' && !live && !connWait) {
     msg.textContent = !HAS_WEBCODECS ? 'このブラウザでは映像を表示できません（WebCodecs 非対応）。Chrome・Edge・Safari の新しい版で開いてください。'
       : V.err ? `映像を表示できません: ${V.err}` : '映像を待っています…';
     msg.classList.remove('hidden');
@@ -282,8 +284,19 @@ function render() {
   if (document.activeElement !== ip && !ip.value && n.target && !viaUsb) ip.value = n.target.replace(/:8765$/, '');
   $('ipState').textContent = !src && n.target && !viaUsb ? `${n.target.replace(/:8765$/, '')} につないでいます…` : '';
   // USB の欄は状態だけ (USB と Wi-Fi は常に両方待ち受けていて、先につながった方を使う。両方なら USB)
-  $('usbSub').textContent = viaUsb ? 'USB でつながりました。' : usb.missing ? 'USB でつなぐには、準備が必要です。' : 'ケーブルをつなぐと自動で始まります。';
-  $('usbHelp').textContent = usb.missing ? usb.help || '' : '';
+  // グレーアウト (.off) は本当に使えないとき (サーバーで USB を切っている) だけ。待機中は通常の濃さ
+  const viaWifi = !!(n.connected && n.transport !== 'usb');
+  $('waitTitle').textContent = connWait ? '映像を待っています' : 'iPhone の Mado を開いてください';
+  $('waitSub').textContent = connWait ? 'iPhone から届くと、ここに映像が出ます。' : '開くと、ここに映像が出ます。';
+  $('usbWay').classList.toggle('on', viaUsb);
+  $('usbWay').classList.toggle('quiet', viaWifi);
+  $('usbWay').classList.toggle('off', !!usb.disabled);
+  $('usbIc').setAttribute('href', viaUsb ? '#i-check' : '#i-cable');
+  $('usbSub').textContent = viaUsb ? 'USB でつながっています' : usb.disabled ? 'このPCでは USB を使わない設定です' : usb.missing ? 'USB でつなぐには、準備が必要です' : 'ケーブルを挿すと始まります';
+  $('usbHelp').textContent = usb.missing && !usb.disabled ? usb.help || '' : '';
+  $('wifiWay').classList.toggle('quiet', viaUsb);
+  $('wifiWay').classList.toggle('on', viaWifi);
+  $('wifiSub').textContent = viaWifi ? 'Wi-Fi でつながっています' : 'iPhone に出ている番号を入れます。';
 
   // 映像の上のバッジ
   const recNow = src === 'native' ? nativeRecording() : webRecording();

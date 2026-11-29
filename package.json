@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test:native": "node test/native-sim.js"
+    "test:native": "node test/native-sim.js",
+    "test:usbmux": "node test/usbmux-sim.js"
   },
   "dependencies": {
     "qrcode-terminal": "^0.12.0",

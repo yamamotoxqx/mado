@@ -36,8 +36,8 @@ struct ConnectView: View {
 
                     Card {
                         Text("つなぎ方").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
-                        // USB はフェーズ 3。今は薄く表示
-                        InfoRow(icon: "cable.connector", title: "USB", detail: "挿すだけで開始").opacity(0.45)
+                        // USB はいつでも使える (PC が usbmuxd 経由でつなぐ)。待機中も通常の濃さで出す
+                        InfoRow(icon: "cable.connector", title: "USB", detail: "挿すだけで開始")
                         InfoRow(icon: "wifi", title: "Wi-Fi", detail: wifiDetail) {
                             Button { sharing = true } label: {
                                 HStack(spacing: 6) {
