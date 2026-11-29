@@ -70,8 +70,13 @@ html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"]
 .btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
 .btn.sub { background: var(--surface-2); color: var(--ink); }
 .phones { display: flex; gap: 16px; justify-content: center; }
-.phone { width: min(46%, 230px); border-radius: 34px; background: var(--surface); padding: 8px; }
-.phone img { border-radius: 27px; }
+/* iPhone のモック (CSS で描く汎用の端末枠) */
+.phone { position: relative; width: min(46%, 240px); aspect-ratio: 660 / 1429; box-sizing: content-box; padding: 9px; border-radius: 44px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
+.phone picture, .phone img { display: block; width: 100%; height: 100%; }
+.phone img { border-radius: 35px; object-fit: cover; }
+.phone::before { content: ""; position: absolute; top: calc(9px + 2.1%); left: 50%; transform: translateX(-50%); width: 31%; height: 3.6%; border-radius: 999px; background: #000; }
+.phone::after { content: ""; position: absolute; right: -3px; top: 27%; width: 3px; height: 11%; border-radius: 0 2px 2px 0; background: #2a2a2a; }
+.phone .btns { position: absolute; left: -3px; top: 17%; width: 3px; height: 27%; border-radius: 2px 0 0 2px; background: linear-gradient(#2a2a2a 0 14%, transparent 14% 28%, #2a2a2a 28% 60%, transparent 60% 68%, #2a2a2a 68%); }
 .phone:nth-child(2) { margin-top: 48px; }
 
 section { padding: 56px 0; }
@@ -145,10 +150,10 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
         </div>
       </div>
       <div class="phones">
-        <div class="phone">
+        <div class="phone"><i class="btns" aria-hidden="true"></i>
           <picture><source srcset="img/camera-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/camera.webp" width="660" height="1429" alt="Mado の撮影画面 (録画中) / Mado camera screen while recording"></picture>
         </div>
-        <div class="phone">
+        <div class="phone"><i class="btns" aria-hidden="true"></i>
           <picture><source srcset="img/connect-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/connect.webp" width="660" height="1429" alt="Mado の接続待ちの画面 / Mado waiting for a computer"></picture>
         </div>
       </div>
