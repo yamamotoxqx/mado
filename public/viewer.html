@@ -5,9 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Mado</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
+<script>
+// 文字のフォント (外部) は操作画面だけ読む。Webカメラ用の画面 (?clean=1) は映像だけなので、待たない・つながらなくても止まらない
+if (!new URLSearchParams(location.search).has('clean')) {
+  document.write('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">');
+}
+</script>
 <link rel="stylesheet" href="/viewer.css">
 </head>
 <body>

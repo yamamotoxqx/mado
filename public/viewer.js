@@ -9,7 +9,9 @@ const CLEAN = params.has('clean');
 if (CLEAN) document.body.classList.add('clean');
 const HAS_WEBCODECS = typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function';
 
-const pv = $('pv'), pvCtx = pv.getContext('2d');
+const pv = $('pv');
+// Webカメラ用の画面は、不透明・非同期描画にして表示までの遅れを減らす (対応していないブラウザーでは無視される)
+const pvCtx = pv.getContext('2d', CLEAN ? { alpha: false, desynchronized: true } : undefined);
 const video = $('remote'), jpegCanvas = $('jpeg'), jpegCtx = jpegCanvas.getContext('2d');
 if (CLEAN) video.muted = false;
 
@@ -55,7 +57,7 @@ function handle(m) {
   switch (m.type) {
     case 'welcome':
       S.ready = true; S.config = m.config; S.iceServers = m.iceServers || [];
-      loadRecordings(); ping();
+      if (!CLEAN) { loadRecordings(); ping(); }   // Webカメラ用の画面では使わない
       break;
     case 'config': S.config = m.config; break;
     case 'server': {
@@ -96,7 +98,7 @@ function onPong(m) {
   S.offsetRtt = Math.min(S.offsetRtt * 1.05 + 1, 1e9);
   if (rtt <= S.offsetRtt) { S.offset = off; S.offsetRtt = rtt; }
 }
-setInterval(ping, 2000);
+if (!CLEAN) setInterval(ping, 2000);   // 遅延の目安を出すだけなので、Webカメラ用の画面では動かさない
 
 // ------------------------------------------------------------------ プレビュー (H.264 → WebCodecs)
 const V = { dec: null, codec: '', w: 0, h: 0, needKey: true, pending: new Map(), frames: 0, fps: 0, lat: null, lastAt: 0, err: '' };
@@ -136,8 +138,10 @@ function onH264(buf) {
   // デコードが追いつかないときは捨てて次のキーフレームを待つ (遅延を貯めない)
   if (V.dec.decodeQueueSize > 2) { V.needKey = true; send({ type: 'keyframe' }); return; }
   V.needKey = false;
-  V.pending.set(h.pts, { recv: performance.now(), h });
-  if (V.pending.size > 60) V.pending.delete(V.pending.keys().next().value);
+  if (!CLEAN) {   // 遅延の目安の計測 (Webカメラ用の画面では不要)
+    V.pending.set(h.pts, { recv: performance.now(), h });
+    if (V.pending.size > 60) V.pending.delete(V.pending.keys().next().value);
+  }
   try {
     V.dec.decode(new EncodedVideoChunk({ type: h.key ? 'key' : 'delta', timestamp: h.pts, data }));
   } catch (e) { V.err = e.message; V.needKey = true; send({ type: 'keyframe' }); }
@@ -247,7 +251,17 @@ function segment(box, items, value, onPick, disabled) {
   t._placed = true;
 }
 
+// Webカメラ用の画面は映像以外を表示しないので、どの映像を出すかだけ決める (DOM の組み立てや計算を省く)
+function renderClean() {
+  const src = source();
+  const mode = (S.config && S.config.previewMode) || 'webrtc';
+  pv.classList.toggle('hidden', src !== 'native');
+  video.classList.toggle('hidden', !(src === 'web' && mode === 'webrtc'));
+  jpegCanvas.classList.toggle('hidden', !(src === 'web' && mode === 'jpeg'));
+}
+
 function render() {
+  if (CLEAN) return renderClean();
   const src = source();
   const n = S.server.native || {};
   const st = S.native || {};
@@ -418,7 +432,7 @@ function renderSettings(src, cfg, st, curCam) {
   // 録画中は 4K30 を選べない (エンコーダーの負荷が急に上がって録画が乱れないように)
   segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60'], ['4k30', '4K30', locked]], cfg.webcam || '1080p60', v => setConfig({ webcam: v }), false);
 }
-setInterval(render, 500);
+if (!CLEAN) setInterval(render, 500);   // Webカメラ用の画面は、状態が変わったとき (handle) だけ更新する
 window.addEventListener('resize', () => { for (const b of document.querySelectorAll('.seg')) b._placed = false; render(); });
 
 // 表示の回転 (表示だけ。録画には影響しない)
