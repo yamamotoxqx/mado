@@ -69,17 +69,17 @@ html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"]
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 17px; text-decoration: none; }
 .btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
 .btn.sub { background: var(--surface-2); color: var(--ink); }
-.phone .sb { position: absolute; z-index: 2; left: 9px; right: 9px; top: calc(9px + 2.1%); height: 3.6%; display: flex; align-items: center; justify-content: space-between; padding: 0 6% 0 11%; color: var(--ink); font: 600 clamp(9px, 1.15vw, 13px)/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; letter-spacing: .01em; pointer-events: none; }
+.phone .sb { position: absolute; z-index: 2; left: 9px; right: 9px; top: calc(9px + 2.1%); height: 3.6%; display: flex; align-items: center; justify-content: space-between; padding: 0 6.5% 0 11%; color: var(--ink); font: 600 5cqw/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; letter-spacing: .01em; pointer-events: none; }
 .phone .sb.on-photo { color: #fff; }
-.phone .sb-r { display: flex; align-items: center; gap: .3em; }
+.phone .sb-r { display: flex; align-items: center; gap: .28em; }
 .phone .sb-r svg { height: .66em; width: auto; fill: currentColor; }
 .phone .sb-r svg:last-child { height: .8em; }
 .phones { display: flex; gap: 16px; justify-content: center; align-items: flex-start; }
 /* iPhone のモック (CSS で描く汎用の端末枠) */
-.phone { position: relative; width: min(46%, 240px); aspect-ratio: 660 / 1429; box-sizing: content-box; padding: 9px; border-radius: 44px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
+.phone { container-type: inline-size; position: relative; width: min(46%, 240px); aspect-ratio: 660 / 1429; box-sizing: content-box; padding: 9px; border-radius: 44px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
 .phone picture, .phone img { display: block; width: 100%; height: 100%; }
 .phone img { border-radius: 35px; object-fit: cover; }
-.phone::before { content: ""; position: absolute; top: calc(9px + 2.1%); left: 50%; transform: translateX(-50%); width: 31%; height: 3.6%; border-radius: 999px; background: #000; }
+.phone::before { content: ""; position: absolute; top: calc(9px + 2.1%); left: 50%; transform: translateX(-50%); width: 28%; height: 3.6%; border-radius: 999px; background: #000; }
 .phone::after { content: ""; position: absolute; right: -3px; top: 27%; width: 3px; height: 11%; border-radius: 0 2px 2px 0; background: #2a2a2a; }
 .phone .btns { position: absolute; left: -3px; top: 17%; width: 3px; height: 27%; border-radius: 2px 0 0 2px; background: linear-gradient(#2a2a2a 0 14%, transparent 14% 28%, #2a2a2a 28% 60%, transparent 60% 68%, #2a2a2a 68%); }
 .phone:nth-child(2) { margin-top: 48px; }
