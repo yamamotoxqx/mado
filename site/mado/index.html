@@ -69,13 +69,17 @@ html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"]
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 17px; text-decoration: none; }
 .btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
 .btn.sub { background: var(--surface-2); color: var(--ink); }
+.phone .sb { position: absolute; z-index: 2; left: 9px; right: 9px; top: 9px; height: 5.2%; display: flex; align-items: center; justify-content: space-between; padding: 0 6% 0 11%; color: var(--ink); font: 600 clamp(9px, 1.15vw, 13px)/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; letter-spacing: .01em; pointer-events: none; }
+.phone .sb.on-photo { color: #fff; }
+.phone .sb-r { display: flex; align-items: center; gap: .3em; }
+.phone .sb-r svg { height: .66em; width: auto; fill: currentColor; }
+.phone .sb-r svg:last-child { height: .8em; }
 .phones { display: flex; gap: 16px; justify-content: center; }
-/* iPhone のモック (CSS で描く汎用の端末枠。中は実機 iPhone 11 のスクリーンショット) */
-.phone { position: relative; width: min(46%, 240px); aspect-ratio: 828 / 1792; box-sizing: content-box; padding: 11px; border-radius: 46px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
+/* iPhone のモック (CSS で描く汎用の端末枠) */
+.phone { position: relative; width: min(46%, 240px); aspect-ratio: 660 / 1429; box-sizing: content-box; padding: 9px; border-radius: 44px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
 .phone picture, .phone img { display: block; width: 100%; height: 100%; }
 .phone img { border-radius: 35px; object-fit: cover; }
-.phone picture { overflow: hidden; border-radius: 35px; }
-.phone::before { content: ""; position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 50%; height: 3.4%; border-radius: 0 0 14px 14px; background: #1b1b1b; }
+.phone::before { content: ""; position: absolute; top: calc(9px + 2.1%); left: 50%; transform: translateX(-50%); width: 31%; height: 3.6%; border-radius: 999px; background: #000; }
 .phone::after { content: ""; position: absolute; right: -3px; top: 27%; width: 3px; height: 11%; border-radius: 0 2px 2px 0; background: #2a2a2a; }
 .phone .btns { position: absolute; left: -3px; top: 17%; width: 3px; height: 27%; border-radius: 2px 0 0 2px; background: linear-gradient(#2a2a2a 0 14%, transparent 14% 28%, #2a2a2a 28% 60%, transparent 60% 68%, #2a2a2a 68%); }
 .phone:nth-child(2) { margin-top: 48px; }
@@ -152,10 +156,12 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
       </div>
       <div class="phones">
         <div class="phone"><i class="btns" aria-hidden="true"></i>
-          <picture><img src="img/camera.webp" width="828" height="1792" alt="Mado の撮影画面 (録画中) / Mado camera screen while recording"></picture>
+          <div class="sb on-photo" aria-hidden="true"><span>9:41</span><span class="sb-r" aria-hidden="true"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0L8 11.5ZM3.4 6.8a6.6 6.6 0 0 1 9.2 0l-1.4 1.4a4.6 4.6 0 0 0-6.4 0L3.4 6.8ZM1.2 4.6a9.7 9.7 0 0 1 13.6 0l-1.4 1.4a7.7 7.7 0 0 0-10.8 0L1.2 4.6Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="2"/><path d="M25 4v4a2 2 0 0 0 0-4Z" opacity=".4"/></svg></span></div>
+          <picture><source srcset="img/camera-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/camera.webp" width="660" height="1429" alt="Mado の撮影画面 (録画中) / Mado camera screen while recording"></picture>
         </div>
         <div class="phone"><i class="btns" aria-hidden="true"></i>
-          <picture><img src="img/connect.webp" width="828" height="1792" alt="Mado の接続待ちの画面 / Mado waiting for a computer"></picture>
+          <div class="sb" aria-hidden="true"><span>9:41</span><span class="sb-r" aria-hidden="true"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0L8 11.5ZM3.4 6.8a6.6 6.6 0 0 1 9.2 0l-1.4 1.4a4.6 4.6 0 0 0-6.4 0L3.4 6.8ZM1.2 4.6a9.7 9.7 0 0 1 13.6 0l-1.4 1.4a7.7 7.7 0 0 0-10.8 0L1.2 4.6Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="2"/><path d="M25 4v4a2 2 0 0 0 0-4Z" opacity=".4"/></svg></span></div>
+          <picture><source srcset="img/connect-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/connect.webp" width="660" height="1429" alt="Mado の接続待ちの画面 / Mado waiting for a computer"></picture>
         </div>
       </div>
     </div>
@@ -197,8 +203,8 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
       <p class="sub" lang="en">Watch the camera and control recording, lenses and the light.</p>
       <figure class="shot" style="margin:0">
         <picture><source srcset="img/viewer-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/viewer.webp" width="1110" height="830" alt="Mado の PC ビューアー (録画中) / Mado viewer on a computer while recording"></picture>
-        <figcaption lang="ja">PC の画面はデザイン段階のものです。映像の写真: videodeck / Unsplash</figcaption>
-        <figcaption lang="en">The computer screen is from the design and may change. Photo: videodeck / Unsplash</figcaption>
+        <figcaption lang="ja">画面はデザイン段階のものです。映像の写真: videodeck / Unsplash</figcaption>
+        <figcaption lang="en">Screens shown are from the design and may change. Photo: videodeck / Unsplash</figcaption>
       </figure>
     </section>
 
