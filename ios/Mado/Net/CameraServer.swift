@@ -50,7 +50,7 @@ final class CameraServer {
     var onNeedKeyframe: (() -> Void)?
     /// main に接続してきた PC のアドレス (IPv4 だけ。共有する URL に使う。メインスレッドで呼ぶ)
     var onPeer: ((String) -> Void)?
-    /// 接続の種類 (true = USB)。PC が iproxy 経由でつなぐと、こちらから見た接続元は自分自身 (127.0.0.1 / ::1) になる (メインスレッドで呼ぶ)
+    /// 接続の種類 (true = USB)。PC が usbmuxd 経由でつなぐと、こちらから見た接続元は自分自身 (127.0.0.1 / ::1) になる (メインスレッドで呼ぶ)
     var onTransport: ((Bool) -> Void)?
     /// 接続したときに送る hello (setHello で更新)
     private var hello: [String: Any] = [:]

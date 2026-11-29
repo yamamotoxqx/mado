@@ -52,19 +52,19 @@
       </div>
       <div class="msg hidden" id="msg"></div>
       <div class="wait hidden" id="wait">
-        <h2>iPhone の Mado を開いてください</h2>
-        <p class="sub">開くと、ここに映像が出ます。</p>
-        <div class="way">
-          <svg class="ic"><use href="#i-cable"/></svg>
+        <h2 id="waitTitle">iPhone の Mado を開いてください</h2>
+        <p class="sub" id="waitSub">開くと、ここに映像が出ます。</p>
+        <div class="way" id="usbWay">
+          <svg class="ic"><use href="#i-cable" id="usbIc"/></svg>
           <div class="grow">
-            <b>USBケーブルでつなぐ</b><span id="usbSub">ケーブルをつなぐと自動で始まります。</span>
+            <b>USBケーブルでつなぐ</b><span id="usbSub">ケーブルを挿すと始まります</span>
             <p class="small muted" id="usbHelp"></p>
           </div>
         </div>
-        <div class="way">
+        <div class="way" id="wifiWay">
           <svg class="ic"><use href="#i-wifi"/></svg>
           <div class="grow">
-            <b>同じWi-Fiでつなぐ</b><span>iPhone に出ている番号を入れます。</span>
+            <b>同じWi-Fiでつなぐ</b><span id="wifiSub">iPhone に出ている番号を入れます。</span>
             <form class="ipform" id="ipForm">
               <input id="ip" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.23" aria-label="iPhone の番号">
               <button class="btn primary" type="submit">つなぐ</button>

@@ -46,7 +46,7 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
 | 1 | iPhone アプリ最小版 + PC で録画を受け取る (Wi-Fi、IP 手入力) | 済み (実機で 1080p60 / 4K30 / 4K60 を確認) |
 | 2 | プレビュー (H.264 + WebCodecs) + ブラウザーからの操作 + 新しい PC ビューアー | 作業中 |
 | 2b | iPhone の残りの画面 (ようこそ・使い方・設定の全項目・発熱・ライト・共有) | これから |
-| 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | これから |
+| 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | 3a 済み / 3b 作業中 |
 | 4a | OBS で Web カメラ化 | これから |
 | 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | これから |
 | 4b | Mac 用の仮想カメラ (有料の Apple Developer Program が要る見込み) | 未定 |
@@ -112,6 +112,12 @@ xcrun devicectl device install app --device <ID> <ビルドされた Mado.app �
 
 PC と iPhone は同じネットワークにつないでください。macOS のファイアウォールの確認が出たら許可します。
 
+USB でつなぐときは、Mado を開いた iPhone をケーブルで PC につなぐだけです (サーバーが自動でつなぎます。iproxy などの追加の道具は不要)。初めてのときは iPhone に出る「このコンピュータを信頼しますか?」で「信頼」を選んでください。
+
+- macOS: そのまま使えます。
+- Windows: Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください。
+- Linux: `usbmuxd` のパッケージを入れてください (例 `sudo apt install usbmuxd`)。
+
 ## 主な URL
 
 | 用途 | URL |
@@ -126,6 +132,8 @@ PC と iPhone は同じネットワークにつないでください。macOS の
 | --- | --- | --- | --- |
 | `REC_DIR` | `--rec-dir` | `./recordings` | 録画の保存先 |
 | `NATIVE_CAMERA` | | | iPhone の Mado の接続先 (`192.168.x.x:8765`) |
+| `NATIVE_USB` | | | `0` で USB を使わない |
+| `USBMUXD_SOCKET_ADDRESS` | | OS ごと | usbmuxd の場所 (`UNIX:/path` か `host:port`) |
 | `HTTP_PORT` | `--http-port` | 8080 | ビューアー・OBS 用 (0 で無効) |
 | `HTTPS_PORT` | `--https-port` | 8443 | Web 版の送信ページ用 |
 | `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json`) の保存先 |
@@ -154,19 +162,21 @@ iPhone の Safari で `https://<PC のアドレス>:8443/camera` を開くだけ
 
 ```
 server.js      PC のサーバー (録画受信・iPhone への接続・ビューアー配信)
+usbmux.js      usbmuxd に直接つなぐ (USB の iPhone への TCP・端末名)
 public/        ブラウザー側 (ビューアー、Web 版の送信ページ)
 ios/           iPhone アプリ (Swift / SwiftUI、XcodeGen)。詳しくは ios/README.md
 desktop/       PC アプリ (Tauri、フェーズ 5a で作る)
 docs/SPEC.md   設計書 (仕様の正)
 docs/PROMPTS.md フェーズごとの Claude Code への指示文
 docs/design/   デザインの書き出し画像 (一覧は docs/design/README.md)
-test/          サーバーのテスト (npm run test:native)
+test/          サーバーのテスト (npm run test:native / test:usbmux)
 ```
 
 ## 開発
 
 ```bash
 npm run test:native   # 偽の iPhone で ack・重複・再接続・mp4 生成を確認 (swift と ffmpeg が要る)
+npm run test:usbmux   # 偽の usbmuxd で USB の検出・端末名・接続・抜き差しを確認
 node --check server.js && for f in public/*.js; do node --check "$f"; done
 ```
 

@@ -12,7 +12,8 @@
  *   DATA_DIR   / --data-dir    既定 ./data  (config.json / native.json)
  *   REMUX      / --remux       既定 auto (ffmpeg があれば録画終了後に faststart 付きで再mux)
  *   NATIVE_CAMERA              ネイティブアプリ (iPhone の Mado) の接続先 "192.168.x.x:8765"
- *   (USB)                      iproxy 8765 8765 を常に起動し ws://127.0.0.1:8765 も待ち受ける (libimobiledevice が必要)。NATIVE_USB=0 で無効
+ *   (USB)                      usbmuxd に直接つないで USB の iPhone の 8765 も待ち受ける (usbmux.js)。NATIVE_USB=0 で無効
+ *   USBMUXD_SOCKET_ADDRESS     usbmuxd の場所 (既定 macOS/Linux: /var/run/usbmuxd、Windows: 127.0.0.1:27015)
  *   TLS_CERT, TLS_KEY          自前の証明書を使う場合のパス (mkcert 等)
  *   ICE_SERVERS                WebRTC の ICE サーバー (JSON)。LAN 内なら不要
  */
@@ -27,6 +28,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
+const usbmux = require('./usbmux');
 
 // ---------------------------------------------------------------- 設定
 function arg(name, envName, def) {
@@ -601,8 +603,7 @@ const NATIVE_FILE = path.join(DATA_DIR, 'native.json');
 const NATIVE_ORPHAN_TIMEOUT = 6 * 3600e3; // 切断中も iPhone は録画を続けるので長めに待つ
 const NATIVE_RETRY_MS = 2000;
 const USB_PORT = 8765;
-const USB_TARGET = `127.0.0.1:${USB_PORT}`;
-const USB_RESTART_MS = 3000;
+const USB_RETRY_MS = 3000;                // usbmuxd につながらないときの再試行
 const VIEWER_MAX_BUFFER = 1e6;            // ビューアーへの送信が詰まったら、そのビューアーには次のキーフレームまで送らない
 
 function parseNativeTarget(s) {
@@ -613,13 +614,32 @@ function parseNativeTarget(s) {
   return `${m[1]}:${port}`;
 }
 
-// iproxy (libimobiledevice) が無いときの案内 (OS ごと)
-function iproxyHelp() {
+// usbmuxd が無いとき (つながらないとき) の案内 (OS ごと)
+function usbHelp() {
   switch (process.platform) {
-    case 'darwin': return 'ターミナルで brew install libimobiledevice を実行してください (Homebrew が必要です)';
-    case 'win32': return 'libimobiledevice の Windows 版 (iproxy.exe) を入れて PATH に追加してください。iTunes か Apple Devices アプリも必要です。例: scoop install libimobiledevice';
-    default: return 'sudo apt install libimobiledevice-utils usbmuxd (Debian / Ubuntu)、sudo dnf install libimobiledevice-utils usbmuxd (Fedora) などで入れてください';
+    case 'darwin': return 'Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください';
+    case 'win32': return 'Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください';
+    default: return 'sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください';
   }
+}
+
+// iPhone への WebSocket。USB は usbmuxd 経由で iPhone の 8765 に直接つなぐ (target = "usb:<DeviceID>")
+function nativeWs(target, maxPayload) {
+  const opts = { perMessageDeflate: false, maxPayload, handshakeTimeout: 5000 };
+  const m = /^usb:(\d+)$/.exec(target);
+  if (!m) return new WebSocket(`ws://${target}/`, opts);
+  const id = +m[1];
+  return new WebSocket(`ws://127.0.0.1:${USB_PORT}/`, {
+    ...opts,
+    createConnection: (_o, cb) => {
+      usbmux.connect(id, USB_PORT).then(sock => { cb(null, sock); sock.resume(); }, e => cb(e));
+    },
+  });
+}
+
+function usbmuxLabel() {
+  const a = usbmux.muxAddress();
+  return a.path || `${a.host}:${a.port}`;
 }
 
 function parseNativeFrame(buf) {
@@ -689,16 +709,25 @@ const native = {
   wifiTarget: null,   // Wi-Fi の接続先 "host:port" (未設定なら Wi-Fi は待ち受けない)
   cand: { usb: null, wifi: null },   // 接続を試している最中の WebSocket
   tickTimer: null,
-  usb: { proc: null, running: false, missing: false, restartTimer: null, lastErr: null, disabled: false },
+  usb: { watcher: null, ready: false, missing: false, lastErr: null, disabled: false, devices: new Map() },   // devices: DeviceID -> {id, udid, name}
 
   info() {
     const h = this.hello || {};
     const u = this.usb;
+    const dev = this.usbDevice();
+    // USB のときは lockdown で読んだ端末名 (SPEC 3.5)。読めなければ hello.device
+    const usbName = this.route === 'usb' && (u.devices.get(+String(this.target).slice(4)) || {}).name;
     return {
-      target: this.connected ? this.target : this.wifiTarget, connected: this.connected, device: h.device, model: h.model, version: h.version, cameras: h.cameras || [],
+      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: usbName || h.device, model: h.model, version: h.version, cameras: h.cameras || [],
       transport: this.route || 'wifi',
-      usb: { running: u.running, missing: u.missing, help: u.missing ? iproxyHelp() : undefined, error: u.lastErr || undefined },
+      usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
     };
+  },
+
+  // USB でつながっている iPhone (複数あれば最初の 1 台)
+  usbDevice() {
+    for (const d of this.usb.devices.values()) return d;
+    return null;
   },
 
   isRecording() { return !!(this.connected && this.status && this.status.recording); },
@@ -711,7 +740,7 @@ const native = {
     this.wifiTarget = env || parseNativeTarget(saved.target);
     if (env) this.save();
     this.usb.disabled = process.env.NATIVE_USB === '0';   // テストや USB を使わない環境用
-    this.startIproxy();
+    this.startUsb();
     clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => this.tick(), NATIVE_RETRY_MS);
     this.tick();
@@ -738,7 +767,7 @@ const native = {
 
   // 2 秒ごと: つながっていなければ両方の経路を試す。Wi-Fi でつながっていて USB が使えるなら USB に切り替える
   tick() {
-    const usbOk = this.usb.running && !this.usb.disabled;
+    const usbOk = !!this.usbDevice() && !this.usb.disabled;
     if (!this.connected) {
       if (usbOk && !this.cand.usb) this.attempt('usb');
       if (this.wifiTarget && !this.cand.wifi) this.attempt('wifi');
@@ -748,10 +777,11 @@ const native = {
   },
 
   attempt(route) {
-    const target = route === 'usb' ? USB_TARGET : this.wifiTarget;
+    const dev = route === 'usb' && this.usbDevice();
+    const target = route === 'usb' ? dev && `usb:${dev.id}` : this.wifiTarget;
     if (!target) return;
     let ws;
-    try { ws = new WebSocket(`ws://${target}/`, { perMessageDeflate: false, maxPayload: 512 * 1024 * 1024, handshakeTimeout: 5000 }); } catch { return; }
+    try { ws = nativeWs(target, 512 * 1024 * 1024); } catch { return; }
     this.cand[route] = ws;
     ws.on('error', e => { if (!this.connected) this._lastErr = e.message; });
     ws.on('close', () => { if (this.cand[route] === ws) this.cand[route] = null; });
@@ -774,14 +804,14 @@ const native = {
       old.removeAllListeners(); old.on('error', () => {}); try { old.terminate(); } catch { /* noop */ }
       this.closePreview();
       clearInterval(this.pingTimer);
-      console.log(`◎ ${route === 'usb' ? 'USB' : 'Wi-Fi'} に切り替え ${target}`);
+      console.log(`◎ ${route === 'usb' ? 'USB' : 'Wi-Fi'} に切り替え ${this.label(route, target)}`);
     }
     this.ws = ws; this.route = route; this.target = target;
     ws.isAlive = true;
     ws.removeAllListeners('close');
     ws.send(JSON.stringify({ type: 'channel', name: 'main' }));
     this.connected = true;
-    console.log(`◎ ネイティブカメラに接続 ${target} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
+    console.log(`◎ ネイティブカメラに接続 ${this.label(route, target)} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
     for (const rec of this.parts.values()) {
       clearTimeout(rec.orphanTimer);
       if (!rec.closed && rec.log && rec.lostAt) { logEvents(rec, [{ type: 'connection', state: 'restored', by: 'pc', at: Date.now() }]); rec.lostAt = null; }
@@ -801,55 +831,89 @@ const native = {
     ws.on('close', () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      console.log(`○ ネイティブカメラから切断 ${this.target}`);
+      console.log(`○ ネイティブカメラから切断 ${this.label(this.route, this.target)}`);
       this.onClosed();
     });
     this.connectPreview();
     broadcastViewers(serverState());
   },
 
-  // iproxy 8765 8765 を常に起動しておく。終了したら起動し直す。iPhone の抜き差しは WebSocket の切断・再接続で追従する
-  startIproxy() {
+  label(route, target) {
+    if (route !== 'usb') return target;
+    const d = this.usb.devices.get(+String(target).slice(4));
+    return d ? `${d.name || d.udid}` : target;
+  },
+
+  // usbmuxd に直接つないで抜き差しを見張る。USB の iPhone がつながったら lockdown で端末名を読み、tick で 8765 につなぐ
+  startUsb() {
     const u = this.usb;
-    clearTimeout(u.restartTimer); u.restartTimer = null;
-    if (u.disabled || u.proc) return;
-    let p;
-    try {
-      p = spawn('iproxy', [String(USB_PORT), String(USB_PORT)], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
-    } catch (e) { u.lastErr = e.message; return; }
-    u.proc = p;
-    let errTail = '';
-    p.stderr.on('data', d => { errTail = (errTail + d).slice(-400); });
-    p.on('spawn', () => { u.running = true; u.missing = false; u.lastErr = null; console.log(`◎ iproxy を起動 (USB ${USB_PORT} → 127.0.0.1:${USB_PORT})`); broadcastViewers(serverState()); });
-    p.on('error', e => {
-      if (u.proc !== p) return;
-      u.proc = null; u.running = false;
-      if (e.code === 'ENOENT') {
-        if (!u.missing) console.warn(`\n✗ iproxy が見つかりません。USB でつなぐには libimobiledevice が必要です (Wi-Fi は使えます)。\n  ${iproxyHelp()}\n`);
-        u.missing = true;
-      } else { u.lastErr = e.message; console.warn('iproxy を起動できません:', e.message); }
-      broadcastViewers(serverState());
-      u.restartTimer = setTimeout(() => this.startIproxy(), u.missing ? 10000 : USB_RESTART_MS);   // 入れたあとは再起動不要
+    if (u.disabled || u.watcher) return;
+    const w = new usbmux.DeviceWatcher({ retryMs: USB_RETRY_MS });
+    u.watcher = w;
+    w.on('up', () => {
+      const changed = !u.ready || u.missing;
+      u.ready = true; u.missing = false; u.lastErr = null;
+      console.log(`◎ usbmuxd に接続 (${usbmuxLabel()})。USB の iPhone を待っています`);
+      if (changed) broadcastViewers(serverState());
     });
-    p.on('exit', (code, sig) => {
-      if (u.proc !== p) return;
-      u.proc = null; u.running = false;
-      const last = (errTail.trim().split('\n').pop() || '').slice(0, 200) || null;
-      if (last !== u.lastErr) console.warn(`iproxy が終了しました (${sig || code})${last ? ': ' + last : ''}`);
-      u.lastErr = last;
+    w.on('down', e => {
+      const was = u.ready;
+      const missing = ['ENOENT', 'ECONNREFUSED', 'EACCES'].includes(e.code);
+      const changed = was || missing !== u.missing;   // 再試行のたびに同じ案内を出さない
+      if (changed) {
+        if (missing) console.warn(`\n✗ usbmuxd (${usbmuxLabel()}) に接続できません。USB は使えません (Wi-Fi は使えます)。\n  ${usbHelp()}\n`);
+        else console.warn('usbmuxd との接続が切れました:', e.message);
+      }
+      u.ready = false; u.missing = missing; u.lastErr = missing ? null : e.message;
+      u.devices.clear();
       this.dropCandidate('usb');
-      broadcastViewers(serverState());
-      u.restartTimer = setTimeout(() => this.startIproxy(), USB_RESTART_MS);
+      if (changed) broadcastViewers(serverState());
     });
+    w.on('attached', d => {
+      if (d.type && d.type !== 'USB') return;   // Wi-Fi 同期 (Network) の端末は使わない
+      const dev = { id: d.id, udid: d.udid, name: null };
+      u.devices.set(d.id, dev);
+      console.log(`◎ USB の iPhone を検出 (${d.udid})`);
+      this.readUsbName(dev);
+      broadcastViewers(serverState());
+      this.tick();
+    });
+    w.on('detached', id => {
+      const dev = u.devices.get(id);
+      if (!dev) return;
+      u.devices.delete(id);
+      console.log(`○ USB の iPhone が外れました (${dev.name || dev.udid})`);
+      if (this.cand.usb) this.dropCandidate('usb');
+      broadcastViewers(serverState());
+    });
+    w.start();
+  },
+
+  // lockdown で DeviceName を読む。挿した直後は応答しないことがあるので何度か試す
+  async readUsbName(dev, tries = 4) {
+    for (let i = 0; i < tries; i++) {
+      if (this.usb.devices.get(dev.id) !== dev) return;
+      try {
+        const name = await usbmux.lockdownValue(dev.id, 'DeviceName');
+        if (typeof name === 'string' && name && this.usb.devices.get(dev.id) === dev) {
+          dev.name = name;
+          console.log(`  端末名: ${name}`);
+          broadcastViewers(serverState());
+        }
+        return;
+      } catch (e) {
+        if (i === tries - 1) console.warn(`端末名を読めません (${dev.udid}): ${e.message}`);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
   },
 
   stopAll() {
     const u = this.usb;
     u.disabled = true;
     clearInterval(this.tickTimer); this.tickTimer = null;
-    clearTimeout(u.restartTimer); u.restartTimer = null;
-    if (u.proc) { const p = u.proc; u.proc = null; p.removeAllListeners(); p.on('error', () => {}); try { p.kill(); } catch { /* noop */ } }
-    u.running = false;
+    if (u.watcher) { u.watcher.removeAllListeners(); u.watcher.stop(); u.watcher = null; }
+    u.ready = false; u.devices.clear();
     this.wifiTarget = null;
     this.dropCandidate('usb'); this.dropCandidate('wifi');
     this.disconnect();
@@ -865,7 +929,7 @@ const native = {
   connectPreview() {
     clearTimeout(this.pvRetry); this.pvRetry = null;
     if (!this.connected || !this.target || this.pws) return;
-    const ws = new WebSocket(`ws://${this.target}/`, { perMessageDeflate: false, maxPayload: 32 * 1024 * 1024, handshakeTimeout: 5000 });
+    const ws = nativeWs(this.target, 32 * 1024 * 1024);
     this.pws = ws;
     ws.on('open', () => ws.send(JSON.stringify({ type: 'channel', name: 'preview' })));
     ws.on('message', (data, isBinary) => { if (isBinary) this.onPreview(ws, Buffer.isBuffer(data) ? data : Buffer.concat(data)); });
@@ -1113,7 +1177,7 @@ function printQR(text) {
   if (HTTP_PORT > 0) for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer`);
   for (const a of addrs) console.log(`  https://${a.address}:${HTTPS_PORT}/viewer`);
   if (HTTP_PORT > 0) console.log(`  OBS ブラウザソース: http://localhost:${HTTP_PORT}/viewer?clean=1`);
-  console.log(`\n[iPhone アプリ Mado] USB (iproxy) と Wi-Fi の両方を待ち受け中 / Wi-Fi の接続先: ${native.wifiTarget || '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
+  console.log(`\n[iPhone アプリ Mado] USB (usbmuxd) と Wi-Fi の両方を待ち受け中 / Wi-Fi の接続先: ${native.wifiTarget || '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
   console.log('\niPhone のカメラで読み取り:');
   printQR(`https://${main}:${HTTPS_PORT}/camera`);
 })().catch(e => {

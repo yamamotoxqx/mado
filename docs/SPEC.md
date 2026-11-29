@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-11-29（フェーズ 2: レンズのシームレスな切り替え、撮影情報の記録、プレビューの 2 本目の接続）
+最終更新: 2026-11-29（フェーズ 3b: usbmuxd に直接つなぐ・USB の端末名）
 
 ## 1. 目的
 
@@ -107,7 +107,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.5 端末名
 - iOS 16 以降、`UIDevice.current.name` では端末名を読めない（`com.apple.developer.device-information.user-assigned-device-name` は Apple の承認が要る）。
-  - USB: PC 側が lockdown 経由で `DeviceName` を読んで表示する。
+  - USB: PC 側が lockdown 経由で `DeviceName` を読んで表示する（セッションを張らない `GetValue`。基本情報なのでペアリングの鍵は使わない）。読めなければ `hello.device`。
   - Wi-Fi: 設定「この iPhone の名前」（任意）を `hello.device` で送る。未設定なら機種名（例 iPhone 11、`utsname.machine` から変換）。名前は端末内（UserDefaults）にだけ持ち、PC とは共有しない。変えたら接続中でも `hello` を送り直す。
 
 ## 4. プロトコル（iPhone ⇄ サーバー）
@@ -148,7 +148,7 @@ JSON メッセージ:
 
 録画の送信と ack（フェーズ 1 で決定）:
 - `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
-- `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi" | "usb"`(iPhone から見た接続元が 127.0.0.1 / ::1 なら USB。iproxy 経由のため), `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（Web 版の `status` とは別。`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
+- `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi" | "usb"`(iPhone から見た接続元が 127.0.0.1 / ::1 なら USB。usbmuxd 経由のため), `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（Web 版の `status` とは別。`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
 - 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。ヘッダーの `info` はファイル単位の撮影情報（3.2）: `{make, model, machine, app, version, os, createdAt, camera, lens, zoom, focal35, width, height, fps, codec, bitrate, stabilization, rotation}`。
 - セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。ヘッダーの `log` はそのセグメントの間の撮影記録（3.2、配列）。重複したセグメントの `log` は捨てる。
 - `rec-end {recId, part, lastSeq}`（セグメントが 0 個なら `lastSeq:-1`）。サーバーは lastSeq まで書き終えたら確定し `ack {recId, part, end:true}` を返す。iPhone はこの ack を受けるまで rec-end を再送する。
@@ -183,12 +183,18 @@ JSON メッセージ:
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
 - 旧ビューアー（Web 版カメラの詳しい設定つき）は `/viewer-web` に残す。
 - USB:
-  - フェーズ 3a: libimobiledevice の `iproxy 8765 8765` を子プロセスで**サーバー起動時から常に**起動し、`ws://127.0.0.1:8765` に接続する（環境変数での切り替えは無い。テストや USB を使わない環境だけ `NATIVE_USB=0` で無効にできる）。
-    - iproxy が終了したら 3 秒後に起動し直す。iPhone の抜き差しは WebSocket の切断・2 秒ごとの再接続で自動的に追従する。
-    - `server` メッセージの `native.transport` は今使っている経路 `'usb'` / `'wifi'`、`native.usb` は `{running, missing, help?, error?}`。接続バッジは「<端末名> · USB」。
-    - ビューアーの USB の欄は**状態だけ**でボタンは無い: 待機中「ケーブルをつなぐと自動で始まります」、USB でつながったら「USB でつながりました」、iproxy が無いときは入れ方の案内。
-    - iproxy が無いとき（`ENOENT`）は `usb.missing` を立て、OS ごとのインストール方法（`usb.help`）をビューアーとサーバーのログ（1 回だけ）に出す。Wi-Fi は使える。10 秒ごとに再試行するので、入れたあとは再起動不要。
-  - フェーズ 3b: usbmuxd に直接つなぐ（macOS/Linux: `/var/run/usbmuxd`、Windows: `127.0.0.1:27015`。plist プロトコル）。lockdown で `DeviceName` も読む。
+  - フェーズ 3a では libimobiledevice の `iproxy` を子プロセスで使っていたが、フェーズ 3b で **usbmuxd に直接つなぐ**形に置き換えた（`usbmux.js`。外部パッケージなし。iproxy は不要）。
+  - usbmuxd の場所: macOS / Linux は `/var/run/usbmuxd`（UNIX ソケット）、Windows は `127.0.0.1:27015`（Apple Devices アプリ / iTunes の Apple Mobile Device Service）。環境変数 `USBMUXD_SOCKET_ADDRESS`（`UNIX:/path` か `host:port`）で変えられる。テストや USB を使わない環境だけ `NATIVE_USB=0` で無効にできる。
+  - プロトコル（XML plist）: パケットは `[16 byte ヘッダー (LE): 全体の長さ, version=1, message=8, tag][plist]`。
+    - サーバー起動時から `Listen` を常に張り、`Attached` / `Detached` で抜き差しを知る。`ConnectionType` が `USB` の端末だけ使う（`Network` = Wi-Fi 同期は使わない）。複数台つながっていたら最初の 1 台。
+    - iPhone の 8765 へは `Connect {DeviceID, PortNumber}`（`PortNumber` はネットワークバイトオーダー）。`Result` の `Number` が 0 なら、その接続がそのまま iPhone の TCP になり、その上で WebSocket を張る（main・preview の 2 本とも）。
+    - `Attached` のたびに lockdown（iPhone の 62078 番。`[4 byte 長さ (BE)][plist]`）へ `GetValue {Key:"DeviceName"}` を送り、端末名を読む（挿した直後は 1 秒おきに 4 回まで試す）。
+    - usbmuxd との接続が切れたら 3 秒ごとにつなぎ直す。iPhone の抜き差しは `Detached` と WebSocket の切断・2 秒ごとの再接続で自動的に追従する。USB の iPhone がつながっていないあいだは USB への接続を試さない。
+  - `server` メッセージの `native.transport` は今使っている経路 `'usb'` / `'wifi'`、`native.usb` は `{ready, missing, disabled?, help?, error?, device?}`（`ready` = usbmuxd につながっている、`device` = USB でつながっている iPhone の端末名）。USB で使っているときの `native.device` は lockdown の端末名。接続バッジは「<端末名> · USB」。
+  - ビューアーの USB の欄は**状態だけ**でボタンは無い: 待機中は通常の濃さで「ケーブルを挿すと始まります」、USB でつながったら緑の印と「USB でつながっています」を出し、Wi-Fi の欄は控えめ（枠だけ・入力欄を隠す）にする。Wi-Fi でつながったときは逆。usbmuxd につながらないときは OS ごとの案内。グレーアウトは本当に使えないとき（`NATIVE_USB=0` で `usb.disabled`）だけ。
+  - つながってから最初の映像が届くまでも、このカードを「映像を待っています」として出す（つながった経路が見えるように）。
+  - usbmuxd につながらないとき（`ENOENT` / `ECONNREFUSED`）は `usb.missing` を立て、OS ごとの案内（`usb.help`。Windows は Apple Devices アプリ、Linux は usbmuxd のパッケージ）をビューアーとサーバーのログ（1 回だけ）に出す。Wi-Fi は使える。3 秒ごとに再試行するので、入れたあとは再起動不要。
+  - iPhone が「このコンピュータを信頼」していないと usbmuxd が接続を断ることがある（信頼すれば次の再試行でつながる）。
 
 ## 6. PC アプリ（Tauri）
 
