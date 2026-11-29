@@ -14,14 +14,14 @@ enum VideoCodec: String, CaseIterable, Codable {
     var label: String { self == .hevc ? "HEVC（小さい）" : "H.264（互換性）" }
 }
 
-/// Webカメラ用 (プレビュー) の画質 (SPEC 3.4。既定 720p・30fps・3Mbps)
+/// ライブ映像 (プレビュー) の画質 (SPEC 3.4。既定 1080p60)。カメラの映像より大きくはしない (拡大しない)
 enum PreviewQuality: String, CaseIterable, Codable {
-    case p540 = "540p30", p720 = "720p30", p1080 = "1080p30", p720x60 = "720p60"
+    case p1080x30 = "1080p30", p1080x60 = "1080p60", k4x30 = "4k30"
     /// 短い辺
-    var shortSide: Int { switch self { case .p540: return 540; case .p720, .p720x60: return 720; case .p1080: return 1080 } }
-    var fps: Int { self == .p720x60 ? 60 : 30 }
-    var bitrate: Int { switch self { case .p540: return 2_000_000; case .p720: return 3_000_000; case .p720x60: return 5_000_000; case .p1080: return 6_000_000 } }
-    var label: String { "\(shortSide)p" }
+    var shortSide: Int { self == .k4x30 ? 2160 : 1080 }
+    var fps: Int { self == .p1080x60 ? 60 : 30 }
+    var bitrate: Int { switch self { case .p1080x30: return 6_000_000; case .p1080x60: return 10_000_000; case .k4x30: return 20_000_000 } }
+    var label: String { self == .k4x30 ? "4K30" : rawValue }
 }
 
 /// 録画の設定。PC と共有する (SPEC 4 config)。録画中は解像度・fps・形式・手ぶれ補正・向き・音声を変えない。
@@ -34,7 +34,7 @@ struct RecSettings: Codable, Equatable {
     var orientation: String = "landscape"
     var audio: Bool = true
     var torch: Bool = false
-    var webcam: PreviewQuality = .p720
+    var webcam: PreviewQuality = .p1080x60
     /// 背面レンズの切り替え: smooth = ズームをなめらかに動かす / instant = すぐ (SPEC 3.1。既定 smooth。録画中も変えられる)
     var lensSwitch: String = "smooth"
 

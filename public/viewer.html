@@ -54,9 +54,12 @@
       <div class="wait hidden" id="wait">
         <h2>iPhone の Mado を開いてください</h2>
         <p class="sub">開くと、ここに映像が出ます。</p>
-        <div class="way soon">
+        <div class="way">
           <svg class="ic"><use href="#i-cable"/></svg>
-          <div><b>USBケーブルでつなぐ</b><span>つなぐと自動で始まります。（準備中）</span></div>
+          <div class="grow">
+            <b>USBケーブルでつなぐ</b><span id="usbSub">ケーブルをつなぐと自動で始まります。</span>
+            <p class="small muted" id="usbHelp"></p>
+          </div>
         </div>
         <div class="way">
           <svg class="ic"><use href="#i-wifi"/></svg>
@@ -117,14 +120,10 @@
     </section>
 
     <section class="card">
-      <h3>Webカメラ用の映像</h3>
-      <label class="lbl" for="camSel">画質</label>
-      <div class="select"><select id="camSel">
-        <option value="540p30">540p · 30fps（軽い）</option>
-        <option value="720p30">720p · 30fps（おすすめ）</option>
-        <option value="720p60">720p · 60fps</option>
-        <option value="1080p30">1080p · 30fps</option>
-      </select><svg class="ic"><use href="#i-chev"/></svg></div>
+      <h3>ライブ映像</h3>
+      <label class="lbl">ライブ映像の画質</label>
+      <div class="seg wide" id="liveSeg"></div>
+      <p class="note">PCの画面とOBSに出す映像です。USBなら1080p60が標準。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません（ほかの画質には変えられます）。</p>
       <label class="lbl" for="obsUrl">OBS に入れる URL</label>
       <div class="row tight copyrow"><input id="obsUrl" type="text" readonly><button class="icon" id="copyBtn" title="コピー" aria-label="コピー"><svg class="ic"><use href="#i-copy"/></svg></button></div>
       <p class="note">OBS のブラウザソースに入れて「仮想カメラ開始」を押すと、Zoom などでカメラとして選べます。</p>

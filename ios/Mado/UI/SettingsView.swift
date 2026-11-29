@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 設定 (MadoSettings)。撮影画面の歯車から開くシート (SPEC 8.3)
-/// 使うカメラ・録画 (解像度・fps・形式・手ぶれ補正)・レンズ切り替え・向き・Webカメラ用の画質・この iPhone の名前・使い方
+/// 使うカメラ・録画 (解像度・fps・形式・手ぶれ補正)・レンズ切り替え・向き・ライブ映像の画質・この iPhone の名前・使い方
 struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -73,12 +73,13 @@ struct SettingsSheet: View {
                           disabled: model.isRecording)
                 Text("録画の向き。持ち方に合わせて上下は自動で直ります").font(.system(size: 13)).foregroundStyle(Theme.muted)
 
-                // Webカメラ用の画質
-                heading("Webカメラ用の画質").padding(.top, 12)
-                menu(model.settings.webcam.longLabel) {
-                    ForEach(PreviewQuality.allCases, id: \.self) { q in Button(q.longLabel) { model.update { $0.webcam = q } } }
-                }
-                Text("PCの画面とOBSに出す映像の画質。録画には影響しません").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                // ライブ映像の画質 (録画中も変えられる)
+                heading("ライブ映像の画質").padding(.top, 12)
+                Segmented(items: PreviewQuality.allCases.map { ($0, $0.label) },
+                          selection: Binding(get: { model.settings.webcam }, set: { v in model.update { $0.webcam = v } }),
+                          disabledItems: model.isRecording ? [.k4x30] : [])
+                Text("PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません")
+                    .font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // この iPhone の名前
                 heading("この iPhoneの名前").padding(.top, 12)
@@ -145,7 +146,7 @@ struct SettingsSheet: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// プルダウン (形式・Webカメラ用の画質)
+    /// プルダウン (形式)
     private func menu<M: View>(_ current: String, disabled: Bool = false, @ViewBuilder items: () -> M) -> some View {
         Menu { items() } label: {
             HStack {
@@ -162,7 +163,3 @@ struct SettingsSheet: View {
     }
 }
 
-extension PreviewQuality {
-    /// 設定の表示 (例 720p · 30fps)
-    var longLabel: String { "\(shortSide)p · \(fps)fps" }
-}

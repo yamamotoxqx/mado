@@ -5,7 +5,7 @@ import QuartzCore
 /// iPhone 側の WebSocket サーバー (SPEC 2・4)。ws://<iPhone>:8765/ で待ち受け、Bonjour で _mado._tcp を告知する。
 /// PC のサーバーが接続してくる。接続は 2 本:
 /// - main: 録画断片・ack・設定・状態。最初に {type:"channel", name:"main"} が来る (来なければ main とみなす)
-/// - preview: Webカメラ用の映像 (kind 0x03) だけ。最初に {type:"channel", name:"preview"} が来る
+/// - preview: ライブ映像 (kind 0x03) だけ。最初に {type:"channel", name:"preview"} が来る
 /// 録画の大きな断片の後ろでプレビューが待たされないよう、TCP を分けている。同じ種類の新しい接続が来たら古い方を閉じる。
 final class CameraServer {
     static let port: NWEndpoint.Port = 8765
@@ -50,6 +50,8 @@ final class CameraServer {
     var onNeedKeyframe: (() -> Void)?
     /// main に接続してきた PC のアドレス (IPv4 だけ。共有する URL に使う。メインスレッドで呼ぶ)
     var onPeer: ((String) -> Void)?
+    /// 接続の種類 (true = USB)。PC が iproxy 経由でつなぐと、こちらから見た接続元は自分自身 (127.0.0.1 / ::1) になる (メインスレッドで呼ぶ)
+    var onTransport: ((Bool) -> Void)?
     /// 接続したときに送る hello (setHello で更新)
     private var hello: [String: Any] = [:]
     /// 待ち受けのエラー (メインスレッドで呼ぶ)
@@ -142,7 +144,13 @@ final class CameraServer {
         conn = c
         inFlight = 0
         outbox.resetSendState()
+        var usb = false
         if case .hostPort(let host, _) = c.endpoint {
+            let raw = "\(host)"
+            usb = raw == "::1" || raw.hasPrefix("127.") || raw.hasPrefix("::ffff:127.")
+            #if DEBUG
+            print("[Mado] main 接続元: \(raw) → \(usb ? "USB" : "Wi-Fi")")
+            #endif
             // "::ffff:192.168.1.5%en0" のような形から IPv4 だけを取り出す
             var h = "\(host)"
             if let i = h.firstIndex(of: "%") { h = String(h[..<i]) }
@@ -152,7 +160,7 @@ final class CameraServer {
                 DispatchQueue.main.async { self.onPeer?(h) }
             }
         }
-        DispatchQueue.main.async { self.onConnectedChange?(true) }
+        DispatchQueue.main.async { self.onTransport?(usb); self.onConnectedChange?(true) }
         if !hello.isEmpty { sendJSON(hello) }
         pump()
     }

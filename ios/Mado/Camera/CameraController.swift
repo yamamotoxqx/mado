@@ -217,7 +217,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         sessionQueue.async { self.configure(s) }
     }
 
-    /// プレビュー (Webカメラ用) の有効/無効
+    /// プレビュー (ライブ映像) の有効/無効
     func setPreview(enabled: Bool, quality: PreviewQuality) {
         preview.configure(enabled: enabled, quality: quality)
     }

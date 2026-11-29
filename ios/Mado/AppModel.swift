@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
 
     @Published var phase: Phase = .launch
     @Published var connected = false
+    /// 今の接続が USB か (false = Wi-Fi)
+    @Published var viaUSB = false
     @Published var settings = RecSettings.load()
     @Published var actual = CameraActual()
     @Published var recStartedAt: Date?
@@ -74,6 +76,7 @@ final class AppModel: ObservableObject {
             if c { self.lastError = nil; self.previewWanted = true }
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
         }
+        server.onTransport = { [weak self] usb in self?.viaUSB = usb }
         server.onPeer = { [weak self] host in
             self?.pcHost = host
             UserDefaults.standard.set(host, forKey: "pcHost")
@@ -192,7 +195,7 @@ final class AppModel: ObservableObject {
 
     // MARK: 設定
 
-    /// iPhone で設定を変えた (録画中はカメラ切替・ライト・Webカメラの画質だけ)
+    /// iPhone で設定を変えた (録画中はカメラ切替・ライト・ライブ映像の画質だけ)
     /// `force`: 発熱で画質を下げるときだけ、録画中でも録画の項目を変える (part が分かれる。SPEC 3.1)
     func update(force: Bool = false, _ change: (inout RecSettings) -> Void) {
         var s = settings
@@ -201,6 +204,8 @@ final class AppModel: ObservableObject {
         if !force { limitForThermal(&s) }
         guard s != settings else { return }
         if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
+        // ライブ映像の 4K30 は録画中は選べない (ほかの画質には変えられる)
+        if isRecording, !force, s.webcam == .k4x30, settings.webcam != .k4x30 { return }
         settings = s
         s.save()
         camera.apply(s)
@@ -418,7 +423,7 @@ final class AppModel: ObservableObject {
             "codec": settings.codec.rawValue,
             "recording": recording,
             "pendingBytes": outbox.pendingBytes,
-            "transport": "wifi",
+            "transport": viaUSB ? "usb" : "wifi",
             "thermal": Self.thermalName(thermal),
             "torch": actual.torch,
             "dimmed": dimmed,
