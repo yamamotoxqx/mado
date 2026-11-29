@@ -14,6 +14,7 @@ struct CameraView: View {
                     noticeCard(title: "接続が切れました",
                                body: model.isRecording ? "録画は続行中。つながったら残りを送ります。" : "つながったら残りを送ります。")
                 }
+                if model.showsThermalCard { thermalCard }
                 if let n = model.notice {
                     noticeCard(title: n, body: nil, onClose: { model.notice = nil })
                 }
@@ -48,6 +49,37 @@ struct CameraView: View {
         .padding(5)
         .background(Theme.surface, in: Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // 発熱 (MadoCameraHot): 「高温です」+「1080p・30fpsに下げる」「続ける」
+    private var thermalCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "thermometer.medium").font(.system(size: 20, weight: .semibold))
+                Text("高温です").font(.system(size: 19, weight: .bold))
+            }
+            .foregroundStyle(Theme.ink)
+            Text("画質を下げると止まりにくくなります。").font(.system(size: 15)).foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                if model.canLowerQuality {
+                    Button { model.lowerQuality() } label: {
+                        Text("1080p・30fpsに下げる").font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Theme.onAccent)
+                            .padding(.horizontal, 20).frame(height: 44)
+                            .background(Theme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { model.thermalCardDismissed = true } label: {
+                    Text("続ける").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 16).frame(height: 44)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r28, style: .continuous))
     }
 
     private func noticeCard(title: String, body: String?, onClose: (() -> Void)? = nil) -> some View {
@@ -110,73 +142,5 @@ struct CameraView: View {
     private var footerLeft: String {
         if model.isRecording || model.pendingBytes > 0 { return "未送信 \(Fmt.megabytes(model.pendingBytes))" }
         return "PCに保存します"
-    }
-}
-
-/// 設定 (フェーズ 1 は解像度・fps・形式だけ)
-struct SettingsSheet: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("設定").font(.system(size: 20, weight: .bold))
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.muted)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("閉じる")
-                }
-                .padding(.bottom, 10)
-
-                Text("録画").font(.system(size: 20, weight: .bold))
-                if model.isRecording {
-                    Text("録画中は変更できません").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                }
-                label("解像度")
-                Segmented(items: Resolution.allCases.map { ($0, $0.label) },
-                          selection: Binding(get: { model.settings.resolution }, set: { v in model.update { $0.resolution = v } }),
-                          disabled: model.isRecording)
-                label("フレームレート")
-                Segmented(items: RecSettings.fpsChoices.map { ($0, "\($0)fps") },
-                          selection: Binding(get: { model.settings.fps }, set: { v in model.update { $0.fps = v } }),
-                          disabled: model.isRecording)
-                label("形式")
-                Menu {
-                    ForEach(VideoCodec.allCases, id: \.self) { c in
-                        Button(c.label) { model.update { $0.codec = c } }
-                    }
-                } label: {
-                    HStack {
-                        Text(model.settings.codec.label).font(.system(size: 16)).foregroundStyle(Theme.ink)
-                        Spacer()
-                        Image(systemName: "chevron.down").foregroundStyle(Theme.ink)
-                    }
-                    .padding(.horizontal, 20).frame(height: 52)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.r18, style: .continuous).strokeBorder(Theme.surface3, lineWidth: 2))
-                }
-                .disabled(model.isRecording)
-                .opacity(model.isRecording ? 0.5 : 1)
-
-                if model.actual.width > 0 {
-                    Text("実際: \(model.actual.width)×\(model.actual.height) · \(Int(model.actual.fps.rounded()))fps")
-                        .font(.system(size: 13)).foregroundStyle(Theme.muted).padding(.top, 6)
-                }
-                Text("録画の設定はPCと共有します").font(.system(size: 13)).foregroundStyle(Theme.muted)
-            }
-            .foregroundStyle(Theme.ink)
-            .padding(24)
-        }
-        .background(Theme.surface)
-        .presentationDetents([.medium, .large])
-        .presentationCornerRadius(Theme.r28)
-    }
-
-    private func label(_ t: String) -> some View {
-        Text(t).font(.system(size: 15, weight: .bold)).padding(.top, 6)
     }
 }

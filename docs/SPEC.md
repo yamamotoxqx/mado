@@ -61,6 +61,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
   - 背面のレンズ同士は、自動切替カメラ（`builtInTripleCamera` > `builtInDualWideCamera` > `builtInDualCamera`）を 1 台として使い、`videoZoomFactor` だけを変える。倍率は `virtualDeviceSwitchOverVideoZoomFactors` から決める（DualWide なら 超広角 = 1.0、広角 = 2.0。表示は広角を 1× として 0.5× / 1× / 2× など）。入力もフォーマットも変わらないので、同じファイルのまま続く。
   - レンズを選んだときは `setPrimaryConstituentDeviceSwitchingBehavior(.restricted, [])` で、明るさ・距離による勝手なレンズ切り替えをしない。「自動切替」（`back-auto`）は同じカメラで `.auto`、倍率は広角。
   - 自動切替カメラで要求した形式が使えず、単体レンズなら使えるときは単体レンズを使う（下の iPhone 11 の 4K60）。このときのレンズ切り替えは入力の差し替えになり、映像が一瞬止まるが、形式が同じなのでファイルは同じまま続く。
+  - **レンズ切り替えのなめらか化（フェーズ 2b）**: 背面レンズ同士（超広角⇄広角、Pro は望遠も）の切り替えは、`videoZoomFactor` を一気に変えず、`CADisplayLink` で毎フレーム更新して **easeInOutCubic**（最初ゆっくり・途中で加速・最後はすっと止まる。純正カメラの 0.5×⇄1× に近い「ビュン」）で補間する（`ramp(toVideoZoomFactor:withRate:)` は一定速度なので使わない）。倍率は対数で補間する。時間とカーブは `LensZoom`（`CameraController.swift`）の定数: 0.5×⇄1×（1 段）で `duration` = 0.35 秒、距離に比例して `minDuration` 0.15〜`maxDuration` 0.6 秒。iPhone と PC のどちらから切り替えても同じ動き（どちらも `config.deviceId` → `configure` を通る）。ズーム中もフレームは途切れず、録画も同じファイルで続き、プレビューにも同じ動きで映る。動いている途中で別のレンズ（逆方向を含む）が選ばれたら、今の倍率から新しい目標へそのまま折り返す。ズームが着いたあとに 35mm 換算の焦点距離を更新する。設定 `config.lensSwitch`（`smooth` / `instant`、既定 `smooth`。iPhone の設定にだけ置く。録画中も変更可）が `instant` なら一気に変える。**前面⇄背面と、単体レンズに切り替わる場合（iPhone 11 の 4K60 など。入力の差し替え）は対象外**。
   - 前面⇄背面は入力を差し替える。解像度・fps が同じなら同じファイルで続ける（切り替え中の短い空白は可。音声は途切れない）。
   - part を分けるのは、届いたフレームの寸法か fps が今のファイルと違うときだけ（解像度・fps・形式を変えたとき、または切り替え先で同じ形式が使えないとき）。
   - **iPhone 11 の実測（2026-11-29、フォーマット一覧と切り替えの確認）**: 自動切替カメラ（DualWide）の 16:9 は **4K は 30fps まで**（4K60 なし）。4K30 では超広角⇄広角がズームだけで切り替わる（実際のレンズ `activePrimaryConstituent` も切り替わることを確認）。単体の超広角・広角・前面はどれも 4K60 がある。→ 4K60 では単体レンズを使い、レンズ切り替えは一瞬止まる（同じファイル）。それ以外の組み合わせ（1080p60 など）は自動切替カメラでシームレス。
@@ -71,7 +72,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - ライト: `AVCaptureDevice.torchMode` を切り替える。前面カメラ・ライトのない機種では押せない（前面に切り替えると消える）。発熱（`.serious` 以上）になったら自動でオフにして知らせる。状態は PC と共有する（4 章 `config.torch`）。
 - 画面スリープ防止: `UIApplication.shared.isIdleTimerDisabled = true`。
 - 中断（着信・バックグラウンド）は `AVCaptureSession.wasInterruptedNotification` で検知する。復帰したら再開し、録画中なら新しいパートとして続ける。iOS の制約でバックグラウンドでは撮れない。
-- 発熱: `ProcessInfo.thermalState` が `.serious` 以上でカード「高温です」と「1080p・30fpsに下げる」「続ける」を出す。`.critical` になったら自動で 1080p・30fps に下げて知らせる。
+- 発熱: `ProcessInfo.thermalState` が `.serious` 以上でカード「高温です」と「1080p・30fpsに下げる」「続ける」を出す（すでに 1080p・30fps 以下なら「下げる」は出さない。「続ける」で閉じ、`.nominal` / `.fair` に戻るまで再表示しない）。`.critical` になったら自動で 1080p・30fps に下げて知らせる。**録画中でも下げる**（録画の設定の変更禁止の例外。録画は止めず、新しい part で続く）。**`.critical` のあいだは 4K・60fps に上げられない**（iPhone の設定・PC のビューアーとも。選択肢を薄くして押せなくし、PC から来た変更も iPhone が断って「高温のため4K・60fpsは使えません」と返す）。`.serious` は制限しない。`.fair` 以下に戻れば解除。高温のあいだはライトをつけられない。
 
 ### 3.2 録画系
 - `AVAssetWriter(contentType: .mpeg4Movie)` を使い、`outputFileTypeProfile = .mpeg4AppleHLS`、`preferredOutputSegmentInterval = 1 秒` で、ファイルを書かずにデリゲートで fMP4 断片（初期化セグメント + 各セグメント）を受け取る。
@@ -107,7 +108,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 ### 3.5 端末名
 - iOS 16 以降、`UIDevice.current.name` では端末名を読めない（`com.apple.developer.device-information.user-assigned-device-name` は Apple の承認が要る）。
   - USB: PC 側が lockdown 経由で `DeviceName` を読んで表示する。
-  - Wi-Fi: 設定「この iPhone の名前」（任意）を `hello.device` で送る。未設定なら機種名（例 iPhone 11、`utsname.machine` から変換）。
+  - Wi-Fi: 設定「この iPhone の名前」（任意）を `hello.device` で送る。未設定なら機種名（例 iPhone 11、`utsname.machine` から変換）。名前は端末内（UserDefaults）にだけ持ち、PC とは共有しない。変えたら接続中でも `hello` を送り直す。
 
 ## 4. プロトコル（iPhone ⇄ サーバー）
 
@@ -162,6 +163,7 @@ JSON メッセージ:
   - iPhone は PC から `config` を受け取ったら、当てたあとの実際の設定を `config` で送り返す（使えないカメラ・前面のライトなどを直した値）。サーバーは差分だけを保存・配信するので往復は止まる。
   - カメラはサーバーの `data/config.json` では `nativeDeviceId` として持ち、iPhone とは `config.deviceId` でやりとりする（Web 版の `deviceId` = ブラウザのカメラ ID とぶつけないため）。
   - `config.webcam`: Webカメラ用の画質（3.4）。
+  - `config.lensSwitch`: 背面レンズの切り替え `smooth` / `instant`（3.1。既定 `smooth`。録画中も変更可）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる（`/upload` と同じ考え方）。
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte で区別: `0x03` = H.264 フレーム（上の形式 + `st`）、`0xFF` = Web 版の JPEG）。各ビューアーにはキーフレームから送る。
 - ビューアー → サーバー（`/ws`）: `setConfig {patch}`、`record {action}`（iPhone アプリがつながっていればそちらへ、無ければ Web 版カメラへ）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
@@ -273,17 +275,17 @@ JSON メッセージ:
 ### 8.2 接続待ち
 - 今のカメラのプレビュー（小）と「切り替え」。
 - つなぎ方: USB「挿すだけで開始」、Wi-Fi「PCで <iPhone の IP> を入力」と「共有」ボタン。
-- 共有: `UIActivityViewController` で、PC のビューアーをそのまま開ける URL（例 `http://<PCのアドレス>:8080/?iphone=192.168.1.23`）を送る。PC のアドレスがまだ分からないときは iPhone の IP だけを送る。
+- 共有: `UIActivityViewController` で、PC のビューアーをそのまま開ける URL（例 `http://<PCのアドレス>:8080/?iphone=192.168.1.23`）を送る。PC のアドレスは、最後につながった PC の接続元 IPv4（UserDefaults に保存）。まだ分からないときは iPhone の IP だけを送る。Wi-Fi につながっていない（IP が無い）あいだは押せない。
 - 下に「録画はPCに保存。iPhoneには残りません」と「使い方」。
 
 ### 8.3 設定
-- 使うカメラ（自動切替も含めた全部、0.5× などの説明つき）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正）、向き、Webカメラ用の画質、この iPhone の名前、使い方。
+- 使うカメラ（自動切替も含めた全部、0.5× などの説明つき。ラジオ）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、Webカメラ用の画質、この iPhone の名前（任意。3.5）、使い方。
 - 録画の設定は PC と共有。録画中は変更不可。
 
 ### 8.4 使い方
 - 上で PC の種類（Mac / Windows / Linux）を選ぶと手順の文言が変わる。初期値は前回選んだもの。
 - PC の準備: ① PC に Mado を入れる ② 開く（初回の警告の越え方を OS 別に。6.2）③ iPhone とつなぐ（Windows は Apple Devices、Linux は usbmuxd が要る）。
-- 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。
+- 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。**URL は `Links.download`（`ios/Mado/UI/GuideViews.swift`）の仮の値**。配布ページができたら差し替える（TODO）。
 - Webカメラにする: OBS のブラウザソースに PC の Mado の URL → 仮想カメラ開始。
 
 ## 9. PC ビューアー（public/viewer.*）
@@ -293,7 +295,7 @@ JSON メッセージ:
 - ヘッダー: ロゴ「Mado」、接続バッジ「<iPhone の名前> · <USB / Wi-Fi>」（例「XXXのiPhone · USB」、3.5）または「iPhone を待っています」、「Webカメラ用の画面を開く」（現 `/viewer?clean=1` 相当）。
 - 映像の上: 録画中バッジと解像度・fps。
 - 操作バー: カメラ切替（iPhone が報告したレンズだけ）、ライト（iPhone と状態を共有。前面・接続待ちでは押せない）、iPhone の画面を暗くする、表示の回転（表示だけ。録画には影響しない）、全画面、録画ボタン「録画開始」/「録画停止」。
-- 映像の下: 「この画面は 720p · 30fps、遅れ 約 80 ms」と「この画面の画質は録画に影響しません。」
+- 映像の下: 「720p・30fps・80ms」（この画面の解像度・fps・遅れの目安）と「この画面の画質は録画に影響しません。」
 - 右のカード:
   1. 録画: 経過時間、ファイル名、PC に届いた量と未送信量のバー、「録画はこのPCに保存され、iPhoneには残りません。」
   2. 録画の設定: 解像度・fps・保存形式・手ぶれ補正。iPhone と共有。録画中は変更不可。
@@ -303,6 +305,10 @@ JSON メッセージ:
 - WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は JPEG 中継にフォールバック（**未実装**。今は「このブラウザでは表示できません」と出す）。
 - 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（`st` と、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。
 - 「録画したファイル」の各項目に「再生」「保存」「撮影の記録 (json)」。
+- **全画面**（全画面ボタン / `F`）: 映像だけでなく、映像と操作バーを包む `#player` を `requestFullscreen` する（映像の要素だけだと全画面中に操作できない）。ブラウザーの全画面（F11、`display-mode: fullscreen`）でも同じ見た目（`.fs`）にする。
+  - 全画面中はマウスを動かす（タッチ・キー入力でも）と、映像の下に操作バー（カメラ切替・ライト・画面を暗くする・回転・全画面解除・録画開始/停止）と、録画中バッジ・解像度 fps・未送信量が重なって出る。3 秒動かさないと消え、カーソルも隠す（バーの上にマウスがあるあいだは消さない）。録画中は録画バッジだけ常に出す。
+- **キーボード**（`?clean=1` では無効。入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときも無効）: `R` = 録画開始 / 停止、`F` = 全画面の切替、`L` = ライト、`1`〜`4` = カメラ切替（操作バーの並び順）、`Esc` = 全画面の解除（ブラウザー）。**停止は誤操作防止の確認つき**: `R` を押すと「録画を止めますか？」が出て、もう一度 `R` か `Enter` で止める（「続ける」か `Esc`、5 秒で閉じる）。開始は確認なし。ボタンのクリックでの停止は確認なし。
+- 「レンズ切り替え: なめらか / すぐ」は iPhone の設定だけに置く（ビューアーには出さない。値は共有設定 `config.lensSwitch` のまま）。
 - 「録画の設定」には、要求した形式がそのカメラで使えないとき・実際の値が違うとき・背面レンズの切り替えがシームレスでないとき（`actual.seamless=false`）の注意を出す。
 - Web 版 `camera.html` からのカメラも引き続き表示できる（予備）。
 

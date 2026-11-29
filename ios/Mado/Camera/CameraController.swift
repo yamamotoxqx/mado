@@ -16,6 +16,28 @@ struct CameraOption: Identifiable, Equatable {
     var isSingleLens: Bool { id != "back-auto" }
 }
 
+/// レンズ切り替えのズームの動き (SPEC 3.1)。見た目はここを調整する
+enum LensZoom {
+    /// 0.5×⇄1× (1 段) にかける時間 (秒)。0.3〜0.4 くらい
+    static let duration = 0.35
+    /// 短い距離 (途中の折り返しなど) の下限・長い距離 (超広角⇄望遠など) の上限
+    static let minDuration = 0.15
+    static let maxDuration = 0.6
+    /// 0 → 1 の進み具合のカーブ (easeInOutCubic: 最初ゆっくり、途中で加速、最後はすっと止まる)
+    static func curve(_ t: Double) -> Double {
+        t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+    }
+}
+
+private struct ZoomAnim {
+    let device: AVCaptureDevice
+    let from: CGFloat
+    let to: CGFloat
+    let start: CFTimeInterval
+    let duration: Double
+    var current: CGFloat
+}
+
 /// 実際に効いている値 (status で PC に返す)
 struct CameraActual: Equatable {
     var width = 0
@@ -74,6 +96,15 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var lastPortraitAngle: CGFloat = 90
     private var rotationAngle: CGFloat = 0
     private var actual = CameraActual()
+    /// レンズ切り替えのズームの動きの状態 (LensZoom)
+    private var zoomAnim: ZoomAnim?          // sessionQueue でだけ触る
+    private lazy var zoomLink: CADisplayLink = {
+        let l = CADisplayLink(target: self, selector: #selector(zoomTick))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        l.isPaused = true
+        l.add(to: .main, forMode: .common)
+        return l
+    }()
 
     // 録画の状態 (outputQueue でだけ触る)
     private var recId: String?
@@ -142,7 +173,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             if let u = ultra { add("back-ultrawide", "超広角", times(u / wide), v, zoom: u, phys: pu) }
             add("back-wide", "広角", "1×", v, zoom: wide, phys: pw)
             if let t = tele { add("back-tele", "望遠", times(t / wide), v, zoom: t, phys: pt) }
-            add("back-auto", "自動切替", "明るさ・距離で自動", v, zoom: wide, phys: pw)
+            add("back-auto", "自動切替", "ズームで自動選択", v, zoom: wide, phys: pw)
         } else {
             // 自動切替カメラが無い機種 (背面が 1 つ) は単体カメラを使う
             add("back-ultrawide", "超広角", "0.5×", first(.builtInUltraWideCamera, .back))
@@ -264,7 +295,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 }
             }
             let z = min(max(zoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
-            if device.videoZoomFactor != z { device.videoZoomFactor = z }
+            applyZoom(z, to: device, smooth: s.smoothLens && !deviceChanged)
             // ライト (前面・ライトの無いカメラでは消える)
             if device.hasTorch {
                 let mode: AVCaptureDevice.TorchMode = s.torch ? .on : .off
@@ -298,6 +329,54 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         let d = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
         print("[Mado] camera=\(id) format=\(d.width)x\(d.height)@\(actualFps) zoom=\(device.videoZoomFactor) active=\(device.activePrimaryConstituent?.localizedName ?? "-")")
         #endif
+    }
+
+    /// レンズ切り替えのズーム (SPEC 3.1)。背面の自動切替カメラでは CADisplayLink で毎フレーム videoZoomFactor を更新し、
+    /// イージング (LensZoom.curve) で倍率を補間する (ゆっくり動き出し、途中で加速し、すっと止まる)。
+    /// フレームは途切れず、録画も同じファイルで続く。動いている途中で別のレンズが選ばれたら、今の倍率から新しい目標へ折り返す。
+    /// lockForConfiguration 中 (sessionQueue) に呼ぶ。
+    private func applyZoom(_ z: CGFloat, to device: AVCaptureDevice, smooth: Bool) {
+        if let a = zoomAnim, a.device !== device { zoomAnim = nil }   // 別のカメラに替わった
+        let current = device.videoZoomFactor
+        let target = zoomAnim?.to ?? current
+        guard abs(target - z) > 0.001 else { return }   // すでにその倍率 (へ向かっている)
+        if smooth, device.isVirtualDevice, abs(current - z) > 0.05 {
+            let octaves = abs(log2(Double(z / current)))
+            // 0.5×⇄1× (1 段) で LensZoom.duration。途中からの折り返しなど短い距離は短くする
+            let duration = min(max(LensZoom.duration * octaves, LensZoom.minDuration), LensZoom.maxDuration)
+            zoomAnim = ZoomAnim(device: device, from: current, to: z, start: CACurrentMediaTime(), duration: duration, current: current)
+            DispatchQueue.main.async { self.zoomLink.isPaused = false }
+        } else {
+            zoomAnim = nil
+            device.videoZoomFactor = z
+        }
+    }
+
+    /// 1 フレームぶん進める (ディスプレイリンクから sessionQueue で呼ぶ)
+    private func stepZoom() {
+        guard var a = zoomAnim else { DispatchQueue.main.async { self.zoomLink.isPaused = true }; return }
+        let t = min(max((CACurrentMediaTime() - a.start) / a.duration, 0), 1)
+        // 倍率は対数で補間する (段数が一定の速さで動いて見えるため)
+        let z = t >= 1 ? a.to : a.from * CGFloat(pow(Double(a.to / a.from), LensZoom.curve(t)))
+        do {
+            try a.device.lockForConfiguration()
+            a.device.videoZoomFactor = min(max(z, a.device.minAvailableVideoZoomFactor), a.device.maxAvailableVideoZoomFactor)
+            a.device.unlockForConfiguration()
+        } catch { zoomAnim = nil; return }
+        a.current = z
+        if t >= 1 {
+            zoomAnim = nil
+            DispatchQueue.main.async { self.zoomLink.isPaused = true }
+            refreshActualAfterZoom()
+        } else { zoomAnim = a }
+    }
+
+    @objc private func zoomTick() { sessionQueue.async { self.stepZoom() } }
+
+    /// ズームが着いたあと、35mm 換算の焦点距離など actual を更新して PC に知らせる
+    private func refreshActualAfterZoom() {
+        guard let device = videoInput?.device, zoomAnim == nil, let opt = option(actual.cameraId), let s = applied else { return }
+        updateActual(device: device, opt: opt, s: s)
     }
 
     /// 向き・手ぶれ補正・反転 (入力を差し替えるとつなぎ直されるので毎回当てる)

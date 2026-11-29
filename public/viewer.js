@@ -216,19 +216,35 @@ function chip(el, cls, icon, text) {
   const s = document.createElement('span'); s.textContent = text; el.appendChild(s);
 }
 
+// セグメント。選択中の丸 (.thumb) は作り直さず、選択が変わると横にすべる
 function segment(box, items, value, onPick, disabled) {
-  const key = JSON.stringify([items, value, disabled]);
-  if (box._key === key) return;
-  box._key = key;
-  box.innerHTML = '';
-  for (const [v, label, dis] of items) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.textContent = label;
-    if (String(v) === String(value)) b.classList.add('on');
-    b.disabled = !!(disabled || dis);
-    b.onclick = () => onPick(v);
-    box.appendChild(b);
+  const key = JSON.stringify([items, disabled]);
+  if (box._key !== key) {
+    box._key = key;
+    for (const b of box.querySelectorAll('button')) b.remove();
+    if (!box._thumb) { box._thumb = document.createElement('i'); box._thumb.className = 'thumb'; box.prepend(box._thumb); }
+    for (const [v, label, dis] of items) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label; b.dataset.v = String(v);
+      b.disabled = !!(disabled || dis);
+      b.onclick = () => onPick(v);
+      box.appendChild(b);
+    }
   }
+  const t = box._thumb;
+  let on = null;
+  for (const b of box.querySelectorAll('button')) {
+    const sel = b.dataset.v === String(value);
+    b.classList.toggle('on', sel);
+    if (sel) on = b;
+  }
+  if (!on || !box.offsetWidth) { if (t) t.style.opacity = 0; return; }
+  const first = !t._placed;
+  t.style.transition = first ? 'none' : '';
+  t.style.opacity = 1;
+  t.style.left = on.offsetLeft + 'px';
+  t.style.width = on.offsetWidth + 'px';
+  t._placed = true;
 }
 
 function render() {
@@ -275,20 +291,28 @@ function render() {
   const a = src === 'native' ? st.actual || {} : src === 'web' ? S.web.actual || {} : {};
   $('fmtChip').classList.toggle('hidden', !a.width);
   $('fmtChip').textContent = a.width ? `${resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` : '';
+  $('thermChip').classList.toggle('hidden', !(src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical')));
+  const pend = pendingBytes(src);
+  $('pendChip').classList.toggle('hidden', !(recNow || pend > 0));
+  $('pendChip').textContent = `未送信 ${C.fmtBytes(pend)}`;
 
   // 操作バー
-  const cams = (n.cameras || []).filter(c => c.id !== 'back-auto');
+  const cams = lensList();
   const curCam = (n.cameras || []).find(c => c.id === (st.camera || cfg.nativeDeviceId));
   $('lensSeg').classList.toggle('hidden', src !== 'native' && src !== null);
   segment($('lensSeg'), (src === 'native' ? cams : [{ id: 'back-ultrawide', label: '超広角' }, { id: 'back-wide', label: '広角' }, { id: 'front', label: '前面' }])
     .map(c => [c.id, c.label]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
-  const torchOk = src === 'native' && curCam && curCam.hasTorch;
+  const hot = src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical');
+  const torchOk = src === 'native' && curCam && curCam.hasTorch && !hot;
   $('torchBtn').disabled = !torchOk;
+  $('torchBtn').title = hot ? '高温のためライトは使えません' : 'ライト (L)';
   $('torchBtn').classList.toggle('on', !!(torchOk && st.torch));
   $('dimBtn').disabled = src !== 'native';
   $('dimBtn').classList.toggle('on', !!(src === 'native' && st.dimmed));
   $('rotBtn').disabled = !src;
-  $('fsBtn').disabled = !src;
+  $('fsBtn').disabled = !src && !isImmersive();
+  $('fsIcon').setAttribute('href', isImmersive() ? '#i-exitfull' : '#i-full');
+  $('fsBtn').title = isImmersive() ? '全画面を解除 (F・Esc)' : '全画面 (F)';
   const rb = $('recBtn');
   rb.disabled = !src;
   rb.classList.toggle('on', recNow);
@@ -298,7 +322,7 @@ function render() {
   // 映像の下: この画面の画質と遅れ
   let info = '';
   if (src === 'native') {
-    info = live && pv.width ? `この画面は ${resLabel(pv.width, pv.height)} · ${V.fps}fps、遅れ 約 ${V.lat === null ? '—' : Math.round(V.lat / 10) * 10} ms` : 'この画面は —';
+    info = live && pv.width ? `${resLabel(pv.width, pv.height)}・${V.fps}fps・${V.lat === null ? '—' : Math.round(V.lat / 10) * 10}ms` : '';
   } else if (src === 'web') {
     info = `この画面は Web 版カメラ（${mode === 'jpeg' ? 'JPEG' : 'WebRTC'}）`;
   }
@@ -307,6 +331,15 @@ function render() {
   renderRecCard(src, elapsed);
   renderSettings(src, cfg, st, curCam);
 }
+
+// 未送信の量 (iPhone アプリ / Web 版)
+function pendingBytes(src) {
+  if (src === 'native') return (S.native && S.native.pendingBytes) || 0;
+  if (src === 'web') { const ups = (S.web && S.web.uploads) || []; const u = ups[ups.length - 1]; return u ? u.pending || 0 : 0; }
+  return 0;
+}
+// 操作バーに出すレンズ (iPhone が報告した単体レンズと前面。自動切替は iPhone の設定で選ぶ)
+function lensList() { return ((S.server.native || {}).cameras || []).filter(c => c.id !== 'back-auto'); }
 
 function renderRecCard(src, elapsed) {
   $('recTime').textContent = elapsed;
@@ -329,8 +362,9 @@ function renderRecCard(src, elapsed) {
 function renderSettings(src, cfg, st, curCam) {
   if (!S.config) return;
   const locked = src === 'native' && nativeRecording();
-  segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K']], cfg.resolution, v => setConfig({ resolution: v }), locked);
-  segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps']], cfg.fps, v => setConfig({ fps: v }), locked);
+  const crit = src === 'native' && st.thermal === 'critical';   // 高温 (critical) のあいだは 4K・60fps に上げられない
+  segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), locked);
+  segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), locked);
 
   const codecs = src === 'web'
     ? [['auto', '自動'], ['h264', 'H.264'], ['hevc', 'HEVC'], ['vp9', 'VP9']]
@@ -366,6 +400,7 @@ function renderSettings(src, cfg, st, curCam) {
   if (document.activeElement !== cam) cam.value = cfg.webcam || '720p30';
 }
 setInterval(render, 500);
+window.addEventListener('resize', () => { for (const b of document.querySelectorAll('.seg')) b._placed = false; render(); });
 
 // 表示の回転 (表示だけ。録画には影響しない)
 function applyRotation() {
@@ -375,7 +410,87 @@ function applyRotation() {
   for (const el of [pv, video, jpegCanvas]) el.style.transform = t;
 }
 window.addEventListener('resize', applyRotation);
-document.addEventListener('fullscreenchange', () => setTimeout(applyRotation, 50));
+
+// ------------------------------------------------------------------ 全画面 (SPEC 9)
+// 映像だけでなく、映像と操作バーを包む #player を全画面にする (そうしないと全画面中に操作できない)。
+// ブラウザーの全画面 (F11) でも同じ見た目にするため、.fs は「全画面の要素がある」か「表示モードが fullscreen」のとき付ける。
+const player = $('player');
+const fsQuery = window.matchMedia ? window.matchMedia('(display-mode: fullscreen)') : null;
+function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+function isImmersive() { return !!fsElement() || !!(fsQuery && fsQuery.matches); }
+let idleTimer = null;
+function wake() {
+  if (!player.classList.contains('fs')) return;
+  player.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    // 操作バーの上にマウスがある・バーの中にフォーカスがあるあいだは消さない
+    if ($('player').querySelector('.bar:hover')) return wake();
+    player.classList.add('idle');
+  }, 3000);
+}
+function syncImmersive() {
+  const on = isImmersive();
+  player.classList.toggle('fs', on);
+  if (on) wake(); else { clearTimeout(idleTimer); player.classList.remove('idle'); }
+  setTimeout(applyRotation, 50);
+  render();
+}
+document.addEventListener('fullscreenchange', syncImmersive);
+document.addEventListener('webkitfullscreenchange', syncImmersive);
+if (fsQuery) (fsQuery.addEventListener ? fsQuery.addEventListener('change', syncImmersive) : fsQuery.addListener(syncImmersive));
+for (const ev of ['mousemove', 'mousedown', 'touchstart', 'keydown']) player.addEventListener(ev, wake, { passive: true });
+function toggleFullscreen() {
+  if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else if (player.requestFullscreen || player.webkitRequestFullscreen) {
+    Promise.resolve((player.requestFullscreen || player.webkitRequestFullscreen).call(player)).catch(() => {});
+  }
+}
+
+// ------------------------------------------------------------------ 録画の停止 (誤操作防止の確認)
+let confirmTimer = null;
+function askStop() {
+  $('stopConfirm').classList.remove('hidden');
+  $('stopYes').focus();
+  clearTimeout(confirmTimer);
+  confirmTimer = setTimeout(closeConfirm, 5000);
+  wake();
+}
+function closeConfirm() { clearTimeout(confirmTimer); $('stopConfirm').classList.add('hidden'); }
+function doStop() { closeConfirm(); send({ type: 'record', action: 'stop' }); }
+$('stopYes').onclick = doStop;
+$('stopNo').onclick = closeConfirm;
+
+// ------------------------------------------------------------------ キーボード
+// R = 録画開始/停止 (停止は確認。もう一度 R か Enter で止める)、F = 全画面の切替、L = ライト、1〜4 = カメラ切替、Esc = 確認を閉じる (全画面の解除はブラウザー)。
+// 入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときは何もしない。
+function typing(el) {
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+}
+document.addEventListener('keydown', e => {
+  if (CLEAN || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const confirming = !$('stopConfirm').classList.contains('hidden');
+  if (e.key === 'Escape') { if (confirming) { closeConfirm(); e.preventDefault(); } return; }
+  if (typing(e.target) || typing(document.activeElement)) return;
+  const src = source();
+  const k = e.key.toLowerCase();
+  if (confirming && (k === 'r' || e.key === 'Enter')) { e.preventDefault(); doStop(); return; }
+  if (k === 'f') { if (src) { e.preventDefault(); toggleFullscreen(); } }
+  else if (k === 'r') {
+    if (!src) return;
+    e.preventDefault();
+    const rec = src === 'native' ? nativeRecording() : webRecording();
+    if (rec) askStop(); else send({ type: 'record', action: 'start' });
+  } else if (k === 'l') {
+    const cur = (S.server.native || {}).cameras || [];
+    const cam = cur.find(c => c.id === ((S.native && S.native.camera) || (S.config && S.config.nativeDeviceId)));
+    const hotNow = S.native && (S.native.thermal === 'serious' || S.native.thermal === 'critical');
+    if (src === 'native' && cam && cam.hasTorch && !hotNow) { e.preventDefault(); $('torchBtn').click(); }
+  } else if (/^[1-4]$/.test(e.key)) {
+    const c = lensList()[Number(e.key) - 1];
+    if (src === 'native' && c) { e.preventDefault(); setConfig({ nativeDeviceId: c.id }); }
+  }
+});
 
 // ------------------------------------------------------------------ 録画したファイル
 async function loadRecordings() {
@@ -420,11 +535,7 @@ $('recBtn').onclick = () => {
 $('torchBtn').onclick = () => setConfig({ torch: !(S.native && S.native.torch) });
 $('dimBtn').onclick = () => send({ type: 'dim', on: !(S.native && S.native.dimmed) });
 $('rotBtn').onclick = () => { S.rot = (S.rot + 90) % 360; applyRotation(); };
-$('fsBtn').onclick = () => {
-  const el = $('stage');
-  if (document.fullscreenElement) document.exitFullscreen();
-  else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
-};
+$('fsBtn').onclick = toggleFullscreen;
 $('codecSel').onchange = e => setConfig({ codec: e.target.value });
 $('stabSw').onclick = () => setConfig({ stabilization: S.config && S.config.stabilization !== 'off' ? 'off' : 'standard' });
 $('camSel').onchange = e => setConfig({ webcam: e.target.value });

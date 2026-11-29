@@ -35,6 +35,10 @@ struct RecSettings: Codable, Equatable {
     var audio: Bool = true
     var torch: Bool = false
     var webcam: PreviewQuality = .p720
+    /// 背面レンズの切り替え: smooth = ズームをなめらかに動かす / instant = すぐ (SPEC 3.1。既定 smooth。録画中も変えられる)
+    var lensSwitch: String = "smooth"
+
+    var smoothLens: Bool { lensSwitch != "instant" }
 
     static let fpsChoices = [24, 30, 60]
 
@@ -75,12 +79,14 @@ struct RecSettings: Codable, Equatable {
         audio = (try? c.decode(Bool.self, forKey: .audio)) ?? d.audio
         torch = (try? c.decode(Bool.self, forKey: .torch)) ?? d.torch
         webcam = (try? c.decode(PreviewQuality.self, forKey: .webcam)) ?? d.webcam
+        lensSwitch = (try? c.decode(String.self, forKey: .lensSwitch)) ?? d.lensSwitch
     }
 
     // MARK: PC との受け渡し
     var asConfig: [String: Any] {
         ["resolution": resolution.rawValue, "fps": fps, "codec": codec.rawValue, "deviceId": deviceId,
-         "stabilization": stabilization, "orientation": orientation, "audio": audio, "torch": torch, "webcam": webcam.rawValue]
+         "stabilization": stabilization, "orientation": orientation, "audio": audio, "torch": torch, "webcam": webcam.rawValue,
+         "lensSwitch": lensSwitch]
     }
 
     /// サーバーの config を取り込む。知らない値は近いものに丸めるか無視する
@@ -97,6 +103,7 @@ struct RecSettings: Codable, Equatable {
         if let v = c["audio"] as? Bool { s.audio = v }
         if let v = c["torch"] as? Bool { s.torch = v }
         if let v = c["webcam"] as? String, let q = PreviewQuality(rawValue: v) { s.webcam = q }
+        if let v = c["lensSwitch"] as? String, ["smooth", "instant"].contains(v) { s.lensSwitch = v }
         return s
     }
 }

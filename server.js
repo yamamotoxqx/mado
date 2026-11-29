@@ -80,6 +80,7 @@ const DEFAULT_CONFIG = {
   torch: false,          // ネイティブ: ライト
   nativeDeviceId: 'back-wide', // ネイティブのカメラ (iPhone とは config.deviceId でやりとりする。Web 版の deviceId とは別に持つ)
   webcam: '720p30',      // ネイティブ: Webカメラ用の画質 (SPEC 3.4)
+  lensSwitch: 'smooth',  // ネイティブ: 背面レンズの切り替え smooth (ズームでなめらかに) / instant (すぐ。SPEC 3.1)
 };
 let config = { ...DEFAULT_CONFIG };
 try { config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) }; } catch { /* first run */ }
@@ -102,6 +103,7 @@ const CONFIG_RULES = {
   torch: v => typeof v === 'boolean',
   nativeDeviceId: v => /^(back-(ultrawide|wide|tele|auto)|front)$/.test(v),
   webcam: v => ['540p30', '720p30', '1080p30', '720p60'].includes(v),
+  lensSwitch: v => ['smooth', 'instant'].includes(v),
 };
 // iPhone アプリの録画中は変えられない項目 (SPEC 4: 設定は 1 つを共有、録画中は変更不可)
 const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orientation', 'audio'];

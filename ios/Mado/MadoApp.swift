@@ -21,6 +21,7 @@ struct RootView: View {
         ZStack {
             switch model.phase {
             case .launch: LaunchView()
+            case .welcome: WelcomeView()
             case .permission: PermissionView()
             case .denied: DeniedView()
             case .main:
@@ -30,5 +31,6 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.dimmed)
         .statusBarHidden(model.dimmed)
+        .sheet(isPresented: $model.showGuide) { GuideView().environmentObject(model) }
     }
 }

@@ -48,6 +48,8 @@ final class CameraServer {
     var onMessage: (([String: Any]) -> Void)?
     /// プレビューを捨てたのでキーフレームが要る (任意のスレッド)
     var onNeedKeyframe: (() -> Void)?
+    /// main に接続してきた PC のアドレス (IPv4 だけ。共有する URL に使う。メインスレッドで呼ぶ)
+    var onPeer: ((String) -> Void)?
     /// 接続したときに送る hello (setHello で更新)
     private var hello: [String: Any] = [:]
     /// 待ち受けのエラー (メインスレッドで呼ぶ)
@@ -140,6 +142,16 @@ final class CameraServer {
         conn = c
         inFlight = 0
         outbox.resetSendState()
+        if case .hostPort(let host, _) = c.endpoint {
+            // "::ffff:192.168.1.5%en0" のような形から IPv4 だけを取り出す
+            var h = "\(host)"
+            if let i = h.firstIndex(of: "%") { h = String(h[..<i]) }
+            if h.hasPrefix("::ffff:") { h = String(h.dropFirst(7)) }
+            let parts = h.split(separator: ".")
+            if parts.count == 4, parts.allSatisfy({ Int($0) != nil }), !h.hasPrefix("127.") {
+                DispatchQueue.main.async { self.onPeer?(h) }
+            }
+        }
         DispatchQueue.main.async { self.onConnectedChange?(true) }
         if !hello.isEmpty { sendJSON(hello) }
         pump()

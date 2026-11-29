@@ -115,10 +115,11 @@ async function waitFile(pred, ms = 15000) {
   ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
   const cfg = await waitMsg(m => m.type === 'config');
   ok(cfg.config && cfg.config.resolution && cfg.config.stabilization === 'off', `config を受信 (resolution=${cfg.config.resolution}, stabilization=${cfg.config.stabilization})`);
-  ws.send(JSON.stringify({ type: 'config', config: { resolution: '4k', fps: 60, codec: 'hevc', deviceId: 'back-ultrawide' } }));
+  ok(cfg.config.lensSwitch === 'smooth', `レンズ切り替えの既定は smooth (${cfg.config.lensSwitch})`);
+  ws.send(JSON.stringify({ type: 'config', config: { resolution: '4k', fps: 60, codec: 'hevc', deviceId: 'back-ultrawide', lensSwitch: 'instant' } }));
   await sleep(300);
   const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
-  ok(saved.resolution === '4k' && saved.fps === 60 && saved.nativeDeviceId === 'back-ultrawide', 'iPhone からの config が data/config.json に保存された (カメラは nativeDeviceId)');
+  ok(saved.resolution === '4k' && saved.fps === 60 && saved.nativeDeviceId === 'back-ultrawide' && saved.lensSwitch === 'instant', 'iPhone からの config (lensSwitch 含む) が data/config.json に保存された (カメラは nativeDeviceId)');
   ok(saved.deviceId === '', 'Web 版の deviceId は iPhone のカメラ ID で上書きされない');
 
   // ビューアーから見えるか

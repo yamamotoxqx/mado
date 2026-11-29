@@ -5,7 +5,7 @@ import UIKit
 /// 画面の状態と各部品の結線
 @MainActor
 final class AppModel: ObservableObject {
-    enum Phase { case launch, permission, denied, main }
+    enum Phase { case launch, welcome, permission, denied, main }
 
     @Published var phase: Phase = .launch
     @Published var connected = false
@@ -22,6 +22,25 @@ final class AppModel: ObservableObject {
     @Published var now = Date()
     /// PC にプレビューを送っているか (撮影画面の「PC表示 720p」)
     @Published var previewActive = false
+    /// 使い方 (接続待ち・設定・ようこそから開くシート)
+    @Published var showGuide = false
+    /// 発熱 (SPEC 3.1)。.serious 以上でカードを出す
+    @Published var thermal = ProcessInfo.processInfo.thermalState
+    @Published var thermalCardDismissed = false
+    /// この iPhone の名前 (任意)。hello.device で PC に送る (SPEC 3.5)
+    @Published var deviceName: String = UserDefaults.standard.string(forKey: "deviceName") ?? "" {
+        didSet {
+            UserDefaults.standard.set(deviceName, forKey: "deviceName")
+            updateHello()
+            if connected { server.sendJSON(helloJSON()) }
+        }
+    }
+    /// 使い方で選んでいる PC の種類 (前回選んだものを覚える)
+    @Published var guideOS: GuideOS = GuideOS(rawValue: UserDefaults.standard.string(forKey: "guideOS") ?? "") ?? .mac {
+        didSet { UserDefaults.standard.set(guideOS.rawValue, forKey: "guideOS") }
+    }
+    /// 最後につながった PC のアドレス (共有する URL に使う)
+    private var pcHost: String? = UserDefaults.standard.string(forKey: "pcHost")
 
     let outbox: Outbox
     let camera: CameraController
@@ -55,6 +74,10 @@ final class AppModel: ObservableObject {
             if c { self.lastError = nil; self.previewWanted = true }
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
         }
+        server.onPeer = { [weak self] host in
+            self?.pcHost = host
+            UserDefaults.standard.set(host, forKey: "pcHost")
+        }
         server.onPreviewChannel = { [weak self] on in self?.previewChannel = on; self?.updatePreview() }
         server.onMessage = { [weak self] m in self?.handle(m) }
         server.onListenerError = { [weak self] e in self?.listenerError = e }
@@ -70,7 +93,14 @@ final class AppModel: ObservableObject {
 
     // MARK: 起動と許可 (SPEC 8)
 
+    /// 起動画面のあと。初回だけようこそを挟む (SPEC 8: 起動画面 → ようこそ → 許可 → 接続待ち)
     func finishLaunch() {
+        if UserDefaults.standard.bool(forKey: "seenWelcome") { routeByPermission() } else { phase = .welcome }
+    }
+
+    /// ようこその「はじめる」
+    func finishWelcome() {
+        UserDefaults.standard.set(true, forKey: "seenWelcome")
         routeByPermission()
     }
 
@@ -108,6 +138,7 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-madoDumpFormats") { camera.dumpFormats() }
         #endif
+        startFakeThermalIfNeeded()
         wifiAddress = DeviceInfo.wifiAddress
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -162,12 +193,14 @@ final class AppModel: ObservableObject {
     // MARK: 設定
 
     /// iPhone で設定を変えた (録画中はカメラ切替・ライト・Webカメラの画質だけ)
-    func update(_ change: (inout RecSettings) -> Void) {
+    /// `force`: 発熱で画質を下げるときだけ、録画中でも録画の項目を変える (part が分かれる。SPEC 3.1)
+    func update(force: Bool = false, _ change: (inout RecSettings) -> Void) {
         var s = settings
         change(&s)
         fixTorch(&s)
+        if !force { limitForThermal(&s) }
         guard s != settings else { return }
-        if isRecording, s.recordingKeysDiffer(from: settings) { return }
+        if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
         settings = s
         s.save()
         camera.apply(s)
@@ -182,6 +215,32 @@ final class AppModel: ObservableObject {
     /// 今のカメラにライトが無ければ消す (前面など)
     private func fixTorch(_ s: inout RecSettings) {
         if s.torch, camera.option(s.deviceId)?.hasTorch != true { s.torch = false }
+        // 高温のあいだはライトをつけない (つけている状態は thermalChanged で消す)
+        if s.torch, !settings.torch, isHot { s.torch = false; notice = "高温のためライトは使えません" }
+    }
+
+    var isCritical: Bool { thermal == .critical }
+    /// critical のあいだは 4K・60fps に上げられない (自動で下げた直後に戻すとすぐ止まるため。serious は制限しない。SPEC 3.1)
+    func limitForThermal(_ s: inout RecSettings) {
+        guard isCritical else { return }
+        var refused = false
+        if s.resolution == .k4, settings.resolution != .k4 { s.resolution = settings.resolution; refused = true }
+        if s.fps > 30, s.fps > settings.fps { s.fps = settings.fps; refused = true }
+        if refused { lastError = "高温のため4K・60fpsは使えません" }
+    }
+
+    var isHot: Bool { thermal == .serious || thermal == .critical }
+    var showsThermalCard: Bool { isHot && !thermalCardDismissed }
+    /// 1080p・30fps より重い設定か (下げるボタンを出すか)
+    var canLowerQuality: Bool { settings.resolution == .k4 || settings.fps > 30 }
+
+    /// 「1080p・30fpsに下げる」。録画中でも下げる (録画は同じ録画のまま新しい part で続く)
+    func lowerQuality() {
+        update(force: true) { s in
+            if s.resolution == .k4 { s.resolution = .p1080 }
+            if s.fps > 30 { s.fps = 30 }
+        }
+        thermalCardDismissed = true
     }
 
     var currentCameraHasTorch: Bool { camera.option(settings.deviceId)?.hasTorch == true }
@@ -202,6 +261,7 @@ final class AppModel: ObservableObject {
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
         }
         fixTorch(&s)
+        limitForThermal(&s)
         if s != settings {
             settings = s
             s.save()
@@ -219,12 +279,54 @@ final class AppModel: ObservableObject {
 
     // MARK: 発熱 (SPEC 3.1)
 
+    /// 今の発熱状態。DEBUG ビルドでは `-madoFakeThermal serious` のように起動引数で強制できる
+    /// (`serious>critical` なら serious にして 15 秒後に critical。カードと自動ダウンの確認用)
+    private var fakeThermal: ProcessInfo.ThermalState?
+    private var currentThermal: ProcessInfo.ThermalState { fakeThermal ?? ProcessInfo.processInfo.thermalState }
+
+    static func thermalName(_ t: ProcessInfo.ThermalState) -> String {
+        switch t { case .nominal: return "nominal"; case .fair: return "fair"; case .serious: return "serious"; case .critical: return "critical"; @unknown default: return "unknown" }
+    }
+
+    private func startFakeThermalIfNeeded() {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-madoFakeThermal"), i + 1 < args.count else { return }
+        func state(_ n: Substring) -> ProcessInfo.ThermalState? {
+            switch n { case "fair": return .fair; case "serious": return .serious; case "critical": return .critical; case "nominal": return .nominal; default: return nil }
+        }
+        let steps = args[i + 1].split(separator: ">").compactMap(state)
+        print("[Mado] fakeThermal 引数=\(args[i + 1]) 段=\(steps.map { Self.thermalName($0) })")
+        for (k, st) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(k) * 15) { [weak self] in
+                self?.fakeThermal = st
+                self?.thermalChanged()
+            }
+        }
+        #endif
+    }
+
     private func thermalChanged() {
-        camera.logEvent(["type": "thermal", "state": DeviceInfo.thermal])
-        let t = ProcessInfo.processInfo.thermalState
-        if (t == .serious || t == .critical) && settings.torch {
-            update { $0.torch = false }
-            notice = "高温のためライトを消しました"
+        let t = currentThermal
+        #if DEBUG
+        print("[Mado] thermalChanged → \(Self.thermalName(t)) 設定=\(settings.resolution.rawValue)\(settings.fps) 下げられる=\(canLowerQuality)")
+        #endif
+        camera.logEvent(["type": "thermal", "state": Self.thermalName(t)])
+        let was = thermal
+        thermal = t
+        if t == .nominal || t == .fair { thermalCardDismissed = false }
+        if t == .serious || t == .critical {
+            if was != .serious && was != .critical { thermalCardDismissed = false }
+            if settings.torch {
+                update { $0.torch = false }
+                notice = "高温のためライトを消しました"
+            }
+        }
+        // .critical は自動で 1080p・30fps に下げて知らせる (SPEC 3.1)
+        if t == .critical, was != .critical, canLowerQuality {
+            lowerQuality()
+            thermalCardDismissed = false
+            notice = "高温のため1080p・30fpsに下げました"
         }
         if connected { server.sendJSON(statusJSON()) }
     }
@@ -281,12 +383,26 @@ final class AppModel: ObservableObject {
     }
 
     private func updateHello() {
+        server.setHello(helloJSON())
+    }
+
+    private func helloJSON() -> [String: Any] {
         let cams: [[String: Any]] = cameras.map {
             ["id": $0.id, "label": $0.label, "detail": $0.detail, "position": $0.position == .front ? "front" : "back",
              "hasTorch": $0.hasTorch, "modes": $0.modes]
         }
-        server.setHello(["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "device": DeviceInfo.modelName,
-                         "model": DeviceInfo.machine, "cameras": cams])
+        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "device": name.isEmpty ? DeviceInfo.modelName : name,
+                "model": DeviceInfo.machine, "cameras": cams]
+    }
+
+    // MARK: 共有 (SPEC 8.2)
+
+    /// 接続待ちの「共有」で送る文。PC のアドレスが分かっていれば、PC のビューアーをそのまま開ける URL。分からなければ iPhone の IP だけ
+    var shareText: String? {
+        guard let ip = wifiAddress else { return nil }
+        if let pc = pcHost { return "http://\(pc):8080/?iphone=\(ip)" }
+        return ip
     }
 
     private func statusJSON() -> [String: Any] {
@@ -303,7 +419,7 @@ final class AppModel: ObservableObject {
             "recording": recording,
             "pendingBytes": outbox.pendingBytes,
             "transport": "wifi",
-            "thermal": DeviceInfo.thermal,
+            "thermal": Self.thermalName(thermal),
             "torch": actual.torch,
             "dimmed": dimmed,
             "preview": ["width": p.width, "height": p.height, "fps": (p.fps * 10).rounded() / 10, "kbps": Int(p.kbps),

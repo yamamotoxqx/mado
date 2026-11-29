@@ -147,29 +147,38 @@ struct Badge: View {
     }
 }
 
-/// カプセル型のセグメント (選択中は surface)
+/// カプセル型のセグメント (選択中は surface。選択が変わると白い丸が横にすべる)
 struct Segmented<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
     var disabled = false
+    /// 選べない項目 (その項目だけ薄くして押せなくする)
+    var disabledItems: Set<T> = []
+    @Namespace private var slide
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(items, id: \.0) { item in
                 let on = item.0 == selection
+                let off = disabledItems.contains(item.0)
                 Button { selection = item.0 } label: {
                     Text(item.1)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(on ? Theme.ink : Theme.muted)
+                        .opacity(off ? 0.35 : 1)
                         .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(on ? Theme.surface : .clear, in: Capsule())
+                        .background {
+                            if on { Capsule().fill(Theme.surface).matchedGeometryEffect(id: "on", in: slide) }
+                        }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(off)
             }
         }
         .padding(4)
         .background(Theme.surface2, in: Capsule())
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: selection)
         .opacity(disabled ? 0.5 : 1)
         .disabled(disabled)
     }

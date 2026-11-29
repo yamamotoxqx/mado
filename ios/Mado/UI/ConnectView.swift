@@ -3,6 +3,7 @@ import SwiftUI
 /// 接続待ち (MadoConnect)。許可済みで PC とつながっていないとき
 struct ConnectView: View {
     @EnvironmentObject var model: AppModel
+    @State private var sharing = false
 
     var body: some View {
         ZStack {
@@ -38,13 +39,17 @@ struct ConnectView: View {
                         // USB はフェーズ 3。今は薄く表示
                         InfoRow(icon: "cable.connector", title: "USB", detail: "挿すだけで開始").opacity(0.45)
                         InfoRow(icon: "wifi", title: "Wi-Fi", detail: wifiDetail) {
-                            // 共有はフェーズ 2b
-                            HStack(spacing: 6) {
-                                Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
-                                Text("共有").font(.system(size: 15, weight: .bold))
+                            Button { sharing = true } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
+                                    Text("共有").font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundStyle(Theme.ink)
+                                .padding(.vertical, 8)
                             }
-                            .foregroundStyle(Theme.ink)
-                            .opacity(0.35)
+                            .buttonStyle(.plain)
+                            .disabled(model.shareText == nil)
+                            .opacity(model.shareText == nil ? 0.35 : 1)
                         }
                         if let e = model.listenerError {
                             Text(e).font(.system(size: 13)).foregroundStyle(Theme.danger)
@@ -55,19 +60,24 @@ struct ConnectView: View {
                     HStack {
                         Text("録画はPCに保存。iPhoneには残りません").font(.system(size: 12)).foregroundStyle(Theme.muted)
                         Spacer()
-                        // 使い方はフェーズ 2b
-                        HStack(spacing: 6) {
-                            Image(systemName: "questionmark.circle").font(.system(size: 16))
-                            Text("使い方").font(.system(size: 14, weight: .bold)).underline()
+                        Button { model.showGuide = true } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "questionmark.circle").font(.system(size: 16))
+                                Text("使い方").font(.system(size: 14, weight: .bold)).underline()
+                            }
+                            .foregroundStyle(Theme.ink)
+                            .padding(.vertical, 8)
                         }
-                        .foregroundStyle(Theme.ink)
-                        .opacity(0.35)
+                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 8)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
+        }
+        .sheet(isPresented: $sharing) {
+            if let t = model.shareText { ShareSheet(items: [t]).presentationDetents([.medium, .large]) }
         }
     }
 

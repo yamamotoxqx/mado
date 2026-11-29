@@ -20,6 +20,7 @@
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
   <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+  <symbol id="i-exitfull" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
   <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
@@ -38,13 +39,16 @@
 
 <main class="layout">
   <section class="left">
+    <div class="player" id="player">
     <div class="stage" id="stage">
       <canvas id="pv" class="media"></canvas>
       <video id="remote" class="media hidden" playsinline autoplay muted></video>
       <canvas id="jpeg" class="media hidden"></canvas>
       <div class="ov" id="ov">
+        <span class="chip danger hidden" id="thermChip"><svg class="ic"><use href="#i-info"/></svg><span>高温です</span></span>
         <span class="chip danger hidden" id="recChip"><svg class="ic"><use href="#i-rec"/></svg><span id="recChipText">録画中</span></span>
         <span class="chip plain hidden" id="fmtChip"></span>
+        <span class="chip plain hidden" id="pendChip"></span>
       </div>
       <div class="msg hidden" id="msg"></div>
       <div class="wait hidden" id="wait">
@@ -74,8 +78,14 @@
       <button class="icon" id="torchBtn" title="ライト" aria-label="ライト"><svg class="ic"><use href="#i-bolt"/></svg></button>
       <button class="icon" id="dimBtn" title="iPhone の画面を暗くする" aria-label="iPhone の画面を暗くする"><svg class="ic"><use href="#i-moon"/></svg></button>
       <button class="icon" id="rotBtn" title="表示を回転（録画には影響しません）" aria-label="表示を回転"><svg class="ic"><use href="#i-rotate"/></svg></button>
-      <button class="icon" id="fsBtn" title="全画面" aria-label="全画面"><svg class="ic"><use href="#i-full"/></svg></button>
-      <button class="recbtn" id="recBtn"><svg class="ic"><use id="recIcon" href="#i-circle"/></svg><span id="recLabel">録画開始</span></button>
+      <button class="icon" id="fsBtn" title="全画面 (F)" aria-label="全画面"><svg class="ic"><use id="fsIcon" href="#i-full"/></svg></button>
+      <button class="recbtn" id="recBtn" title="録画開始 / 停止 (R)"><svg class="ic"><use id="recIcon" href="#i-circle"/></svg><span id="recLabel">録画開始</span></button>
+    </div>
+    <div class="confirm hidden" id="stopConfirm" role="alertdialog" aria-label="録画を止めますか">
+      <b>録画を止めますか？</b>
+      <button class="btn danger" id="stopYes" type="button">止める (R)</button>
+      <button class="btn" id="stopNo" type="button">続ける (Esc)</button>
+    </div>
     </div>
     <div class="foot"><span id="pvInfo"></span><span>この画面の画質は録画に影響しません。</span></div>
     <div class="toast hidden" id="toast"></div>
