@@ -22,7 +22,7 @@
 - デザインシステムは **Kasane**、パレットは **すみ**。ライト/ダークは端末の設定に従う。
 - デザインは claude.ai の Design キャンバス「Mado デザイン」(https://claude.ai/artifact/37VF2BQX9eoK8mmSH69ix9) で作る。新しい画面もこのキャンバスに追加する。
 - 使いやすさの判断は Claude に任されている。決めた理由は短く添える。
-- 開発環境: iPhone 11、MacBook Pro (M3 Pro)、無料の Apple ID (7 日ごとに入れ直し)。有料の Apple Developer Program が必要になる作業は、着手前に知らせる。
+- 開発環境: iPhone 11、MacBook Pro (M3 Pro)、有料の Apple Developer Program (登録済み。実機のアプリは約 1 年有効)。Capabilities・仮想カメラ・公証など、署名まわりの新しい作業は着手前に知らせる。
 
 ## 決定を記録するとき
 - 仕様が変わったら、最後に「SPEC.md に追記・修正する内容」を Markdown でまとめて出す (Claude Code に渡して反映させるため)。

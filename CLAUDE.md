@@ -44,7 +44,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 録画データは必ず順序番号付きで送り、サーバーの ack を受けるまで iPhone 側で保持する (再送できること)。接続が切れても録画は止めない。
 - プロトコルを変えたら `docs/SPEC.md` の「4. プロトコル」も同じコミットで更新する。
 - 依存パッケージは最小限。サーバーは `ws` `selfsigned` `qrcode-terminal` 以外を足す前に理由を書いて許可を取る。iOS は Apple 標準フレームワークのみ (AVFoundation / VideoToolbox / Network / SwiftUI / UIKit)。
-- 無料の Apple ID で入れられる範囲にとどめる (SPEC 12 章)。有料の Apple Developer Program が必要なエンタイトルメントや機能は使わない。必要になりそうなら着手前に止めて相談する。
+- 署名は有料の Apple Developer Program のチームで行う (SPEC 12 章。実機のアプリは約 1 年有効で、7 日ごとの入れ直しは不要)。ただし Capabilities・エンタイトルメント (Push、iCloud、App Groups、Network Extension など) の追加や、Mac 用仮想カメラ (4b)・公証 (6.2) への着手は、着手前に止めて相談する。
 - 署名 (Team ID・Bundle ID) や証明書・鍵はコミットしない。`ios/Local.xcconfig` (gitignore 済み) に置き、例を `ios/Local.xcconfig.example` に置く。
 - 動作確認できない部分 (実機・USB・Wi-Fi の実測) は「未確認」と明記して報告する。推測で「動く」と書かない。
 - フェーズの完了条件 (SPEC 10 章) を満たしたら、そこで止めて報告する。勝手に次のフェーズへ進まない。
