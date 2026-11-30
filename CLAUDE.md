@@ -6,13 +6,12 @@ Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web 
 ## 構成
 
 ```
-server.js            Node.js サーバー (HTTP 8080 / HTTPS 8443)。録画受信・ネイティブカメラ接続・ビューアー配信
+server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone アプリへの接続・ビューアー配信
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
 public/              ブラウザ側
-  camera.html/js     iPhone Safari 用の送信ページ (Web 版。ネイティブ版完成後も予備として残す)
   viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用
-  viewer.css         ビューアーの見た目 (Kasane すみ)。style.css は Web 版 (camera) 用
-  common.js style.css
+  viewer.css         ビューアーの見た目 (Kasane すみ)
+  common.js          ビューアーの小さな共通関数
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。フェーズ 5a で作る
 docs/SPEC.md         設計書 (仕様の正)
@@ -38,11 +37,10 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 
 - 名前は Mado (英字で統一)。「iPhone Cam Relay」「CamRelay」は使わない。
 - UI の文言は日本語で短く。`docs/design/` の画像の文言に合わせる。コード中のコメントも日本語でよい。
-- Web 版 (`public/camera.*`) を壊さない。ネイティブ版はサーバーに「別の種類のカメラ」として追加する。
 - iPhone に録画ファイルを残さない設計を守る (送信待ちの一時バッファのみ。ack を受けたら即削除。アプリ再起動時も tmp を処理する)。
 - 録画データは必ず順序番号付きで送り、サーバーの ack を受けるまで iPhone 側で保持する (再送できること)。接続が切れても録画は止めない。
 - プロトコルを変えたら `docs/SPEC.md` の「4. プロトコル」も同じコミットで更新する。
-- 依存パッケージは最小限。サーバーは `ws` `selfsigned` `qrcode-terminal` 以外を足す前に理由を書いて許可を取る。iOS は Apple 標準フレームワークのみ (AVFoundation / VideoToolbox / Network / SwiftUI / UIKit)。
+- 依存パッケージは最小限。サーバーは `ws` 以外を足す前に理由を書いて許可を取る。iOS は Apple 標準フレームワークのみ (AVFoundation / VideoToolbox / Network / SwiftUI / UIKit)。
 - 署名は有料の Apple Developer Program のチームで行う (SPEC 12 章。実機のアプリは約 1 年有効で、7 日ごとの入れ直しは不要)。ただし Capabilities・エンタイトルメント (Push、iCloud、App Groups、Network Extension など) の追加や、Mac 用仮想カメラ (4b)・公証 (6.2) への着手は、着手前に止めて相談する。
 - 署名 (Team ID・Bundle ID) や証明書・鍵はコミットしない。`ios/Local.xcconfig` (gitignore 済み) に置き、例を `ios/Local.xcconfig.example` に置く。
 - 動作確認できない部分 (実機・USB・Wi-Fi の実測) は「未確認」と明記して報告する。推測で「動く」と書かない。

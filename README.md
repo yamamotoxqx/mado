@@ -155,7 +155,7 @@ macOS で初めて仮想カメラを使うとき、「システム設定 → プ
 Mado のライブ映像には、いまのところ**音声は入っていません** (iPhone のマイクの音は録画ファイルにだけ入ります)。そのため、Zoom / Discord で話すときのマイクは次のどちらかにします。
 
 - **PC のマイク / ヘッドセットをそのまま使う** (いちばん簡単)。Zoom / Discord の「マイク」をそのマイクに選ぶだけです。OBS を通す必要はありません。
-- **OBS で混ぜた音を、仮想の音声デバイス経由でマイクとして渡す** (BGM や、Web 版カメラの音を足したいとき)。
+- **OBS で混ぜた音を、仮想の音声デバイス経由でマイクとして渡す** (BGM や効果音を足したいとき)。
 
 後者の手順 (Mac。[BlackHole](https://existential.audio/blackhole/) 2ch を使う):
 
@@ -184,7 +184,8 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | --- | --- |
 | PC ビューアー (確認・操作) | `http://<PC のアドレス>:8080/viewer` |
 | Webカメラ用の画面 (OBS のブラウザソース) | `http://localhost:8080/viewer?clean=1` |
-| Web 版の送信ページ (予備) | `https://<PC のアドレス>:8443/camera` |
+
+`http://<PC のアドレス>:8080/` を開いてもビューアーに移ります。
 
 ## 設定 (環境変数 / 引数)
 
@@ -194,13 +195,10 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | `NATIVE_CAMERA` | | | iPhone の Mado の接続先 (`192.168.x.x:8765`) |
 | `NATIVE_USB` | | | `0` で USB を使わない |
 | `USBMUXD_SOCKET_ADDRESS` | | OS ごと | usbmuxd の場所 (`UNIX:/path` か `host:port`) |
-| `HTTP_PORT` | `--http-port` | 8080 | ビューアー・OBS 用 (0 で無効) |
-| `HTTPS_PORT` | `--https-port` | 8443 | Web 版の送信ページ用 |
+| `HTTP_PORT` | `--http-port` | 8080 | ビューアー・OBS 用 |
 | `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json`) の保存先 |
 | `REMUX` | `--remux` | auto | `off` で再 mux しない |
 | `FFMPEG_PATH` | | `ffmpeg` | ffmpeg の場所 |
-| `TLS_CERT` / `TLS_KEY` | | (自動生成) | Web 版用の自前の証明書 |
-| `ICE_SERVERS` | | `[]` | Web 版の WebRTC 用 (LAN 内なら不要) |
 
 ## Apple ID と署名
 
@@ -210,19 +208,16 @@ Mado は Capabilities なしで動くので、無料の Apple ID でも入れら
 - 無料の Apple ID: **7 日で起動できなくなります**。ビルドして入れ直せば直り、設定は消えません。自作アプリは同時に 3 つまで、App ID は 7 日に 10 個までなので、**Bundle ID は一度決めたら変えない**でください。
 - どちらでも Mado が使う機能 (カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket) は使えます。
 
-## Web 版 (予備)
+## 以前の Web 版について
 
-iPhone の Safari で `https://<PC のアドレス>:8443/camera` を開くだけでも送信できます (`public/camera.*`)。アプリを入れられないときの予備として残しています。
-
-- 自己署名証明書のため初回は警告が出ます。「詳細を表示 → このWebサイトを閲覧」で進みます。
-- 1080p60 などが出ない、USB 直結ができない、Safari を前面に出し続ける必要がある、などの制約があります。
+以前は iPhone の Safari から送る Web 版 (`/camera`) もありましたが、廃止しました。iPhone はアプリ Mado だけを使います。古い `/camera` のブックマークはビューアーに移ります。
 
 ## フォルダ構成
 
 ```
 server.js      PC のサーバー (録画受信・iPhone への接続・ビューアー配信)
 usbmux.js      usbmuxd に直接つなぐ (USB の iPhone への TCP・端末名)
-public/        ブラウザー側 (ビューアー、Web 版の送信ページ)
+public/        ブラウザー側 (PC のビューアー)
 ios/           iPhone アプリ (Swift / SwiftUI、XcodeGen)。詳しくは ios/README.md
 desktop/       PC アプリ (Tauri、フェーズ 5a で作る)
 docs/SPEC.md   設計書 (仕様の正)

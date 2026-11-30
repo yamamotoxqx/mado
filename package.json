@@ -1,7 +1,7 @@
 {
   "name": "mado",
   "version": "1.0.0",
-  "description": "iPhoneのカメラを低遅延プレビュー＋サーバー側4K録画するWebアプリ",
+  "description": "iPhone アプリ Mado のカメラを PC への高画質録画と Web カメラに使うためのサーバー",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -9,8 +9,6 @@
     "test:usbmux": "node test/usbmux-sim.js"
   },
   "dependencies": {
-    "qrcode-terminal": "^0.12.0",
-    "selfsigned": "^5.5.0",
     "ws": "^8.23.1"
   },
   "private": true,
