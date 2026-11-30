@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Tauri が生成する Info.plist に足される。ローカルネットワークの許可の説明 (同じ Wi-Fi の iPhone につなぐ) -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>同じネットワークの iPhone の Mado につなぐために使います。</string>
+</dict>
+</plist>

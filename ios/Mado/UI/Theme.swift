@@ -16,6 +16,10 @@ enum Theme {
     static let dangerSoft = Color("dangerSoft")
     static let info = Color("info")
     static let infoSoft = Color("infoSoft")
+    /// 録画中のフチ (ライト/ダーク共通 #E5484D。SPEC 8.1)
+    static let rec = Color("rec")
+    /// 黒画面の「録画中」の前の点。暗い赤で、文字 (白 50%) と同じくらいの明るさ
+    static let recDim = Color(red: 0x73 / 255, green: 0x29 / 255, blue: 0x2B / 255)
 
     // 角丸 14 / 18 / 28 / 999
     static let r14: CGFloat = 14

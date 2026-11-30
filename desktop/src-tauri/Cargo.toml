@@ -1,0 +1,30 @@
+[package]
+name = "mado"
+version = "1.0.0"
+description = "Mado の PC アプリ"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# with_inner_tray_icon (メニューバーの文字を等幅数字にする) は tray-icon の版に依存するので、minor まで固定する
+tauri = { version = "~2.12", features = ["tray-icon", "image-png"] }
+tauri-plugin-shell = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+serde_json = "1"
+
+# メニューバーの経過時間を等幅数字で出す (NSStatusItem に直接フォントを付ける)。版は tauri / tray-icon が使っているものと同じ
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSDictionary", "NSAttributedString"] }
+objc2-app-kit = { version = "0.3", features = ["NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSFont", "NSFontDescriptor", "NSAttributedString", "NSImage", "objc2-core-foundation"] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

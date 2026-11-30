@@ -94,8 +94,12 @@ struct DimView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 14) {
-                Text(model.isRecording ? "録画中 \(model.recElapsed)" : "待機中")
-                    .font(.system(size: 17, weight: .bold)).monospacedDigit()
+                HStack(spacing: 8) {
+                    // 録画中だけ、暗い赤の点を前に付ける (黒画面ではフチを出さないので、その代わり)
+                    if model.isRecording { Circle().fill(Theme.recDim).frame(width: 7, height: 7) }
+                    Text(model.isRecording ? "録画中 \(model.recElapsed)" : "待機中")
+                        .font(.system(size: 17, weight: .bold)).monospacedDigit()
+                }
                 if model.isRecording || model.pendingBytes > 0 {
                     Text("未送信 \(Fmt.megabytes(model.pendingBytes))").font(.system(size: 14)).monospacedDigit()
                 }
@@ -109,4 +113,31 @@ struct DimView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.undim() }
     }
+}
+
+/// 録画中の画面のフチ: 外周に 3pt の赤い線だけ (にじみ・点滅なし)。触れても下に届く
+struct RecBorder: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: Self.displayCornerRadius, style: .continuous)
+            .strokeBorder(Theme.rec, lineWidth: 3)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+
+    /// 画面の角の半径 (pt)。非公開 API (_displayCornerRadius) は使わず、画面の縦のピクセル数で決める。
+    /// ホームボタンのある機種 (下の safe area が 0) は角が四角なので 0
+    static let displayCornerRadius: CGFloat = {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let bottom = scene?.windows.first?.safeAreaInsets.bottom ?? 0
+        if bottom == 0 { return 0 }
+        switch Int(max(UIScreen.main.nativeBounds.width, UIScreen.main.nativeBounds.height)) {
+        case 1792: return 41.5          // iPhone XR / 11
+        case 2436, 2688: return 39      // X / XS / XS Max / 11 Pro / 11 Pro Max
+        case 2340: return 44            // 12 mini / 13 mini
+        case 2532: return 47.33         // 12 / 12 Pro / 13 / 13 Pro / 14
+        case 2778: return 53.33         // 12 Pro Max / 13 Pro Max / 14 Plus
+        case 2622, 2868: return 62      // 16 Pro / 16 Pro Max
+        default: return 55              // 14 Pro 以降のほとんど
+        }
+    }()
 }

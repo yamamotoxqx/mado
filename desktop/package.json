@@ -1,0 +1,16 @@
+{
+  "name": "mado-desktop",
+  "version": "1.0.0",
+  "description": "Mado の PC アプリ (Tauri)。Node サーバーを単体実行ファイルにして sidecar として同梱する",
+  "private": true,
+  "scripts": {
+    "build:server": "node scripts/build-server.mjs",
+    "dev": "npm run build:server && tauri dev",
+    "build": "node scripts/build-app.mjs",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6",
+    "esbuild": "0.28.2"
+  }
+}

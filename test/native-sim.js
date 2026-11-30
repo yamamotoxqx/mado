@@ -4,13 +4,16 @@
 // 確認: hello/config、init・セグメントの ack、重複 seq、欠けの破棄、切断 → 再接続後の再送、
 //       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (cont)、ビューアーへの状態配信、
 //       (フェーズ 2) main / preview の 2 本の接続、プレビューの中継と preview-ack、設定の共有 (deviceId ↔ nativeDeviceId)、
-//       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)。
+//       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)、
+//       録画中に Wi-Fi → USB へ切り替わっても 1 本の mp4 になる (偽 usbmuxd)。
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const net = require('net');
 const { WebSocketServer, WebSocket } = require('ws');
+const { plistEncode, plistDecode } = require('../usbmux');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 18765;
@@ -79,9 +82,9 @@ const ackOf = (recId, part, key, val) => m => m.type === 'ack' && m.recId === re
 
 // ---------------------------------------------------------------- サーバー
 let server = null;
-function startServer() {
+function startServer(extraEnv = {}) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, NATIVE_USB: '0', NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT) },
+    env: { ...process.env, NATIVE_USB: '0', NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT), ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));
@@ -90,6 +93,53 @@ function startServer() {
 function stopServer() {
   return new Promise(r => { server.once('exit', r); server.kill('SIGINT'); setTimeout(() => server.kill('SIGINT'), 100); });
 }
+
+// ---------------------------------------------------------------- 偽 usbmuxd ([7] 用)
+// attachUsb() で USB の iPhone を挿したことにする。Connect 8765 は偽 iPhone (PORT) へのトンネルになる
+const MUX_SOCK = path.join(WORK, 'usbmuxd');
+const muxListeners = new Set();
+const muxConns = new Set();
+let muxAttached = false;
+function muxPacket(tag, msg) {
+  const body = Buffer.from(plistEncode(msg));
+  const h = Buffer.alloc(16);
+  h.writeUInt32LE(16 + body.length, 0); h.writeUInt32LE(1, 4); h.writeUInt32LE(8, 8); h.writeUInt32LE(tag, 12);
+  return Buffer.concat([h, body]);
+}
+const USB_ATTACHED = { MessageType: 'Attached', DeviceID: 7, Properties: { ConnectionType: 'USB', DeviceID: 7, SerialNumber: 'FAKE-UDID' } };
+function startMux() {
+  const mux = net.createServer(sock => {
+    muxConns.add(sock);
+    sock.on('error', () => {});
+    sock.on('close', () => { muxConns.delete(sock); muxListeners.delete(sock); });
+    let buf = Buffer.alloc(0);
+    const onData = d => {
+      buf = Buffer.concat([buf, d]);
+      if (buf.length < 16 || buf.length < buf.readUInt32LE(0)) return;
+      const len = buf.readUInt32LE(0), tag = buf.readUInt32LE(12);
+      const msg = plistDecode(buf.subarray(16, len).toString());
+      buf = buf.subarray(len);
+      if (msg.MessageType === 'Listen') {
+        sock.write(muxPacket(tag, { MessageType: 'Result', Number: 0 }));
+        muxListeners.add(sock);
+        if (muxAttached) sock.write(muxPacket(0, USB_ATTACHED));
+      } else if (msg.MessageType === 'Connect') {
+        const port = ((msg.PortNumber & 0xff) << 8) | (msg.PortNumber >> 8);
+        if (!muxAttached || port !== 8765) { sock.write(muxPacket(tag, { MessageType: 'Result', Number: 3 })); return; }   // lockdown は無し (端末名は読めなくてよい)
+        sock.removeListener('data', onData);
+        sock.write(muxPacket(tag, { MessageType: 'Result', Number: 0 }));
+        const up = net.connect(PORT, '127.0.0.1');
+        up.on('error', () => sock.destroy()); up.on('close', () => sock.destroy());
+        sock.on('close', () => up.destroy());
+        if (buf.length) up.write(buf);
+        sock.pipe(up); up.pipe(sock);
+      }
+    };
+    sock.on('data', onData);
+  });
+  return new Promise(r => mux.listen(MUX_SOCK, () => r(mux)));
+}
+function attachUsb() { muxAttached = true; for (const l of muxListeners) l.write(muxPacket(0, USB_ATTACHED)); }
 
 function probe(file) {
   const r = spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,nb_read_frames:format=duration', '-of', 'json', file]);
@@ -287,8 +337,60 @@ async function waitFile(pred, ms = 15000) {
   await waitMsg(ackOf(R3, 1, 'end', true), 10000);
   ok(true, '飛びのある seq も ack され、rec-end で確定した');
 
+  console.log('\n[7] 録画中に Wi-Fi → USB へ切り替え (1 本の mp4 になる)');
   viewer.close();
   await stopServer();
+  const mux = await startMux();
+  const before = new Set(fs.readdirSync(REC_DIR));
+  startServer({ NATIVE_USB: '', USBMUXD_SOCKET_ADDRESS: `UNIX:${MUX_SOCK}` });
+  ws = await waitConnection(ws, 15000);   // まだ USB が無いので Wi-Fi (NATIVE_CAMERA) で来る
+  const wifiWs = ws;
+  ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+  const cfgWifi = await waitMsg(m => m.type === 'config');
+  const v7 = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+  const v7msgs = [];
+  v7.on('message', (d, bin) => { if (!bin) v7msgs.push(JSON.parse(d)); });
+  await new Promise(r => v7.on('open', r));
+  v7.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
+  await sleep(300);
+  const lastServer = () => [...v7msgs].reverse().find(m => m.type === 'server');
+  ok(lastServer() && lastServer().native.transport === 'wifi', `はじめは Wi-Fi (${lastServer() && lastServer().native.transport})`);
+  const R4 = 'rec-test-4';
+  ws.send(JSON.stringify({ type: 'status', recording: { recId: R4, startedAt: Date.now() }, pendingBytes: 0 }));
+  ws.send(frame(1, { recId: R4, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+  await waitMsg(ackOf(R4, 1, 'init', true));
+  for (const i of [0, 1]) { ws.send(frame(2, { recId: R4, part: 1, seq: i }, SEGS[i])); await waitMsg(ackOf(R4, 1, 'seq', i)); }
+  ws.send(frame(2, { recId: R4, part: 1, seq: 2 }, SEGS[2]));   // ack を待たずに USB を挿す (送り直しで重複するかもしれない)
+  attachUsb();
+  ws = await waitConnection(wifiWs, 8000);
+  ok(true, '録画中でも USB の接続が来た');
+  // iPhone の becomeMain: 送信状態を戻し、hello → init → ack の無い断片から送り直す
+  ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+  const cfgUsb = await waitMsg(m => m.type === 'config');
+  ws.send(JSON.stringify({ type: 'status', recording: { recId: R4, startedAt: Date.now() }, pendingBytes: 0 }));
+  ws.send(frame(1, { recId: R4, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+  for (let i = 2; i < SEGS.length; i++) ws.send(frame(2, { recId: R4, part: 1, seq: i }, SEGS[i]));
+  ws.send(JSON.stringify({ type: 'rec-end', recId: R4, part: 1, lastSeq: SEGS.length - 1 }));
+  for (let i = 2; i < SEGS.length; i++) await waitMsg(ackOf(R4, 1, 'seq', i));
+  await waitMsg(ackOf(R4, 1, 'end', true), 10000);
+  await sleep(300);
+  ok(wifiWs.readyState !== WebSocket.OPEN, 'Wi-Fi の main は閉じられた');
+  ok(lastServer() && lastServer().native.transport === 'usb', `USB に切り替わった (${lastServer() && lastServer().native.transport})`);
+  ok(cfgUsb.config.webcam === cfgWifi.config.webcam && cfgUsb.config.webcam !== '4k30', `ライブ映像の画質は経路で変わらない (${cfgWifi.config.webcam} → ${cfgUsb.config.webcam})`);
+  await sleep(1500);   // 再 mux を待つ
+  const newFiles = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && !n.includes('remux-tmp'));
+  const mp4s = newFiles.filter(n => n.endsWith('.mp4'));
+  ok(mp4s.length === 1, `mp4 は 1 本 (${mp4s.join(', ')})`);
+  if (mp4s.length === 1) {
+    const pk = Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, mp4s[0])]).stdout).streams[0].nb_read_packets);
+    ok(pk === 180, `映像パケット ${pk} (期待 180。欠け・重複なし)`);
+    const j = JSON.parse(fs.readFileSync(path.join(REC_DIR, mp4s[0].replace(/\.mp4$/, '.json')), 'utf8'));
+    const sw = j.events.find(e => e.type === 'connection' && e.state === 'switched');
+    ok(sw && sw.transport === 'usb' && sw.by === 'pc', `撮影の記録に経路の切り替えが残る (${JSON.stringify(sw)})`);
+  }
+  v7.close();
+  await stopServer();
+  mux.close(); for (const s of muxConns) s.destroy();
   wss.close();
   console.log(failures ? `\n失敗 ${failures} 件 (作業フォルダ ${WORK})` : '\nすべて成功');
   if (!failures) fs.rmSync(WORK, { recursive: true, force: true });

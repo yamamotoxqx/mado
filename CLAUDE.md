@@ -13,7 +13,7 @@ public/              ブラウザ側
   viewer.css         ビューアーの見た目 (Kasane すみ)
   common.js          ビューアーの小さな共通関数
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
-desktop/             PC アプリ (Tauri)。フェーズ 5a で作る
+desktop/             PC アプリ (Tauri)。src-tauri/ (Rust)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
 docs/SPEC.md         設計書 (仕様の正)
 docs/PROMPTS.md      フェーズごとの指示文
 docs/design/         UI デザインの書き出し画像 (claude.ai のキャンバスから)。一覧は docs/design/README.md
@@ -26,11 +26,13 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
 - サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成・プレビュー中継・設定共有・撮影情報を確認。swift と ffmpeg が要る)
 - サーバーの USB 経路テスト: `npm run test:usbmux` (偽 usbmuxd で検出・端末名・接続・抜き差し・usbmuxd が無いときの案内を確認)
+- サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 構文チェック: `node --check server.js && node --check usbmux.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
+- PC アプリのビルド (Mac): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の Developer ID (無ければ ad-hoc。SPEC 6.2)
 - 実機インストール: `xcrun devicectl list devices` → `xcrun devicectl device install app --device <ID> <path>.app`
 
 ## ルール

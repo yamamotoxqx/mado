@@ -23,6 +23,7 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoCameraHot.png | 撮影画面・発熱 | 2b |
 | MadoWelcome.png | ようこそ | 2b |
 | MadoGuide.png / MadoGuideWindows.png | 使い方 (Mac / Windows) | 2b |
+| MadoRecIndicator.png (下段) | 録画中のフチ・黒画面の点 | 5a |
 
 ## PC
 
@@ -31,6 +32,7 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoViewer.png / MadoViewerDark.png | ビューアー・録画中 | 2 |
 | MadoViewerWaiting.png | ビューアー・接続待ち | 2 |
 | MadoServerApp.png | PC アプリの窓とメニューバー / トレイ | 5a |
+| MadoRecIndicator.png (上段) | メニューバーの録画表示 (未接続・接続中・録画中・切断中) | 5a |
 
 ## アイコン
 
