@@ -462,8 +462,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     };
                     app.state::<AppState>().log(&format!("[app] メニューバー: {name} {new_title}"));
                     if let Ok(img) = new_look.image() {
-                        let _ = tray.set_icon_as_template(new_look.is_template());
-                        let _ = tray.set_icon(Some(img));
+                        // set_icon はテンプレートの指定を外してしまう (黒いままになる) ので、アイコンと指定を一度に替える
+                        let _ = tray.set_icon_with_as_template(Some(img), new_look.is_template());
+                        log_tray_template(&app, &tray);
                     }
                     look = new_look;
                 }
@@ -520,6 +521,23 @@ fn tray_look(v: Option<&serde_json::Value>) -> (TrayLook, String) {
         return (TrayLook::Recording, title);
     }
     (if connected { TrayLook::Connected } else { TrayLook::Waiting }, String::new())
+}
+
+/// 表示中のアイコンがテンプレート画像 (macOS が明暗に合わせて白黒を変える) かをログに出す (確認用)
+fn log_tray_template(app: &AppHandle, tray: &tauri::tray::TrayIcon) {
+    #[cfg(target_os = "macos")]
+    {
+        let r = tray.with_inner_tray_icon(|inner| {
+            let mtm = objc2_foundation::MainThreadMarker::new()?;
+            let image = inner.ns_status_item()?.button(mtm)?.image()?;
+            Some(image.isTemplate())
+        });
+        if let Ok(Some(t)) = r {
+            app.state::<AppState>().log(&format!("[app] メニューバーのアイコン: テンプレート {}", if t { "はい (白黒は macOS が決める)" } else { "いいえ (この色のまま)" }));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, tray);
 }
 
 /// メニューバーのアイコンの横の文字。Mac は数字を等幅にして、毎秒の更新で幅が揺れないようにする
