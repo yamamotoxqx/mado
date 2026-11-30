@@ -28,7 +28,7 @@ docs/SPEC.md のフェーズ 1 を実装してください。目標は「iPhone 
 
 [iPhone アプリ]
 - ios/ に XcodeGen で Mado アプリを作る (iOS 17+, SwiftUI, ターゲットとスキームは Mado)。Team ID と Bundle ID は ios/Local.xcconfig から読む。ios/Local.xcconfig.example を作り、本物は私が作る。
-- 無料の Apple ID で署名できる構成にする (SPEC 12)。Capabilities は追加しない。Info.plist に NSCameraUsageDescription, NSMicrophoneUsageDescription, NSLocalNetworkUsageDescription, NSBonjourServices (_mado._tcp) を入れる。
+- Capabilities は追加しない (SPEC 12)。署名は `ios/Local.xcconfig` の Team ID で行う。Info.plist に NSCameraUsageDescription, NSMicrophoneUsageDescription, NSLocalNetworkUsageDescription, NSBonjourServices (_mado._tcp) を入れる。
 - カメラ: SPEC 3.1。機種で見つかったレンズだけを出す。解像度 720p/1080p/4K × 24/30/60fps、手ぶれ補正は既定オフ、実際に効いた値を status で返す。
 - 録画: SPEC 3.2・3.3。AVAssetWriter の fMP4 断片を seq 付きで送り、ack まで保持 (メモリ 256MB を超えたら tmp/ へ)。接続が切れても録画は続け、つながり直したら未 ack 分から送る。アプリ起動時に tmp/ の残りを処理する。空きが 2GB を切ったら止める。
 - 通信: NWListener で ws://:8765 を待ち受け、Bonjour で _mado._tcp を告知する (SPEC 4)。
@@ -120,6 +120,6 @@ Windows と Linux で USB に必要なもの (Apple Devices / usbmuxd) が無い
 ## 困ったとき
 
 - 実機でおかしい: 症状 + サーバーのログ + ビューアーのスクショ を貼って「原因の仮説を 3 つ出して、確かめ方から提案して」と頼む。
-- 7 日たってアプリが開かない: 「iOS アプリをビルドして実機に入れ直して」と頼む (無料 Apple ID の制約。設定は消えない)。
+- アプリが開かない: 有料チームなら約 1 年は失効しない。署名が切れたときは「iOS アプリをビルドして実機に入れ直して」と頼む (設定は消えない)。
 - UI を変えたい: claude.ai のプロジェクトでデザインを決め、画像を docs/design/ に置いてから「docs/design/xxx.png に合わせて」と頼む。
 - 迷走しはじめた: `/clear` して「SPEC のフェーズ N の続き。今の状態は git log と git diff を見て」から始め直す。

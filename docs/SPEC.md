@@ -46,14 +46,14 @@ iPhone のカメラを、次の 2 つに同時に使う。
 ### 名前
 - 名前は **Mado**（英字で統一。カタカナ・ひらがな表記は使わない）。「iPhone Cam Relay」「CamRelay」の表記はすべて Mado に置き換える。
 - Xcode のターゲット・スキームは `Mado`、プロジェクトは `ios/Mado.xcodeproj`（XcodeGen で生成）。Bonjour は `_mado._tcp`、`hello` の `app` は `"mado-ios"`。
-- Bundle ID は `ios/Local.xcconfig` で各自が決める（例 `com.<自分の名前>.mado`）。一度決めたら変えない（無料 Apple ID の制限。12 章）。
+- Bundle ID は `ios/Local.xcconfig` で各自が決める（例 `com.<自分の名前>.mado`）。一度決めたら変えない（App ID の増やしすぎを避けるため。12 章）。
 
 ## 3. iPhone アプリ (ios/)
 
 - 言語: Swift 5.10+ / SwiftUI。対象: iOS 17 以上（iPhone 11 で動くこと）。
 - プロジェクト: XcodeGen（`ios/project.yml`）。`.xcodeproj` は生成物として扱う。
 - 使うフレームワーク: AVFoundation, VideoToolbox, Network, SwiftUI, UIKit（共有シートなど）。外部ライブラリなし。
-- 無料の Apple ID で入れられる範囲だけを使う（12 章）。
+- 署名は有料の Apple Developer Program のチームで行う。Capabilities・エンタイトルメントの追加は着手前に相談する（12 章）。
 
 ### 3.1 カメラ
 - `AVCaptureDevice.DiscoverySession` で、背面の超広角・広角・望遠と前面を列挙する。デュアル/トリプルカメラ（自動切替）も選択肢に出す。**機種で見つかったものだけ**を出す（iPhone 11 なら 超広角・広角・自動切替・前面、Pro なら望遠も）。
@@ -337,16 +337,17 @@ JSON メッセージ:
 | 4a | Web カメラ化（OBS） | OBS 仮想カメラ経由で Zoom/Discord に映る手順が README と使い方画面にある |
 | 5a | PC アプリ化（Tauri、Mac） | `.dmg` を開くだけで入り、起動でサーバーも立ち上がる。窓を閉じてもメニューバーに残る |
 | 5b | 3 OS の自動ビルド | タグで Mac / Windows / Linux の配布物が Releases に置かれる |
-| 4b | Mac 用の仮想カメラ（CoreMediaIO Camera Extension） | OBS なしで Mac のカメラ一覧に出る（Apple Developer Program が必要な可能性大。着手前に相談） |
+| 4b | Mac 用の仮想カメラ（CoreMediaIO Camera Extension） | OBS なしで Mac のカメラ一覧に出る（有料の Apple Developer Program は登録済み。着手前に相談） |
 
 ## 11. やらないこと（今は）
 
 - App Store での配布、複数台の iPhone の同時接続、インターネット越しの公開（認証なし）、Android 版、120fps・高画質モード。
 
-## 12. 無料の Apple ID での制約
+## 12. Apple Developer Program（有料）での署名
 
-- 実機に入れたアプリは **7 日で起動できなくなる**。入れ直す（ビルドして `devicectl` で入れる）だけで直り、設定は消えない。
-- 無料の Apple ID で同時に入れられる自作アプリは 3 つまで。App ID は 7 日に 10 個まで作れるので、Bundle ID は一度決めたら変えない。
-- 使えないもの: Push 通知、iCloud、App Groups、Network Extension、承認が要るエンタイトルメント（端末名など）など。Mado の機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）はどれも無料で使える。
+- 2026-11 に有料の Apple Developer Program に登録済み（チーム ID は `ios/Local.xcconfig` に書く。Git 管理しない）。実機に入れたアプリの署名（プロビジョニングプロファイル）は約 1 年有効。**7 日ごとの入れ直しは不要**。
+- 無料時代の制限（自作アプリ 3 つまで、App ID は 7 日に 10 個まで）はなくなった。それでも Bundle ID は一度決めたら変えない。
+- Mado の機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）は Capabilities なしで動く。Push、iCloud、App Groups、Network Extension などのエンタイトルメントは今は使わない。足すときは着手前に相談する。
 - 初回だけ: iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオン、Xcode に Apple ID でサインインして Team を選ぶ、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼する。
-- 有料の Apple Developer Program が必要になるのは、7 日ごとの入れ直しをやめたいとき、Mac 用仮想カメラ（4b）、PC アプリの公証（6.2）。どれも着手前に相談する。
+- 有料登録で可能になること: Mac 用仮想カメラ（4b）、PC アプリの公証（6.2）、TestFlight / App Store 配布。どれも着手前に相談する。
+- プロファイルが無料時代のまま残って有効期限が 7 日のときは、`~/Library/Developer/Xcode/UserData/Provisioning Profiles/` の該当ファイルを退避してから `-allowProvisioningUpdates` でビルドし直すと作り直される。

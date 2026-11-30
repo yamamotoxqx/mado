@@ -60,7 +60,7 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
 - Node.js 18 以上
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 - ffmpeg (推奨。録画を確定するときに再 mux する) — `brew install ffmpeg`
-- Apple ID (無料で可。下の「無料の Apple ID での注意」を参照)
+- Apple ID (無料でも入れられるが 7 日で失効する。下の「Apple ID と署名」を参照)
 
 ## セットアップ
 
@@ -202,14 +202,13 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | `TLS_CERT` / `TLS_KEY` | | (自動生成) | Web 版用の自前の証明書 |
 | `ICE_SERVERS` | | `[]` | Web 版の WebRTC 用 (LAN 内なら不要) |
 
-## 無料の Apple ID での注意
+## Apple ID と署名
 
-Mado は有料の Apple Developer Program なしで使える範囲で作っています。
+Mado は Capabilities なしで動くので、無料の Apple ID でも入れられます。開発者本人は有料の Apple Developer Program のチームで署名しています。
 
-- 実機に入れたアプリは **7 日で起動できなくなります**。ビルドして入れ直せば直り、設定は消えません。
-- 無料の Apple ID で同時に入れられる自作アプリは 3 つまで。App ID は 7 日に 10 個までしか作れないので、**Bundle ID は一度決めたら変えない**でください。
-- Mado が使う機能 (カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket) はすべて無料で使えます。
-- 有料登録が要るのは、7 日ごとの入れ直しをやめたいとき、Mac 用の仮想カメラ (4b)、PC アプリの公証です。
+- 有料チーム: 実機のアプリは約 1 年有効で、7 日ごとの入れ直しは要りません。Mac 用の仮想カメラ (4b) と PC アプリの公証も、この登録があれば進められます。
+- 無料の Apple ID: **7 日で起動できなくなります**。ビルドして入れ直せば直り、設定は消えません。自作アプリは同時に 3 つまで、App ID は 7 日に 10 個までなので、**Bundle ID は一度決めたら変えない**でください。
+- どちらでも Mado が使う機能 (カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket) は使えます。
 
 ## Web 版 (予備)
 
