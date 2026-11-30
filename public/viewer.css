@@ -39,7 +39,6 @@ a { color: inherit; }
 .chip.info { background: var(--info-soft); color: var(--info); }
 .chip.danger { background: var(--danger-soft); color: var(--danger); font-family: var(--font-num); }
 .chip.plain { background: var(--surface-3); font-family: var(--font-num); }
-.linkbtn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--surface-2); font-weight: 700; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 
 /* レイアウト: 左に映像と操作、右に設定カード */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 374px; gap: 18px; padding: 4px 28px 40px; align-items: start; }
@@ -97,7 +96,9 @@ a { color: inherit; }
 .recbtn:disabled { opacity: .45; cursor: not-allowed; }
 .foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 10px 0; color: var(--muted); font-size: 13px; }
 .foot #pvInfo { font-family: var(--font-num), var(--font); }
-.toast { margin-top: 12px; padding: 12px 18px; border-radius: var(--r18); background: var(--danger-soft); color: var(--danger); font-weight: 700; font-size: 14px; }
+.toast { margin-top: 12px; padding: 12px 18px; border-radius: var(--r18); background: var(--surface-2); color: var(--ink); font-weight: 700; font-size: 14px; }
+.toast.ok { background: var(--ok-soft); color: var(--ok); }
+.toast.err { background: var(--danger-soft); color: var(--danger); }
 
 /* 全画面 (SPEC 9): 映像と操作バーを包む .player を全画面にする。.fs は requestFullscreen 中とブラウザーの全画面 (F11) のとき。
    操作バーは映像の下に重ねて出し、3 秒動かさないと消える。録画中は録画バッジだけ常に出す */
@@ -163,7 +164,6 @@ a { color: inherit; }
 }
 @media (max-width: 560px) {
   .player.fs .bar { flex-wrap: wrap; justify-content: center; }
-  .linkbtn span { display: none; }
   .recbtn { min-width: 0; flex: 1 1 100%; }
   .seg button { padding: 8px 14px; }
   .wait { width: 94%; }

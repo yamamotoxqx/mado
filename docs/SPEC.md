@@ -107,8 +107,9 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.5 端末名
 - iOS 16 以降、`UIDevice.current.name` では端末名を読めない（`com.apple.developer.device-information.user-assigned-device-name` は Apple の承認が要る）。
-  - USB: PC 側が lockdown 経由で `DeviceName` を読んで表示する（セッションを張らない `GetValue`。基本情報なのでペアリングの鍵は使わない）。読めなければ `hello.device`。
-  - Wi-Fi: 設定「この iPhone の名前」（任意）を `hello.device` で送る。未設定なら機種名（例 iPhone 11、`utsname.machine` から変換）。名前は端末内（UserDefaults）にだけ持ち、PC とは共有しない。変えたら接続中でも `hello` を送り直す。
+  - 表示名は経路によらず同じ順: ① 設定「この iPhone の名前」（任意）を `hello.device` で送ったもの → ② 未設定なら、USB は PC 側が lockdown 経由で読んだ `DeviceName`（セッションを張らない `GetValue`。基本情報なのでペアリングの鍵は使わない）、Wi-Fi は「iPhone」。
+  - 未設定のときアプリは `hello.device` を送らない（機種名は `hello.model` = `utsname.machine` で別に送る）。名前は端末内（UserDefaults）にだけ持ち、PC とは共有しない。変えたら接続中でも `hello` を送り直す。
+  - 古いアプリは未設定でも機種名を `device` で送るので、入れ直すまでは機種名が出る。
 
 ## 4. プロトコル（iPhone ⇄ サーバー）
 
@@ -181,7 +182,7 @@ JSON メッセージ:
 - ビューアーの URL に `?iphone=<IP>` が付いていたら、その IP に接続する（iPhone の「共有」ボタンから開いたとき用。ビューアーが `native-connect` を送る）。
 - 録画ファイルと同じ名前の `.json`（撮影の記録、3.2）を保存する。`/api/recordings` は mp4 ごとに `json`（あれば）と `duration`（faststart 済みなら mvhd、無ければ json の値）を返し、json 単体は並べない。
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
-- 旧ビューアー（Web 版カメラの詳しい設定つき）は `/viewer-web` に残す。
+- 旧トップと旧ビューアー（`/viewer-web`）は廃止。`/` は iPhone / iPad（`?iphone=` なし）なら `/camera`、それ以外は `/viewer` へ 302（クエリはそのまま）。`/viewer-web` も `/viewer` へ（古いブックマーク用）。
 - USB:
   - フェーズ 3a では libimobiledevice の `iproxy` を子プロセスで使っていたが、フェーズ 3b で **usbmuxd に直接つなぐ**形に置き換えた（`usbmux.js`。外部パッケージなし。iproxy は不要）。
   - usbmuxd の場所: macOS / Linux は `/var/run/usbmuxd`（UNIX ソケット）、Windows は `127.0.0.1:27015`（Apple Devices アプリ / iTunes の Apple Mobile Device Service）。環境変数 `USBMUXD_SOCKET_ADDRESS`（`UNIX:/path` か `host:port`）で変えられる。テストや USB を使わない環境だけ `NATIVE_USB=0` で無効にできる。
@@ -190,7 +191,7 @@ JSON メッセージ:
     - iPhone の 8765 へは `Connect {DeviceID, PortNumber}`（`PortNumber` はネットワークバイトオーダー）。`Result` の `Number` が 0 なら、その接続がそのまま iPhone の TCP になり、その上で WebSocket を張る（main・preview の 2 本とも）。
     - `Attached` のたびに lockdown（iPhone の 62078 番。`[4 byte 長さ (BE)][plist]`）へ `GetValue {Key:"DeviceName"}` を送り、端末名を読む（挿した直後は 1 秒おきに 4 回まで試す）。
     - usbmuxd との接続が切れたら 3 秒ごとにつなぎ直す。iPhone の抜き差しは `Detached` と WebSocket の切断・2 秒ごとの再接続で自動的に追従する。USB の iPhone がつながっていないあいだは USB への接続を試さない。
-  - `server` メッセージの `native.transport` は今使っている経路 `'usb'` / `'wifi'`、`native.usb` は `{ready, missing, disabled?, help?, error?, device?}`（`ready` = usbmuxd につながっている、`device` = USB でつながっている iPhone の端末名）。USB で使っているときの `native.device` は lockdown の端末名。接続バッジは「<端末名> · USB」。
+  - `server` メッセージの `native.transport` は今使っている経路 `'usb'` / `'wifi'`、`native.usb` は `{ready, missing, disabled?, help?, error?, device?}`（`ready` = usbmuxd につながっている、`device` = USB でつながっている iPhone の端末名）。`native.device` は 3.5 の順（アプリの名前 > USB なら lockdown の端末名 > 「iPhone」）。接続バッジは「<名前> · USB」。
   - ビューアーの USB の欄は**状態だけ**でボタンは無い: 待機中は通常の濃さで「ケーブルを挿すと始まります」、USB でつながったら緑の印と「USB でつながっています」を出し、Wi-Fi の欄は控えめ（枠だけ・入力欄を隠す）にする。Wi-Fi でつながったときは逆。usbmuxd につながらないときは OS ごとの案内。グレーアウトは本当に使えないとき（`NATIVE_USB=0` で `usb.disabled`）だけ。
   - つながってから最初の映像が届くまでも、このカードを「映像を待っています」として出す（つながった経路が見えるように）。
   - usbmuxd につながらないとき（`ENOENT` / `ECONNREFUSED`）は `usb.missing` を立て、OS ごとの案内（`usb.help`。Windows は Apple Devices アプリ、Linux は usbmuxd のパッケージ）をビューアーとサーバーのログ（1 回だけ）に出す。Wi-Fi は使える。3 秒ごとに再試行するので、入れたあとは再起動不要。
@@ -287,7 +288,7 @@ JSON メッセージ:
 ### 8.2 接続待ち
 - 今のカメラのプレビュー（小）と「切り替え」。
 - つなぎ方: USB「挿すだけで開始」、Wi-Fi「PCで <iPhone の IP> を入力」と「共有」ボタン。
-- 共有: `UIActivityViewController` で、PC のビューアーをそのまま開ける URL（例 `http://<PCのアドレス>:8080/?iphone=192.168.1.23`）を送る。PC のアドレスは、最後につながった PC の接続元 IPv4（UserDefaults に保存）。まだ分からないときは iPhone の IP だけを送る。Wi-Fi につながっていない（IP が無い）あいだは押せない。
+- 共有: `UIActivityViewController` で、PC のビューアーをそのまま開ける URL（例 `http://<PCのアドレス>:8080/viewer?iphone=192.168.1.23`）を送る。PC のアドレスは、最後につながった PC の接続元 IPv4（UserDefaults に保存）。まだ分からないときは iPhone の IP だけを送る。Wi-Fi につながっていない（IP が無い）あいだは押せない。
 - 下に「録画はPCに保存。iPhoneには残りません」と「使い方」。
 
 ### 8.3 設定
@@ -304,7 +305,7 @@ JSON メッセージ:
 
 - 画像: `MadoViewer`（録画中・ライト）、`MadoViewerWaiting`（接続待ち）、`MadoViewerDark`。アプリの窓に入れた姿は `MadoServerApp`。見た目は iPhone と同じすみ。ライト/ダークは `prefers-color-scheme`。
 - レイアウト: 左に映像（16:9）とその下の操作バー、右に設定カード。幅が狭いと右のカードは下に回る。
-- ヘッダー: ロゴ「Mado」、接続バッジ「<iPhone の名前> · <USB / Wi-Fi>」（例「XXXのiPhone · USB」、3.5）または「iPhone を待っています」、「Webカメラ用の画面を開く」（現 `/viewer?clean=1` 相当）。
+- ヘッダー: ロゴ「Mado」、接続バッジ「<iPhone の名前> · <USB / Wi-Fi>」（例「XXXのiPhone · USB」、3.5）または「iPhone を待っています」。
 - 映像の上: 録画中バッジと解像度・fps。
 - 操作バー: カメラ切替（iPhone が報告したレンズだけ）、ライト（iPhone と状態を共有。前面・接続待ちでは押せない）、iPhone の画面を暗くする、表示の回転（表示だけ。録画には影響しない）、全画面、録画ボタン「録画開始」/「録画停止」。
 - 映像の下: 「720p・30fps・80ms」（この画面の解像度・fps・遅れの目安）と「この画面の画質は録画に影響しません。」

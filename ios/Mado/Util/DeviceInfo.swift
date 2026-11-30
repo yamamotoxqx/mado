@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// 端末の情報 (SPEC 3.5: Wi-Fi では機種名を device として送る)
+/// 端末の情報 (SPEC 3.5: アプリで付けた名前だけを device として送る。機種名は model 側)
 enum DeviceInfo {
     /// utsname.machine (例 "iPhone12,1")
     static var machine: String {

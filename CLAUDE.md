@@ -11,9 +11,8 @@ usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB �
 public/              ブラウザ側
   camera.html/js     iPhone Safari 用の送信ページ (Web 版。ネイティブ版完成後も予備として残す)
   viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用
-  viewer.css         ビューアーの見た目 (Kasane すみ)。style.css は Web 版 (camera / index / viewer-web) 用
-  viewer-web.html/js 旧ビューアー (Web 版カメラの詳しい設定つき。予備)
-  common.js style.css index.html
+  viewer.css         ビューアーの見た目 (Kasane すみ)。style.css は Web 版 (camera) 用
+  common.js style.css
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。フェーズ 5a で作る
 docs/SPEC.md         設計書 (仕様の正)

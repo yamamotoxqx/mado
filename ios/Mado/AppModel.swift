@@ -397,8 +397,9 @@ final class AppModel: ObservableObject {
              "hasTorch": $0.hasTorch, "modes": $0.modes]
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "device": name.isEmpty ? DeviceInfo.modelName : name,
-                "model": DeviceInfo.machine, "cameras": cams]
+        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "model": DeviceInfo.machine, "cameras": cams]
+        if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
+        return hello
     }
 
     // MARK: 共有 (SPEC 8.2)
@@ -406,7 +407,7 @@ final class AppModel: ObservableObject {
     /// 接続待ちの「共有」で送る文。PC のアドレスが分かっていれば、PC のビューアーをそのまま開ける URL。分からなければ iPhone の IP だけ
     var shareText: String? {
         guard let ip = wifiAddress else { return nil }
-        if let pc = pcHost { return "http://\(pc):8080/?iphone=\(ip)" }
+        if let pc = pcHost { return "http://\(pc):8080/viewer?iphone=\(ip)" }
         return ip
     }
 

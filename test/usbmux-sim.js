@@ -65,7 +65,7 @@ wss.on('connection', ws => {
     const m = JSON.parse(d);
     if (m.type === 'channel' && m.name === 'preview') { pv = ws; return; }
     phone = ws;
-    ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'hello の名前', model: 'iPhone12,1', cameras: [] }));
+    ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', model: 'iPhone12,1', cameras: [] }));
     ws.send(JSON.stringify({ type: 'status', recording: null, transport: 'usb' }));
   });
 });
@@ -180,6 +180,8 @@ async function until(pred, ms = 8000) {
   ok(await until(n => n.connected && n.transport === 'usb'), 'usbmuxd 経由で iPhone の 8765 に接続した (transport=usb)');
   ok(last.device === DEVICE_NAME, `接続バッジ用の native.device は lockdown の名前 (${last.device})`);
   await sleep(500);
+  phone.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'アプリの名前', model: 'iPhone12,1', cameras: [] }));
+  ok(await until(n => n.device === 'アプリの名前'), `アプリで名前を付けるとバッジはアプリの名前になる (${last.device})`);
   ok(!!pv && pv.readyState === WebSocket.OPEN, 'preview の 2 本目も usbmuxd 経由でつながった');
   ok(connectLog.some(c => c.port === 62078) && connectLog.filter(c => c.port === 8765).length >= 2, `Connect のポートが正しい (${[...new Set(connectLog.map(c => c.port))].join(', ')})`);
   ok(!connectLog.some(c => c.id === 9), 'Network (Wi-Fi 同期) の端末にはつながない');
