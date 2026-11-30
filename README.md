@@ -29,7 +29,7 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
   録画系: AVAssetWriter → fMP4 断片  ──録画──▶  順番に書き込み・ack → recordings/*.mp4
   プレビュー系: H.264 低遅延          ──映像──▶  ビューアーへ中継
   WebSocket サーバー (8765, _mado._tcp) ◀─操作──  ビューアー (http://localhost:8080/)
-                                                 └ Webカメラ用の画面 → OBS → 仮想カメラ
+                                                 └ OBS 用の画面 → OBS → 仮想カメラ
 ```
 
 - iPhone アプリが常に WebSocket サーバーになり、PC 側から接続しにいきます。Wi-Fi でも USB でも、違いは「どこに TCP 接続するか」だけです。
@@ -48,7 +48,7 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
 | 2b | iPhone の残りの画面 (ようこそ・使い方・設定の全項目・発熱・ライト・共有) | これから |
 | 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | 3a 済み / 3b 作業中 |
 | 4a | OBS で Web カメラ化 (手順は下の「Web カメラとして使う」) | 手順を書いた (OBS での実機確認は未) |
-| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | これから |
+| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | 5a 作業中 (Mac 用の .dmg ができる。Developer ID 署名・公証なし) / 5b これから |
 | 4b | Mac 用の仮想カメラ (有料の Apple Developer Program が要る見込み) | 未定 |
 
 完了条件は SPEC.md の 10 章、各フェーズで Claude Code に渡す指示文は [docs/PROMPTS.md](docs/PROMPTS.md) にあります。
@@ -65,6 +65,8 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
 ## セットアップ
 
 ### 1. PC のサーバーを起動する
+
+PC アプリ (Mac) を使う場合は、`Mado_x.y.z_aarch64.dmg` を開いて Mado.app を「アプリケーション」に入れ、起動するだけです。サーバーもいっしょに立ち上がります (下の「PC アプリ」)。開発中や Windows・Linux では、次のようにサーバーを直接起動します。
 
 ```bash
 npm install
@@ -120,7 +122,7 @@ USB でつなぐときは、Mado を開いた iPhone をケーブルで PC に�
 
 ## Web カメラとして使う (OBS)
 
-iPhone の映像を Zoom / Discord のカメラとして使うには、OBS Studio を間に入れます。流れは「Mado のサーバー → Webカメラ用の画面 → OBS のブラウザソース → OBS の仮想カメラ → Zoom / Discord」です。
+iPhone の映像を Zoom / Discord のカメラとして使うには、OBS Studio を間に入れます。流れは「Mado のサーバー → OBS 用の画面 → OBS のブラウザソース → OBS の仮想カメラ → Zoom / Discord」です。
 
 > この手順は OBS を実際に動かした確認はまだしていません (未確認)。OBS の項目名は版によって少し違うことがあります。
 
@@ -174,7 +176,7 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 
 - iPhone と PC は **USB でつなぐ** (Wi-Fi より遅れが小さく安定します)。
 - ライブ映像は 1080p60。4K は遅れと負荷が増えるので、Web カメラには使わないのがおすすめです。
-- Webカメラ用の画面 (`?clean=1`) は、遅れを減らすために映像の表示以外の処理 (遅延の計測・時計合わせ・録画一覧の取得・画面の再描画・外部フォントの読み込み) を止めてあります。遅延の目安 (ms) は、ふつうのビューアー (`/viewer`) の映像の下で見られます。
+- OBS 用の画面 (`?clean=1`) は、遅れを減らすために映像の表示以外の処理 (遅延の計測・時計合わせ・録画一覧の取得・画面の再描画・外部フォントの読み込み) を止めてあります。遅延の目安 (ms) は、ふつうのビューアー (`/viewer`) の映像の下で見られます。
 - ビューアーを同じ PC の別タブで開いたままにすると、その分だけ描画の負荷が増えます。OBS に入れたあとは閉じておくと確実です。
 - OBS の「設定 → 詳細」の「ブラウザソースのハードウェアアクセラレーション」(ある版のみ) が使えると、描画が軽くなります。
 
@@ -183,9 +185,34 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | 用途 | URL |
 | --- | --- |
 | PC ビューアー (確認・操作) | `http://<PC のアドレス>:8080/viewer` |
-| Webカメラ用の画面 (OBS のブラウザソース) | `http://localhost:8080/viewer?clean=1` |
+| OBS 用の画面 (OBS のブラウザソース) | `http://localhost:8080/viewer?clean=1` |
 
 `http://<PC のアドレス>:8080/` を開いてもビューアーに移ります。
+
+## PC アプリ (desktop/)
+
+Tauri のアプリで、Node のサーバーを単体実行ファイルにして同梱しています。窓にはビューアー (`http://localhost:8080/`) をそのまま出します。
+
+- 窓を閉じてもサーバーは止まりません。メニューバーのアイコンから「窓を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を選べます。録画中に終了しようとすると確認が出ます。
+- 保存先: 録画は `~/Movies/Mado`、設定は `~/Library/Application Support/Mado`、サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
+- ffmpeg は同梱していません。Homebrew などで入れてあれば (`/opt/homebrew/bin` / `/usr/local/bin`) 自動で使います。
+- 公証していないので、初回は「開発元を確認できません」と出ます。Finder で右クリック →「開く」か、システム設定 → プライバシーとセキュリティ →「このまま開く」。
+
+ビルド (Mac。Rust と Node が要る):
+
+```bash
+brew install rustup   # 初回だけ
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # Homebrew の rustup は PATH に入らない (keg-only)。ビルドする端末で毎回
+rustup default stable   # 初回だけ
+cd desktop && npm install
+npm run build    # → src-tauri/target/release/bundle/dmg/Mado_1.0.0_aarch64.dmg
+```
+
+署名: `desktop/Local.env.example` を `desktop/Local.env` にコピーし、`APPLE_SIGNING_IDENTITY` に Developer ID Application 証明書の名前を書くと、その証明書で署名します (公証はしない)。`Local.env` は Git 管理しません。無ければ ad-hoc 署名でビルドします (その場合、ビルドし直すたびに macOS のローカルネットワークの許可が出直すことがあります)。
+
+`~/.zshrc` に書いておく場合は `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` を足します (このリポジトリのスクリプトは書き換えません)。
+
+`npm run build` は、まず `scripts/build-server.mjs` で server.js を単体実行ファイルにします (esbuild で 1 つにまとめ、nodejs.org 公式の Node に `--build-sea` で埋め込む。公式 Node は初回に `desktop/build/node/` へ取得してチェックサムを確かめる)。Homebrew の node は Homebrew のライブラリに依存していて、ほかの Mac で動かないので使いません。
 
 ## 設定 (環境変数 / 引数)
 
@@ -199,6 +226,7 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json`) の保存先 |
 | `REMUX` | `--remux` | auto | `off` で再 mux しない |
 | `FFMPEG_PATH` | | `ffmpeg` | ffmpeg の場所 |
+| `PUBLIC_DIR` | | `./public` | ビューアーのファイルの場所 (PC アプリが同梱分を指す) |
 
 ## Apple ID と署名
 
@@ -219,7 +247,7 @@ server.js      PC のサーバー (録画受信・iPhone への接続・ビュ�
 usbmux.js      usbmuxd に直接つなぐ (USB の iPhone への TCP・端末名)
 public/        ブラウザー側 (PC のビューアー)
 ios/           iPhone アプリ (Swift / SwiftUI、XcodeGen)。詳しくは ios/README.md
-desktop/       PC アプリ (Tauri、フェーズ 5a で作る)
+desktop/       PC アプリ (Tauri)。src-tauri/ が Rust 側、scripts/ がサーバーの単体実行化とアイコン
 docs/SPEC.md   設計書 (仕様の正)
 docs/PROMPTS.md フェーズごとの Claude Code への指示文
 docs/design/   デザインの書き出し画像 (一覧は docs/design/README.md)

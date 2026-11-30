@@ -10,7 +10,7 @@ if (CLEAN) document.body.classList.add('clean');
 const HAS_WEBCODECS = typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function';
 
 const pv = $('pv');
-// Webカメラ用の画面は、不透明・非同期描画にして表示までの遅れを減らす (対応していないブラウザーでは無視される)
+// OBS 用の画面は、不透明・非同期描画にして表示までの遅れを減らす (対応していないブラウザーでは無視される)
 const pvCtx = pv.getContext('2d', CLEAN ? { alpha: false, desynchronized: true } : undefined);
 
 const S = {
@@ -52,7 +52,7 @@ function handle(m) {
   switch (m.type) {
     case 'welcome':
       S.ready = true; S.config = m.config;
-      if (!CLEAN) { loadRecordings(); ping(); }   // Webカメラ用の画面では使わない
+      if (!CLEAN) { loadRecordings(); ping(); }   // OBS 用の画面では使わない
       break;
     case 'config': S.config = m.config; break;
     case 'server': {
@@ -91,7 +91,7 @@ function onPong(m) {
   S.offsetRtt = Math.min(S.offsetRtt * 1.05 + 1, 1e9);
   if (rtt <= S.offsetRtt) { S.offset = off; S.offsetRtt = rtt; }
 }
-if (!CLEAN) setInterval(ping, 2000);   // 遅延の目安を出すだけなので、Webカメラ用の画面では動かさない
+if (!CLEAN) setInterval(ping, 2000);   // 遅延の目安を出すだけなので、OBS 用の画面では動かさない
 
 // ------------------------------------------------------------------ プレビュー (H.264 → WebCodecs)
 const V = { dec: null, codec: '', w: 0, h: 0, needKey: true, pending: new Map(), frames: 0, fps: 0, lat: null, lastAt: 0, err: '' };
@@ -129,7 +129,7 @@ function onH264(buf) {
   // デコードが追いつかないときは捨てて次のキーフレームを待つ (遅延を貯めない)
   if (V.dec.decodeQueueSize > 2) { V.needKey = true; send({ type: 'keyframe' }); return; }
   V.needKey = false;
-  if (!CLEAN) {   // 遅延の目安の計測 (Webカメラ用の画面では不要)
+  if (!CLEAN) {   // 遅延の目安の計測 (OBS 用の画面では不要)
     V.pending.set(h.pts, { recv: performance.now(), h });
     if (V.pending.size > 60) V.pending.delete(V.pending.keys().next().value);
   }
@@ -200,7 +200,7 @@ function segment(box, items, value, onPick, disabled) {
   t._placed = true;
 }
 
-// Webカメラ用の画面は映像以外を表示しないので、映像を出すかどうかだけ決める (DOM の組み立てや計算を省く)
+// OBS 用の画面は映像以外を表示しないので、映像を出すかどうかだけ決める (DOM の組み立てや計算を省く)
 function renderClean() {
   pv.classList.toggle('hidden', !source());
 }
@@ -227,7 +227,9 @@ function render() {
   $('wait').classList.toggle('hidden', !!src && !connWait);
   const msg = $('msg');
   if (src === 'native' && !live && !connWait) {
-    msg.textContent = !HAS_WEBCODECS ? 'このブラウザでは映像を表示できません（WebCodecs 非対応）。Chrome・Edge・Safari の新しい版で開いてください。'
+    // http の IP アドレスで開くと安全なコンテキストにならず、WebCodecs が無いのと同じになる
+    msg.textContent = !window.isSecureContext ? 'この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。'
+      : !HAS_WEBCODECS ? 'このブラウザでは映像を表示できません（WebCodecs 非対応）。Chrome・Edge・Safari の新しい版で開いてください。'
       : V.err ? `映像を表示できません: ${V.err}` : '映像を待っています…';
     msg.classList.remove('hidden');
   } else msg.classList.add('hidden');
@@ -237,7 +239,9 @@ function render() {
   const usb = n.usb || {};
   const viaUsb = !!(n.connected && n.transport === 'usb');
   if (document.activeElement !== ip && !ip.value && n.target && !viaUsb) ip.value = n.target.replace(/:8765$/, '');
-  $('ipState').textContent = !src && n.target && !viaUsb ? `${n.target.replace(/:8765$/, '')} につないでいます…` : '';
+  // 10 秒つながらなければ、サーバーが理由を付けてくる (n.error)。再試行は続く
+  $('ipState').textContent = !src && n.target && !viaUsb ? n.error || `${n.target.replace(/:8765$/, '')} につないでいます…` : '';
+  $('ipState').classList.toggle('err', !src && !!n.error && !viaUsb);
   // USB の欄は状態だけ (USB と Wi-Fi は常に両方待ち受けていて、先につながった方を使う。両方なら USB)
   // グレーアウト (.off) は本当に使えないとき (サーバーで USB を切っている) だけ。待機中は通常の濃さ
   const viaWifi = !!(n.connected && n.transport !== 'usb');
@@ -356,7 +360,7 @@ function renderSettings(src, cfg, st, curCam) {
   // 録画中は 4K30 を選べない (エンコーダーの負荷が急に上がって録画が乱れないように)
   segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60'], ['4k30', '4K30', locked]], cfg.webcam || '1080p60', v => setConfig({ webcam: v }), false);
 }
-if (!CLEAN) setInterval(render, 500);   // Webカメラ用の画面は、状態が変わったとき (handle) だけ更新する
+if (!CLEAN) setInterval(render, 500);   // OBS 用の画面は、状態が変わったとき (handle) だけ更新する
 window.addEventListener('resize', () => { for (const b of document.querySelectorAll('.seg')) b._placed = false; render(); });
 
 // 表示の回転 (表示だけ。録画には影響しない)

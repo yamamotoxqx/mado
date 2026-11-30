@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Mado</title>
+<style>
+  :root { --bg: #eeecea; --ink: #201f1e; --muted: #646361; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #171717; --ink: #e8e8e7; --muted: #939290; } }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Hiragino Sans", "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-size: 28px; font-weight: 700; }
+  .logo svg { width: 34px; height: 34px; }
+  #msg { color: var(--muted); font-size: 13px; text-align: center; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="logo">
+    <svg viewBox="0 0 100 100" fill="none" aria-hidden="true">
+      <rect x="18.5" y="18.5" width="63" height="63" rx="10" stroke="currentColor" stroke-width="7"/>
+      <path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/>
+      <circle cx="50" cy="50" r="11" fill="var(--bg)" stroke="currentColor" stroke-width="7"/>
+      <circle cx="50" cy="50" r="3.6" fill="currentColor"/>
+      <circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/>
+    </svg>
+    Mado
+  </div>
+  <div id="msg">起動しています</div>
+<script>
+  // サーバー (sidecar) が 8080 で待ち受けを始めたら、ビューアーへ移る
+  const URL_VIEWER = 'http://localhost:8080/';
+  const t0 = Date.now();
+  async function tick() {
+    try {
+      await fetch(URL_VIEWER + 'api/info', { mode: 'no-cors', cache: 'no-store' });
+      location.replace(URL_VIEWER);
+      return;
+    } catch { /* まだ */ }
+    if (Date.now() - t0 > 15000) {
+      document.getElementById('msg').innerHTML = 'サーバーが起動しません。<br>ポート 8080 をほかのアプリが使っていないか確認してください。';
+    }
+    setTimeout(tick, 300);
+  }
+  tick();
+</script>
+</body>
+</html>

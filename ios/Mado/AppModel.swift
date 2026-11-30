@@ -75,6 +75,7 @@ final class AppModel: ObservableObject {
             self.connected = c
             if c { self.lastError = nil; self.previewWanted = true }
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
+            self.undimIfWaiting()
         }
         server.onTransport = { [weak self] usb in self?.viaUSB = usb }
         server.onPeer = { [weak self] host in
@@ -153,6 +154,7 @@ final class AppModel: ObservableObject {
     private func tick() {
         now = Date()
         pendingBytes = outbox.pendingBytes
+        undimIfWaiting()
         previewActive = server.previewStats.fps > 0
         if !connected { wifiAddress = DeviceInfo.wifiAddress }
         if isRecording, DeviceInfo.freeBytes < Self.minFreeBytes {
@@ -352,6 +354,12 @@ final class AppModel: ObservableObject {
     func undim() {
         UIScreen.main.brightness = savedBrightness
         dimmed = false
+    }
+
+    /// 接続待ちの画面に戻るとき (切断・録画も未送信も無い) は黒画面を解く。
+    /// 録画中か未送信が残っているあいだは、撮影画面のままなので黒画面も続ける
+    private func undimIfWaiting() {
+        if dimmed && !showsCamera { undim() }
     }
 
     // MARK: バックグラウンド

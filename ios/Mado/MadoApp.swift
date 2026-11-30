@@ -27,6 +27,8 @@ struct RootView: View {
             case .main:
                 if model.showsCamera { CameraView() } else { ConnectView() }
             }
+            // 録画中は画面のフチを赤くする (PC と切れていても。黒画面では出さない。SPEC 8.1)
+            if model.phase == .main && model.isRecording && !model.dimmed { RecBorder() }
             if model.dimmed { DimView().transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.2), value: model.dimmed)

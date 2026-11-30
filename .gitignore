@@ -6,6 +6,10 @@ data/
 ios/*.xcodeproj
 ios/Local.xcconfig
 DerivedData/
-desktop/target/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/binaries/
+desktop/build/
 .DS_Store
 build/
+desktop/Local.env

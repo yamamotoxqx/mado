@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "窓に出すのは localhost のビューアーだけで、ページから Tauri の機能は呼ばない。sidecar の起動などは Rust 側から行う",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

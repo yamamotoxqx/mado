@@ -38,7 +38,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 └────────────────────────────┬────────────────────┘
         ビューアー (http://localhost:8080/) ─ Tauri の窓の中 / 同じ LAN のブラウザ
           ├─ WebCodecs で H.264 をデコードして表示
-          └─ Webカメラ用の画面 (現 /viewer?clean=1) → OBS ブラウザソース → 仮想カメラ
+          └─ OBS 用の画面 (現 /viewer?clean=1) → OBS ブラウザソース → 仮想カメラ
 ```
 
 **iPhone アプリを常に WebSocket サーバーにする**のが要点。Wi-Fi でも USB でも、サーバーから見た違いは「どこに TCP 接続するか」だけになり、プロトコルが 1 つで済む。
@@ -187,8 +187,13 @@ JSON メッセージ:
   3. USB（usbmuxd 経由）
 - 録画断片は既存の `createRecording` / `finalizeRecording` / ffmpeg 再 mux をそのまま使う。保存先は `REC_DIR`（既定は PC アプリの設定で選ぶ。iCloud Drive の中は避けるよう案内する）。
 - ビューアーの URL に `?iphone=<IP>` が付いていたら、その IP に接続する（iPhone の「共有」ボタンから開いたとき用。ビューアーが `native-connect` を送る）。
+- 同じ PC から IP アドレスで開かれたら localhost へ移す: `/`・`/index.html`・`/viewer` へのリクエストで、接続元と接続先のアドレスが同じ（`::ffff:` は外して比べる）なのに Host が `localhost` / `127.0.0.1` / `::1` でなければ、`http://localhost:8080/viewer` に同じクエリで 302。http の IP アドレスのページは安全なコンテキストにならず、WebCodecs が使えないため（iPhone の「共有」の URL は PC の IP で届く）。ほかの PC からはそのまま。
+- PC アプリから起動されたサーバー（`MADO_APP_TOKEN` がある）で、同じ PC から `/viewer?iphone=<IP>` が `&here=1` なしで開かれたら、その IP を Wi-Fi の接続先にし（`native-connect` と同じ）、`/api/app/status` の `focusSeq` を 1 増やす（アプリが窓を前に出す）。ブラウザーのタブには案内だけを返す: ロゴ、見出し「Mado で開きました」、本文「iPhone (<IP>) につなぎます。このタブは閉じてかまいません。」、リンク「このブラウザーで開く」（同じ URL に `&here=1`）。
+- Wi-Fi で 10 秒つながらないあいだは、`server` メッセージの `native.error` に理由を入れる（「つながりません: 接続が拒否されました」「つながりません: 応答がありません」「つながりません: この PC から届きません (ローカルネットワークの許可を確認)」など）。ビューアーは IP 欄の下に危険色で出す。接続先を変えたとき・つながったときに消える。再試行は続ける。
 - 録画ファイルと同じ名前の `.json`（撮影の記録、3.2）を保存する。`/api/recordings` は mp4 ごとに `json`（あれば）と `duration`（faststart 済みなら mvhd、無ければ json の値）を返し、json 単体は並べない。
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
+- PC アプリ用（6 章）: `GET /api/app/status` → `{connected, device, transport, recording, startedAt, focusSeq}`（`recording` は iPhone で録画中か、書きかけの録画ファイルがあるか。iPhone と切れても、受信中のファイルが確定するまでは true）、`POST /api/app/shutdown`（録画中のファイルを確定して終了）。localhost からで、PC アプリが起動時に渡す合言葉（環境変数 `MADO_APP_TOKEN`）を `X-Mado-Token` ヘッダーで送ったときだけ使える（ブラウザーのページからは送れない）。
+- 環境変数 `PUBLIC_DIR` でビューアーのファイルの場所を変えられる（PC アプリは同梱した `public/` を指す）。`MADO_EXIT_ON_STDIN_END=1` なら stdin が閉じたら終了する（PC アプリが落ちたときに 8080 を握ったまま残らないように）。
 - 旧トップと旧ビューアー（`/viewer-web`）、Web 版（`/camera`）は廃止。`/` は端末によらず常に `/viewer` へ 302（クエリはそのまま）。`/viewer-web` と `/camera` も `/viewer` へ（古いブックマーク用）。
 - USB:
   - フェーズ 3a では libimobiledevice の `iproxy` を子プロセスで使っていたが、フェーズ 3b で **usbmuxd に直接つなぐ**形に置き換えた（`usbmux.js`。外部パッケージなし。iproxy は不要）。
@@ -208,11 +213,32 @@ JSON メッセージ:
 
 - **Tauri** のアプリに Node サーバーを同梱する（Node は単体実行ファイルにして Tauri の sidecar として起動）。Electron は重いので使わない。
 - アプリの窓の中に、ビューアー（`http://localhost:8080/`）をそのまま表示する。プレビュー・録画操作・設定・ファイル一覧はこの窓で完結する。
-- 同じ画面は、同じ LAN のほかの PC のブラウザーからも `http://<このPCのアドレス>:8080/` で開ける。Webカメラ用の画面も URL で OBS に読み込む。
+- 同じ画面は、同じ LAN のほかの PC のブラウザーからも `http://<このPCのアドレス>:8080/` で開ける。OBS 用の画面も URL で OBS に読み込む。
 - 窓を閉じてもサーバーは止めない。Mac はメニューバー、Windows・Linux は通知領域（トレイ）にアイコンを残し、「窓を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を出す。録画中に「終了」を選んだら確認を出す。
 - ログイン時に自動で起動するか選べる（既定はオフ）。
 - タイトルバーは OS 標準のものを使う（自前で描かない）。
 - コードは 3 OS 共通。OS ごとに違うのはパッケージする工程だけ。
+- 実装（`desktop/`）:
+  - サーバーの単体実行化: esbuild で server.js・usbmux.js・ws を 1 つの CommonJS にまとめ、nodejs.org 公式の Node（LTS）に `node --build-sea` で埋め込む（`scripts/build-server.mjs`）。Homebrew の node は Homebrew のライブラリに動的リンクしていてほかの PC で動かないので使わない。sidecar は `src-tauri/binaries/mado-server-<target triple>`。`public/` は単体実行ファイルに入れず、アプリのリソースとして同梱する。
+  - sidecar に渡すもの: `PUBLIC_DIR`、`REC_DIR`（既定は Mac なら `~/Movies/Mado`。保存先を選ぶ画面はまだ無い）、`DATA_DIR`（OS のアプリデータの場所の `Mado`）、`MADO_APP_TOKEN`、`MADO_EXIT_ON_STDIN_END=1`、見つかれば `FFMPEG_PATH`（Finder から開いたアプリには Homebrew の PATH が無いので、よくある場所を探す。ffmpeg は同梱しない）。サーバーのログはアプリのログフォルダの `server.log`。
+  - 窓は最初に同梱の「起動しています」画面を出し、8080 が応答したらビューアーへ移る。新しい窓で開くリンク（再生・OBS 用の画面）はいつものブラウザーで開き、「保存」はダウンロードフォルダへ。
+  - 窓を閉じたら隠して Dock からも消す（Mac）。メニューの一番上に状態（「録画中 00:12:34」/「待機中」/「iPhone を待っています」）と、つながっていれば「<名前> · USB」を 1 秒ごとに出す（`/api/app/status`）。
+  - メニューバーのアイコンと横の文字（`MadoRecIndicator.png` の上段。1 秒ごと）:
+
+    | 状態 | アイコン | 横の文字 |
+    | --- | --- | --- |
+    | 未接続 | いつものマーク（テンプレート画像）を不透明度 45% で | なし |
+    | 接続中 | いつものマーク（テンプレート画像） | なし |
+    | 録画中 | マーク全体を赤 `#E5484D` で（テンプレートにしない） | 経過時間 `12:34`。1 時間を超えたら `1:02:03` |
+    | 録画中で iPhone と切断 | 赤いマーク | `切断中` |
+
+    - 赤はメニューバーが明るくても暗くても見えるように、マークの一部ではなく全体を塗る。画像は `desktop/scripts/make-icons.swift` で作る（18pt の @1x / @2x。メニューバーには @2x を使う）。
+    - 経過時間は等幅の数字（Mac は `NSStatusItem` のボタンに `monospacedDigitSystemFont` を付ける）にして、毎秒の更新で幅が揺れないようにする。
+  - `focusSeq` が増えたら窓を前に出す（iPhone の「共有」の URL をこの PC のブラウザーで開いたとき。5 章）。
+  - 二重起動はしない（`tauri-plugin-single-instance`）。2 つ目を開いたら 1 つ目の窓を前に出して、2 つ目は終わる。
+  - アプリの識別子は `im.yam.mado.desktop`（iPhone アプリは `im.yam.mado`）。サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
+  - 終了（メニューバー・⌘Q）は `/api/app/status` が録画中なら確認（「終了」/「続ける」）を出し、`/api/app/shutdown` でサーバーを止めてから終わる。ログアウトなど確認を出せない終わり方でも、サーバーに終了を頼んで録画を確定させる。
+  - ログイン時に起動は LaunchAgent（`tauri-plugin-autostart`）。ログイン時の起動では窓を出さずメニューバーにだけ置く。
 
 ### 6.1 配布物
 
@@ -226,11 +252,16 @@ JSON メッセージ:
 - GitHub Actions で、タグを付けると 3 OS 分をビルドして Releases に置く。最初は Mac（自分の MacBook Pro）向けだけ作って確認し、そのあと Windows・Linux を足す。
 
 ### 6.2 署名
-- 当面は署名なしで配る。初回だけ OS の警告が出る:
+- Mac アプリは、開発者の Mac では有料チームの **Developer ID Application** 証明書で署名する（公証はまだしない）。ID は環境変数 `APPLE_SIGNING_IDENTITY` か `desktop/Local.env`（Git 管理しない。例は `desktop/Local.env.example`）から渡し、`tauri.conf.json` には書かない。証明書が無い環境（ほかの人・CI）では ad-hoc 署名（`-`）でビルドする（`desktop/scripts/signing.mjs`）。
+  - どちらでも bundle 全体を署名する（識別子 = Bundle ID、Info.plist も署名に結び付く）。リンカーが付ける署名だけだと、macOS のローカルネットワークの許可が効かず、Wi-Fi で iPhone につながらない（`EHOSTUNREACH`）。
+  - sidecar（`mado-server`）も同じ ID で署名し、Hardened Runtime を有効にする。V8 の JIT のため `com.apple.security.cs.allow-jit` と `allow-unsigned-executable-memory` を付ける（`src-tauri/entitlements.plist`）。
+  - Info.plist に `NSLocalNetworkUsageDescription`「同じネットワークの iPhone の Mado につなぐために使います。」（`src-tauri/Info.plist`）。
+  - ad-hoc 署名はビルドのたびに身元が変わるので、ローカルネットワークの許可が出直すことがある。Developer ID なら続く。
+- 公証していないので、初回だけ OS の警告が出る:
   - Mac: 「開発元を確認できません」→ Finder で右クリック →「開く」、または システム設定 → プライバシーとセキュリティ →「このまま開く」。
   - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。
   - Linux: 警告なし（AppImage は実行権限を付ける）。
-- 警告をなくすには、Mac は有料の Apple Developer Program（公証）、Windows はコード署名証明書が要る。どちらも着手前に相談する。
+- 警告をなくすには、Mac は公証、Windows はコード署名証明書が要る。どちらも着手前に相談する。
 
 ## 7. デザイン
 
@@ -278,7 +309,7 @@ JSON メッセージ:
 | 接続待ち | `MadoConnect` / `MadoConnectDark` | 許可済みで PC とつながっていないとき |
 | 撮影画面 | `MadoCamera` ほか（8.1） | PC とつながったあと |
 | 設定 | `MadoSettings` / `MadoSettingsDark` | 撮影画面の歯車から（シート） |
-| 黒画面 | `MadoDim` | 撮影画面の月のボタン。真っ黒にして明るさを最低に。録画・送信は続ける。タップで戻る（明るさを元に戻す） |
+| 黒画面 | `MadoDim` | 撮影画面の月のボタン。真っ黒にして明るさを最低に。録画・送信は続ける。タップで戻る（明るさを元に戻す）。撮影画面が消えて接続待ちに戻るとき（切断して、録画も未送信も無い）も解く。録画中か未送信が残っているあいだは黒画面のまま。録画中は「録画中 00:12:34」の前に直径 7pt の暗い赤の点（`#73292B`。文字と同じくらいの明るさ）を付ける（`MadoRecIndicator.png` の下段） |
 | 使い方 | `MadoGuide` / `MadoGuideWindows` | 接続待ちの右下「使い方」、設定からも |
 
 - 初回の流れ: 起動画面 → ようこそ → 許可 → 接続待ち。2 回目以降: 起動画面 → 接続待ち（許可が外れていれば「カメラが使えない」）。「ようこそを見た」は UserDefaults に保存。
@@ -290,6 +321,7 @@ JSON メッセージ:
 - **再接続中**（`MadoCameraLost`）: 「再接続中」バッジと、カード「接続が切れました / 録画は続行中。つながったら残りを送ります。」。下に「未送信 ○ MB」「PC表示なし」。
 - **発熱**（`MadoCameraHot`）: カード「高温です」と「1080p・30fpsに下げる」「続ける」（3.1）。
 - 上のバッジ: 録画状態、接続方法（USB / Wi-Fi）、解像度・fps。
+- **録画中のフチ**（`MadoRecIndicator.png` の下段）: 録画中は画面の外周に 3pt の赤い線（Asset Catalog の `rec` = `#E5484D`、ライト/ダーク共通）。にじみ・点滅なし。PC と切れていても録画中なら出す。黒画面では出さない。画面の角の半径に合わせる（非公開 API は使わず、画面の縦のピクセル数で決める。iPhone 11 は 41.5pt、ホームボタンのある機種は 0）。触れても下に届く。
 - 下のカード: カメラ切替（単体レンズと前面だけ。自動切替は設定で選ぶ）、ライト、黒画面、録画ボタン、設定。
 
 ### 8.2 接続待ち
@@ -322,7 +354,7 @@ JSON メッセージ:
   3. ライブ映像: 画質（セグメント。1080p30 / 1080p60 / 4K30、既定 1080p60）、OBS に入れる URL とコピー。
   4. 録画したファイル: 一覧（名前・サイズ・日時・長さ、再生・保存）、保存先、「フォルダを開く」。
 - 接続待ち: 映像の場所に「iPhone の Mado を開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
-- WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は「このブラウザでは映像を表示できません」と出す。
+- WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は「このブラウザでは映像を表示できません」と出す。安全なコンテキストでない（http の IP アドレスで開いた）ときは「この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。」と出す。
 - 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（`st` と、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。
 - 「録画したファイル」の各項目に「再生」「保存」「撮影の記録 (json)」。
 - **全画面**（全画面ボタン / `F`）: 映像だけでなく、映像と操作バーを包む `#player` を `requestFullscreen` する（映像の要素だけだと全画面中に操作できない）。ブラウザーの全画面（F11、`display-mode: fullscreen`）でも同じ見た目（`.fs`）にする。

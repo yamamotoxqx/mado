@@ -68,6 +68,7 @@ a { color: inherit; }
 .way.quiet b { font-size: 15px; }
 .way.quiet span { color: var(--muted); }
 .way.quiet .ipform, .way.quiet #ipState, .way.on .ipform { display: none; }
+#ipState.err { color: var(--danger); }
 /* 本当に使えないときだけグレーアウト */
 .way.off { opacity: .45; }
 .way .grow { flex: 1; min-width: 0; }
@@ -171,7 +172,7 @@ a { color: inherit; }
   .way { padding: 12px; }
 }
 
-/* Webカメラ用の画面 (?clean=1): 映像だけを全面に */
+/* OBS 用の画面 (?clean=1): 映像だけを全面に */
 body.clean { background: #000; overflow: hidden; }
 body.clean .confirm,
 body.clean .top, body.clean .right, body.clean .bar, body.clean .foot, body.clean .ov, body.clean .wait, body.clean .msg, body.clean .toast { display: none !important; }
