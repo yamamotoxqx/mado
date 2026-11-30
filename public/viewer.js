@@ -23,8 +23,8 @@ const S = {
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
 function setConfig(patch) { send({ type: 'setConfig', patch }); }
 let toastTimer = null;
-function toast(msg) {
-  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+function toast(msg, kind) {
+  const t = $('toast'); t.textContent = msg; t.className = 'toast' + (kind ? ' ' + kind : '');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 5000);
 }
 
@@ -76,13 +76,13 @@ function handle(m) {
     case 'native-status':
       S.native = m.status;
       if (m.rec !== undefined) S.nativeRec = m.rec;
-      if (m.status && m.status.error && m.status.error !== S.lastNativeErr) toast('iPhone: ' + m.status.error);
+      if (m.status && m.status.error && m.status.error !== S.lastNativeErr) toast('iPhone: ' + m.status.error, 'err');
       S.lastNativeErr = m.status && m.status.error;
       break;
     case 'status': S.web = m.status; if (!m.status) closePc(); break;
     case 'signal': onSignal(m.from, m.data); break;
     case 'recordings-changed': loadRecordings(); break;
-    case 'error': toast(m.message); break;
+    case 'error': toast(m.message, 'err'); break;
     case 'pong': onPong(m); break;
   }
   render();
@@ -189,7 +189,7 @@ async function onSignal(from, data) {
     } else if (data.candidate && S.pc) {
       await S.pc.addIceCandidate(data.candidate).catch(() => {});
     }
-  } catch (e) { toast('WebRTC: ' + e.message); }
+  } catch (e) { toast('WebRTC: ' + e.message, 'err'); }
 }
 
 let jpegBusy = false, jpegNext = null, jpegFrames = 0;
@@ -578,7 +578,13 @@ $('ipForm').onsubmit = e => {
 };
 $('copyBtn').onclick = async () => {
   const u = $('obsUrl');
-  try { await navigator.clipboard.writeText(u.value); toast('コピーしました'); } catch { u.select(); document.execCommand('copy'); }
+  try { await navigator.clipboard.writeText(u.value); toast('コピーしました', 'ok'); }
+  catch {
+    u.select();
+    let done = false;
+    try { done = document.execCommand('copy'); } catch { /* noop */ }
+    if (done) toast('コピーしました', 'ok'); else toast('コピーできませんでした。URL を選んでコピーしてください', 'err');
+  }
 };
 $('openDir').onclick = async () => {
   const r = await fetch('/api/open-folder', { method: 'POST' }).catch(() => null);

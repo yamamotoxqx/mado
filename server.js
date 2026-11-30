@@ -188,7 +188,7 @@ const MIME = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.pem': 'application/x-pem-file',
 };
-const ROUTES = { '/': 'index.html', '/camera': 'camera.html', '/viewer': 'viewer.html', '/viewer-web': 'viewer-web.html' };
+const ROUTES = { '/camera': 'camera.html', '/viewer': 'viewer.html' };
 
 function send(res, code, body, headers = {}) {
   res.writeHead(code, { 'Cache-Control': 'no-store', ...headers });
@@ -271,6 +271,14 @@ function makeHandler(isSecure) {
   return async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
+
+    // 旧トップ・旧ビューアーは廃止。/ は iPhone / iPad (?iphone= なし) なら /camera、それ以外は /viewer へ
+    if (p === '/' || p === '/index.html') {
+      const ua = req.headers['user-agent'] || '';
+      const toCamera = /iPhone|iPad|iPod/.test(ua) && !url.searchParams.has('iphone');
+      return send(res, 302, '', { Location: (toCamera ? '/camera' : '/viewer') + url.search });
+    }
+    if (p === '/viewer-web') return send(res, 302, '', { Location: '/viewer' + url.search });
 
     // カメラページは HTTPS が必須なので HTTP からはリダイレクト
     if (!isSecure && (p === '/camera' || p === '/camera.html')) {
@@ -715,10 +723,10 @@ const native = {
     const h = this.hello || {};
     const u = this.usb;
     const dev = this.usbDevice();
-    // USB のときは lockdown で読んだ端末名 (SPEC 3.5)。読めなければ hello.device
+    // 名前の優先順 (SPEC 3.5): アプリで付けた名前 (hello.device) > USB なら lockdown の端末名 > 'iPhone'
     const usbName = this.route === 'usb' && (u.devices.get(+String(this.target).slice(4)) || {}).name;
     return {
-      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: usbName || h.device, model: h.model, version: h.version, cameras: h.cameras || [],
+      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, cameras: h.cameras || [],
       transport: this.route || 'wifi',
       usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
     };
@@ -1072,7 +1080,7 @@ const native = {
     const hello = this.hello || {};
     rec.log = {
       app: 'Mado', format: 1, file: rec.fileName, recId: h.recId, part, continued, recovered: !!h.recovered,
-      device: info && info.model || hello.device || null, version: info && info.version || hello.version || null,
+      device: info && info.model || hello.device || hello.model || null, version: info && info.version || hello.version || null,
       info: info || { width: h.width, height: h.height, fps: h.fps }, receivedAt: new Date().toISOString(),
       note: 't はこのファイルの先頭からの秒数、at は iPhone の時刻 (ミリ秒)。by:"pc" の項目は PC 側で記録したもの (t なし)',
       events: [],
