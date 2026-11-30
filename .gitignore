@@ -1,5 +1,6 @@
 node_modules/
 recordings/
+# 以前の Web 版が作った証明書 (今は作らない。古いものが残っていてもコミットしないよう残す)
 cert/
 data/
 ios/*.xcodeproj

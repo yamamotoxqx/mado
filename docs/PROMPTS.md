@@ -40,7 +40,7 @@ docs/SPEC.md のフェーズ 1 を実装してください。目標は「iPhone 
 - server.js にネイティブカメラへの接続を追加する。接続先は環境変数 NATIVE_CAMERA=192.168.x.x:8765 と、今のビューアーに足す IP 入力欄 (見た目は今のままでよい。新デザインはフェーズ 2)。
 - 録画断片 (kind 0x01/0x02) を受け取り、既存の createRecording / finalizeRecording / ffmpeg 再 mux を流用して保存し、ack を返す。重複 seq は捨てる。
 - 録画の設定 (config) は data/config.json に保存し、iPhone とやりとりする形だけ作っておく。
-- Web 版 (public/camera.*) を壊さない。
+- (当時は「Web 版 (public/camera.*) を壊さない」としていた。Web 版は 2026-11-30 に廃止。SPEC 2 章)
 
 [やらないこと]
 - プレビュー映像・ブラウザからの操作 (フェーズ 2)、USB (フェーズ 3)、Tauri (フェーズ 5)。

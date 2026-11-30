@@ -1,6 +1,6 @@
 'use strict';
 // Mado ビューアー (SPEC 9)。iPhone アプリのプレビュー (H.264) を WebCodecs で表示し、録画・設定を操作する。
-// Web 版カメラ (camera.html) の映像 (WebRTC / JPEG) も予備として表示できる。?clean=1 は Webカメラ (OBS) 用のライブ映像だけの画面。
+// ?clean=1 は Webカメラ (OBS) 用のライブ映像だけの画面。
 (() => {
 const C = window.CamCommon;
 const $ = id => document.getElementById(id);
@@ -12,12 +12,10 @@ const HAS_WEBCODECS = typeof window.VideoDecoder === 'function' && typeof window
 const pv = $('pv');
 // Webカメラ用の画面は、不透明・非同期描画にして表示までの遅れを減らす (対応していないブラウザーでは無視される)
 const pvCtx = pv.getContext('2d', CLEAN ? { alpha: false, desynchronized: true } : undefined);
-const video = $('remote'), jpegCanvas = $('jpeg'), jpegCtx = jpegCanvas.getContext('2d');
-if (CLEAN) video.muted = false;
 
 const S = {
-  ws: null, ready: false, config: null, server: {}, native: null, nativeRec: null, web: null,
-  iceServers: [], pc: null, offset: 0, offsetRtt: Infinity, info: {}, rot: 0, iphoneParamSent: false, files: [],
+  ws: null, ready: false, config: null, server: {}, native: null, nativeRec: null,
+  offset: 0, offsetRtt: Infinity, info: {}, rot: 0, iphoneParamSent: false, files: [],
 };
 
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
@@ -28,14 +26,11 @@ function toast(msg, kind) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 5000);
 }
 
-// 今どのカメラを映しているか: iPhone アプリ > Web 版
+// iPhone アプリがつながっていれば 'native'、なければ null
 function source() {
-  if (S.server.native && S.server.native.connected) return 'native';
-  if (S.web && S.web.started) return 'web';
-  return null;
+  return S.server.native && S.server.native.connected ? 'native' : null;
 }
 function nativeRecording() { return !!(S.native && S.native.recording); }
-function webRecording() { return !!(S.web && S.web.recording); }
 
 // ------------------------------------------------------------------ 接続
 function connect() {
@@ -47,7 +42,7 @@ function connect() {
     handle(JSON.parse(e.data));
   };
   ws.onclose = () => {
-    S.ready = false; closePc(); resetDecoder();
+    S.ready = false; resetDecoder();
     setTimeout(connect, 1500);
     render();
   };
@@ -56,7 +51,7 @@ function connect() {
 function handle(m) {
   switch (m.type) {
     case 'welcome':
-      S.ready = true; S.config = m.config; S.iceServers = m.iceServers || [];
+      S.ready = true; S.config = m.config;
       if (!CLEAN) { loadRecordings(); ping(); }   // Webカメラ用の画面では使わない
       break;
     case 'config': S.config = m.config; break;
@@ -79,8 +74,6 @@ function handle(m) {
       if (m.status && m.status.error && m.status.error !== S.lastNativeErr) toast('iPhone: ' + m.status.error, 'err');
       S.lastNativeErr = m.status && m.status.error;
       break;
-    case 'status': S.web = m.status; if (!m.status) closePc(); break;
-    case 'signal': onSignal(m.from, m.data); break;
     case 'recordings-changed': loadRecordings(); break;
     case 'error': toast(m.message, 'err'); break;
     case 'pong': onPong(m); break;
@@ -105,9 +98,7 @@ const V = { dec: null, codec: '', w: 0, h: 0, needKey: true, pending: new Map(),
 const td = new TextDecoder();
 
 function onBinary(buf) {
-  const u8 = new Uint8Array(buf);
-  if (u8[0] === 0x03) return onH264(buf);
-  onJpeg(new Blob([buf], { type: 'image/jpeg' })); // Web 版カメラの JPEG 中継 (先頭は 0xFF)
+  if (new Uint8Array(buf)[0] === 0x03) onH264(buf);
 }
 
 function resetDecoder() {
@@ -167,48 +158,6 @@ function onFrame(frame) {
 }
 setInterval(() => { V.fps = V.frames; V.frames = 0; }, 1000);
 
-// ------------------------------------------------------------------ Web 版カメラ (WebRTC / JPEG)
-function closePc() { if (S.pc) { S.pc.close(); S.pc = null; } }
-
-async function onSignal(from, data) {
-  try {
-    if (data.sdp && data.sdp.type === 'offer') {
-      closePc();
-      const pc = new RTCPeerConnection({ iceServers: S.iceServers });
-      S.pc = pc;
-      pc.ontrack = e => {
-        try { if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = 0; } catch { /* noop */ }
-        try { e.receiver.playoutDelayHint = 0; } catch { /* noop */ }
-        if (video.srcObject !== e.streams[0]) { video.srcObject = e.streams[0]; video.play().catch(() => {}); }
-      };
-      pc.onicecandidate = e => { if (e.candidate) send({ type: 'signal', to: from, data: { candidate: e.candidate.toJSON() } }); };
-      pc.onconnectionstatechange = render;
-      await pc.setRemoteDescription(data.sdp);
-      await pc.setLocalDescription(await pc.createAnswer());
-      send({ type: 'signal', to: from, data: { sdp: pc.localDescription.toJSON ? pc.localDescription.toJSON() : pc.localDescription } });
-    } else if (data.candidate && S.pc) {
-      await S.pc.addIceCandidate(data.candidate).catch(() => {});
-    }
-  } catch (e) { toast('WebRTC: ' + e.message, 'err'); }
-}
-
-let jpegBusy = false, jpegNext = null, jpegFrames = 0;
-function onJpeg(blob) {
-  jpegFrames++;
-  if (jpegBusy) { jpegNext = blob; return; }
-  drawJpeg(blob);
-}
-async function drawJpeg(blob) {
-  jpegBusy = true;
-  try {
-    const bmp = await createImageBitmap(blob);
-    if (jpegCanvas.width !== bmp.width || jpegCanvas.height !== bmp.height) { jpegCanvas.width = bmp.width; jpegCanvas.height = bmp.height; applyRotation(); }
-    jpegCtx.drawImage(bmp, 0, 0); if (bmp.close) bmp.close();
-  } catch { /* noop */ }
-  jpegBusy = false;
-  if (jpegNext) { const b = jpegNext; jpegNext = null; drawJpeg(b); }
-}
-
 // ------------------------------------------------------------------ 表示
 const RES_LABEL = { '720p': '720p', '1080p': '1080p', '4k': '4K' };
 function resLabel(w, h) { const s = Math.min(w, h); return s >= 2160 ? '4K' : s ? `${s}p` : '—'; }
@@ -251,13 +200,9 @@ function segment(box, items, value, onPick, disabled) {
   t._placed = true;
 }
 
-// Webカメラ用の画面は映像以外を表示しないので、どの映像を出すかだけ決める (DOM の組み立てや計算を省く)
+// Webカメラ用の画面は映像以外を表示しないので、映像を出すかどうかだけ決める (DOM の組み立てや計算を省く)
 function renderClean() {
-  const src = source();
-  const mode = (S.config && S.config.previewMode) || 'webrtc';
-  pv.classList.toggle('hidden', src !== 'native');
-  video.classList.toggle('hidden', !(src === 'web' && mode === 'webrtc'));
-  jpegCanvas.classList.toggle('hidden', !(src === 'web' && mode === 'jpeg'));
+  pv.classList.toggle('hidden', !source());
 }
 
 function render() {
@@ -266,19 +211,15 @@ function render() {
   const n = S.server.native || {};
   const st = S.native || {};
   const cfg = S.config || {};
-  const live = src === 'native' ? V.lastAt > 0 && performance.now() - V.lastAt < 3000 : src === 'web';
+  const live = src === 'native' && V.lastAt > 0 && performance.now() - V.lastAt < 3000;
 
   // ヘッダーの接続バッジ (SPEC 9)
   const cc = $('connChip');
   if (src === 'native') chip(cc, 'ok', 'check', `${n.device || 'iPhone'} · ${n.transport === 'usb' ? 'USB' : 'Wi-Fi'}`);
-  else if (src === 'web') chip(cc, 'ok', 'check', 'Web 版カメラ');
   else chip(cc, 'info', 'info', 'iPhone を待っています');
 
   // 映像
-  const mode = cfg.previewMode || 'webrtc';
   pv.classList.toggle('hidden', src !== 'native');
-  video.classList.toggle('hidden', !(src === 'web' && mode === 'webrtc'));
-  jpegCanvas.classList.toggle('hidden', !(src === 'web' && mode === 'jpeg'));
   $('stage').classList.toggle('live', !!live);
   $('stage').classList.toggle('waiting', !src);
   // つながったが映像がまだ来ないあいだも、つなぎ方カードで「つながっています」を見せる
@@ -313,14 +254,12 @@ function render() {
   $('wifiSub').textContent = viaWifi ? 'Wi-Fi でつながっています' : 'iPhone に出ている番号を入れます。';
 
   // 映像の上のバッジ
-  const recNow = src === 'native' ? nativeRecording() : webRecording();
-  let startedAt = null;
-  if (src === 'native' && st.recording) startedAt = st.recording.startedAt;
-  if (src === 'web' && S.web.recording) startedAt = S.web.recording.sessionStartedAt;
+  const recNow = src === 'native' && nativeRecording();
+  const startedAt = src === 'native' && st.recording ? st.recording.startedAt : null;
   const elapsed = startedAt ? C.fmtDuration(Date.now() - startedAt) : '00:00:00';
   $('recChip').classList.toggle('hidden', !recNow);
   $('recChipText').textContent = `録画中 ${elapsed}`;
-  const a = src === 'native' ? st.actual || {} : src === 'web' ? S.web.actual || {} : {};
+  const a = src === 'native' ? st.actual || {} : {};
   $('fmtChip').classList.toggle('hidden', !a.width);
   $('fmtChip').textContent = a.width ? `${resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` : '';
   $('thermChip').classList.toggle('hidden', !(src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical')));
@@ -331,7 +270,6 @@ function render() {
   // 操作バー
   const cams = lensList();
   const curCam = (n.cameras || []).find(c => c.id === (st.camera || cfg.nativeDeviceId));
-  $('lensSeg').classList.toggle('hidden', src !== 'native' && src !== null);
   segment($('lensSeg'), (src === 'native' ? cams : [{ id: 'back-ultrawide', label: '超広角' }, { id: 'back-wide', label: '広角' }, { id: 'front', label: '前面' }])
     .map(c => [c.id, c.label]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
   const hot = src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical');
@@ -353,10 +291,8 @@ function render() {
 
   // 映像の下: この画面の画質と遅れ
   let info = '';
-  if (src === 'native') {
-    info = live && pv.width ? `${resLabel(pv.width, pv.height)}・${V.fps}fps・${V.lat === null ? '—' : Math.round(V.lat / 10) * 10}ms` : '';
-  } else if (src === 'web') {
-    info = `この画面は Web 版カメラ（${mode === 'jpeg' ? 'JPEG' : 'WebRTC'}）`;
+  if (src === 'native' && live && pv.width) {
+    info = `${resLabel(pv.width, pv.height)}・${V.fps}fps・${V.lat === null ? '—' : Math.round(V.lat / 10) * 10}ms`;
   }
   $('pvInfo').textContent = info;
 
@@ -364,11 +300,9 @@ function render() {
   renderSettings(src, cfg, st, curCam);
 }
 
-// 未送信の量 (iPhone アプリ / Web 版)
+// iPhone に残っている未送信の量
 function pendingBytes(src) {
-  if (src === 'native') return (S.native && S.native.pendingBytes) || 0;
-  if (src === 'web') { const ups = (S.web && S.web.uploads) || []; const u = ups[ups.length - 1]; return u ? u.pending || 0 : 0; }
-  return 0;
+  return src === 'native' ? (S.native && S.native.pendingBytes) || 0 : 0;
 }
 // 操作バーに出すレンズ (iPhone が報告した単体レンズと前面。自動切替は iPhone の設定で選ぶ)
 function lensList() { return ((S.server.native || {}).cameras || []).filter(c => c.id !== 'back-auto'); }
@@ -376,15 +310,9 @@ function lensList() { return ((S.server.native || {}).cameras || []).filter(c =>
 function renderRecCard(src, elapsed) {
   $('recTime').textContent = elapsed;
   let file = '—', got = 0, pending = 0, known = false;
-  if (src === 'native' || (!src && S.nativeRec)) {
-    const r = S.nativeRec;
-    if (r) { file = r.fileName; got = r.totalBytes || 0; known = true; }
-    pending = (S.native && S.native.pendingBytes) || 0;
-  } else if (src === 'web') {
-    const ups = S.web.uploads || [];
-    const u = ups[ups.length - 1];
-    if (u) { file = u.fileName || '(準備中)'; got = Math.max(0, (u.total || 0) - (u.pending || 0)); pending = u.pending || 0; known = true; }
-  }
+  const r = S.nativeRec;
+  if (r) { file = r.fileName; got = r.totalBytes || 0; known = true; }
+  pending = (S.native && S.native.pendingBytes) || 0;
   $('recFile').textContent = file;
   $('recAmount').textContent = known || pending ? `${C.fmtBytes(got)} · 未送信 ${C.fmtBytes(pending)}` : '—';
   const total = got + pending;
@@ -398,16 +326,12 @@ function renderSettings(src, cfg, st, curCam) {
   segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), locked);
   segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), locked);
 
-  const codecs = src === 'web'
-    ? [['auto', '自動'], ['h264', 'H.264'], ['hevc', 'HEVC'], ['vp9', 'VP9']]
-    : [['hevc', 'HEVC（容量が小さい）'], ['h264', 'H.264（互換性が高い）']];
+  const codecs = [['hevc', 'HEVC（容量が小さい）'], ['h264', 'H.264（互換性が高い）']];
   const cs = $('codecSel');
-  const ck = JSON.stringify(codecs);
-  if (cs._key !== ck) { cs._key = ck; C.fillSelect(cs, codecs, cfg.codec); }
+  if (!cs.options.length) C.fillSelect(cs, codecs, cfg.codec);
   if (document.activeElement !== cs) cs.value = codecs.some(c => c[0] === cfg.codec) ? cfg.codec : codecs[0][0];
   cs.disabled = locked;
 
-  $('stabRow').classList.toggle('hidden', src === 'web');
   const sw = $('stabSw');
   sw.setAttribute('aria-checked', String(cfg.stabilization && cfg.stabilization !== 'off'));
   sw.disabled = locked;
@@ -440,7 +364,7 @@ function applyRotation() {
   const stage = $('stage');
   const k = S.rot % 180 ? Math.min(stage.clientHeight / stage.clientWidth, stage.clientWidth / stage.clientHeight) : 1;
   const t = S.rot ? `rotate(${S.rot}deg) scale(${k})` : '';
-  for (const el of [pv, video, jpegCanvas]) el.style.transform = t;
+  pv.style.transform = t;
 }
 window.addEventListener('resize', applyRotation);
 
@@ -512,8 +436,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'r') {
     if (!src) return;
     e.preventDefault();
-    const rec = src === 'native' ? nativeRecording() : webRecording();
-    if (rec) askStop(); else send({ type: 'record', action: 'start' });
+    if (nativeRecording()) askStop(); else send({ type: 'record', action: 'start' });
   } else if (k === 'l') {
     const cur = (S.server.native || {}).cameras || [];
     const cam = cur.find(c => c.id === ((S.native && S.native.camera) || (S.config && S.config.nativeDeviceId)));
@@ -558,12 +481,11 @@ function renderFiles() {
     box.appendChild(d);
   }
 }
-setInterval(() => { if (nativeRecording() || webRecording() || S.files.some(f => f.active)) loadRecordings(); }, 5000);
+setInterval(() => { if (nativeRecording() || S.files.some(f => f.active)) loadRecordings(); }, 5000);
 
 // ------------------------------------------------------------------ 操作
 $('recBtn').onclick = () => {
-  const rec = source() === 'native' ? nativeRecording() : webRecording();
-  send({ type: 'record', action: rec ? 'stop' : 'start' });
+  send({ type: 'record', action: nativeRecording() ? 'stop' : 'start' });
 };
 $('torchBtn').onclick = () => setConfig({ torch: !(S.native && S.native.torch) });
 $('dimBtn').onclick = () => send({ type: 'dim', on: !(S.native && S.native.dimmed) });
@@ -595,8 +517,7 @@ setInterval(() => { if (source() === 'native' && V.needKey) send({ type: 'keyfra
 
 fetch('/api/info').then(r => r.json()).then(info => {
   S.info = info;
-  const port = info.httpPort > 0 ? info.httpPort : null;
-  const base = info.local && port ? `http://localhost:${port}` : location.origin;
+  const base = info.local && info.httpPort ? `http://localhost:${info.httpPort}` : location.origin;
   $('obsUrl').value = `${base}/viewer?clean=1`;
   $('openDir').classList.toggle('hidden', !info.local);
 }).catch(() => {});

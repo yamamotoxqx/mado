@@ -81,7 +81,7 @@ const ackOf = (recId, part, key, val) => m => m.type === 'ack' && m.recId === re
 let server = null;
 function startServer() {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, NATIVE_USB: '0', NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT), HTTPS_PORT: '18443' },
+    env: { ...process.env, NATIVE_USB: '0', NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));
@@ -107,6 +107,12 @@ async function waitFile(pred, ms = 15000) {
 }
 
 (async () => {
+  // 廃止した Web 版の項目 (previewMode など) や使えない値が残った古い data/config.json でも起動できること
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(DATA_DIR, 'config.json'), JSON.stringify({
+    deviceId: 'browser-camera-id', facing: 'environment', previewMode: 'webrtc', previewBitrate: 1.5, previewFps: 30, jpegQuality: 0.6,
+    codec: 'auto', webcam: '540p30', stabilization: 'off',
+  }));
   startServer();
 
   console.log('\n[1] 接続と hello / config');
@@ -116,11 +122,13 @@ async function waitFile(pred, ms = 15000) {
   const cfg = await waitMsg(m => m.type === 'config');
   ok(cfg.config && cfg.config.resolution && cfg.config.stabilization === 'off', `config を受信 (resolution=${cfg.config.resolution}, stabilization=${cfg.config.stabilization})`);
   ok(cfg.config.lensSwitch === 'smooth', `レンズ切り替えの既定は smooth (${cfg.config.lensSwitch})`);
+  ok(!('previewMode' in cfg.config) && !('jpegQuality' in cfg.config) && cfg.config.codec === 'hevc' && cfg.config.webcam === '1080p60',
+    `古い config.json の Web 版の項目・使えない値は読み飛ばす (codec=${cfg.config.codec}, webcam=${cfg.config.webcam})`);
   ws.send(JSON.stringify({ type: 'config', config: { resolution: '4k', fps: 60, codec: 'hevc', deviceId: 'back-ultrawide', lensSwitch: 'instant' } }));
   await sleep(300);
   const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
   ok(saved.resolution === '4k' && saved.fps === 60 && saved.nativeDeviceId === 'back-ultrawide' && saved.lensSwitch === 'instant', 'iPhone からの config (lensSwitch 含む) が data/config.json に保存された (カメラは nativeDeviceId)');
-  ok(saved.deviceId === '', 'Web 版の deviceId は iPhone のカメラ ID で上書きされない');
+  ok(!('deviceId' in saved) && !('previewMode' in saved), 'data/config.json に deviceId (カメラは nativeDeviceId) や Web 版の項目を保存しない');
 
   // ビューアーから見えるか
   const viewer = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
