@@ -129,8 +129,10 @@ const MIME = {
 const ROUTES = { '/viewer': 'viewer.html' };
 
 function send(res, code, body, headers = {}) {
-  res.writeHead(code, { 'Cache-Control': 'no-store', ...headers });
-  res.end(body);
+  // 長さを付けて返す (付けないと chunked になり、PC アプリの簡単な HTTP クライアントが読めない)
+  const buf = Buffer.from(body == null ? '' : body);
+  res.writeHead(code, { 'Cache-Control': 'no-store', 'Content-Length': buf.length, ...headers });
+  res.end(buf);
 }
 function sendJson(res, obj) { send(res, 200, JSON.stringify(obj), { 'Content-Type': 'application/json' }); }
 
@@ -674,7 +676,8 @@ const native = {
     if (w) { w.removeAllListeners(); w.on('error', () => {}); try { w.terminate(); } catch { /* noop */ } }
   },
 
-  // 2 秒ごと: つながっていなければ両方の経路を試す。Wi-Fi でつながっていて USB が使えるなら USB に切り替える
+  // 2 秒ごと: つながっていなければ両方の経路を試す。Wi-Fi でつながっていて USB が使えるなら USB に切り替える。
+  // 録画中でも切り替える (断片は順序番号付きで、iPhone は ack を受けるまで持っていて、新しい main で送り直すので欠けない。SPEC 5)
   tick() {
     // Wi-Fi で 10 秒つながらなければ、理由をビューアーに出す (変わったときだけ送る)
     const err = this.wifiErrorText();
@@ -687,8 +690,8 @@ const native = {
     if (!this.connected) {
       if (usbOk && !this.cand.usb) this.attempt('usb');
       if (this.wifiTarget && !this.cand.wifi) this.attempt('wifi');
-    } else if (this.route === 'wifi' && usbOk && !this.cand.usb && this.status && !this.status.recording) {
-      this.attempt('usb');   // 録画中は切り替えない。iPhone の状態をまだ受け取っていない接続直後も、録画中かもしれないので待つ
+    } else if (this.route === 'wifi' && usbOk && !this.cand.usb && this.status) {
+      this.attempt('usb');   // iPhone の状態をまだ受け取っていない接続直後は待つ (受け取ってから切り替える)
     }
   },
 
@@ -731,7 +734,10 @@ const native = {
     console.log(`◎ ネイティブカメラに接続 ${this.label(route, target)} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
     for (const rec of this.parts.values()) {
       clearTimeout(rec.orphanTimer);
-      if (!rec.closed && rec.log && rec.lostAt) { logEvents(rec, [{ type: 'connection', state: 'restored', by: 'pc', at: Date.now() }]); rec.lostAt = null; }
+      if (rec.closed || !rec.log) continue;
+      // 撮影の記録 (.json) に経路を残す: 切れて戻った (restored) / つながったまま経路を替えた (switched)
+      if (rec.lostAt) { logEvents(rec, [{ type: 'connection', state: 'restored', by: 'pc', transport: route, at: Date.now() }]); rec.lostAt = null; }
+      else if (swap) logEvents(rec, [{ type: 'connection', state: 'switched', by: 'pc', transport: route, at: Date.now() }]);
     }
     clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {

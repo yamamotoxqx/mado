@@ -37,6 +37,8 @@ struct AppState {
     /// 終了の確認・後片付けの最中 (二重に出さない)
     quitting: AtomicBool,
     log: Mutex<Option<std::fs::File>>,
+    /// /api/app/* の直近のエラー (ログに同じものを並べないため)
+    api_err: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -74,6 +76,7 @@ fn main() {
                 allow_exit: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
                 log: Mutex::new(log),
+                api_err: Mutex::new(None),
             });
 
             start_server(&handle)?;
@@ -158,24 +161,69 @@ fn find_ffmpeg() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// サーバーの /api/app/* を呼ぶ (localhost だけなので標準ライブラリの TCP で足りる)
+/// サーバーの /api/app/* を呼ぶ (localhost だけなので標準ライブラリの TCP で足りる)。
+/// 失敗は状態が変わったときだけログに出す (毎秒のポーリングで同じエラーを並べない)
 fn api(app: &AppHandle, method: &str, path: &str) -> Option<serde_json::Value> {
-    let token = app.state::<AppState>().token.clone();
-    let addr = ([127, 0, 0, 1], PORT).into();
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
-    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    let st = app.state::<AppState>();
+    let r = http_json(PORT, &st.token, method, path);
+    let err = r.as_ref().err().cloned();
+    let mut last = st.api_err.lock().unwrap();
+    if *last != err {
+        match &err {
+            Some(e) => st.log(&format!("[app] サーバーの状態を読めません ({method} {path}): {e}")),
+            None => st.log("[app] サーバーの状態を読めるようになりました"),
+        }
+        *last = err;
+    }
+    r.ok()
+}
+
+fn http_json(port: u16, token: &str, method: &str, path: &str) -> Result<serde_json::Value, String> {
+    let addr = ([127, 0, 0, 1], port).into();
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).map_err(|e| format!("接続できません: {e}"))?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
     let req = format!(
         "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Mado-Token: {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
-    s.write_all(req.as_bytes()).ok()?;
+    s.write_all(req.as_bytes()).map_err(|e| format!("送れません: {e}"))?;
     let mut buf = Vec::new();
-    s.read_to_end(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf);
-    let (head, body) = text.split_once("\r\n\r\n")?;
-    if !head.starts_with("HTTP/1.1 200") {
-        return None;
+    s.read_to_end(&mut buf).map_err(|e| format!("受け取れません: {e}"))?;
+    parse_http_json(&buf)
+}
+
+/// HTTP/1.1 の応答から JSON を取り出す。Content-Length でも chunked でも読める
+fn parse_http_json(buf: &[u8]) -> Result<serde_json::Value, String> {
+    let sep = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or("応答の形が違います")?;
+    let head = String::from_utf8_lossy(&buf[..sep]);
+    let body = &buf[sep + 4..];
+    let status = head.lines().next().unwrap_or("");
+    if status.split_whitespace().nth(1) != Some("200") {
+        return Err(format!("応答: {status}"));
     }
-    serde_json::from_str(body).ok()
+    let chunked = head.lines().any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.starts_with("transfer-encoding:") && l.contains("chunked")
+    });
+    let body = if chunked { dechunk(body)? } else { body.to_vec() };
+    serde_json::from_slice(&body).map_err(|e| format!("JSON を読めません: {e}"))
+}
+
+fn dechunk(mut b: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    loop {
+        let eol = b.windows(2).position(|w| w == b"\r\n").ok_or("chunked の形が違います")?;
+        let size_str = String::from_utf8_lossy(&b[..eol]);
+        let size = usize::from_str_radix(size_str.split(';').next().unwrap_or("").trim(), 16).map_err(|_| "chunked の長さが読めません")?;
+        b = &b[eol + 2..];
+        if size == 0 {
+            return Ok(out);
+        }
+        if b.len() < size + 2 {
+            return Err("chunked が途中で切れています".into());
+        }
+        out.extend_from_slice(&b[..size]);
+        b = &b[size + 2..];
+    }
 }
 
 /// サーバーに終了を頼み (録画中のファイルを確定させる)、止まるまで少し待つ
@@ -407,6 +455,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             let (new_look, new_title) = tray_look(v.as_ref());
             if let Some(tray) = app.tray_by_id("mado") {
                 if new_look != look {
+                    let name = match new_look {
+                        TrayLook::Waiting => "未接続 (薄いマーク)",
+                        TrayLook::Connected => "接続中 (いつものマーク)",
+                        TrayLook::Recording => "録画中 (赤いマーク)",
+                    };
+                    app.state::<AppState>().log(&format!("[app] メニューバー: {name} {new_title}"));
                     if let Ok(img) = new_look.image() {
                         let _ = tray.set_icon_as_template(new_look.is_template());
                         let _ = tray.set_icon(Some(img));
@@ -414,6 +468,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     look = new_look;
                 }
                 if new_title != title {
+                    if new_title == "切断中" || title == "切断中" {
+                        app.state::<AppState>().log(&format!("[app] メニューバーの文字: {new_title}"));
+                    }
                     set_tray_title(&tray, &new_title);
                     title = new_title;
                 }
@@ -591,4 +648,77 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
         None => (name.to_string(), String::new()),
     };
     (2..).map(|i| dir.join(format!("{stem}_{i}{ext}"))).find(|p| !p.exists()).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_content_length_and_chunked() {
+        let plain = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"connected\":1}";
+        assert_eq!(parse_http_json(plain).unwrap()["connected"], 1);
+        // Node が Content-Length を付けないときの形 (以前はこれを読めず、メニューバーが変わらなかった)
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\n{\"a\":1\r\n1\r\n}\r\n0\r\n\r\n";
+        assert_eq!(parse_http_json(chunked).unwrap()["a"], 1);
+        assert!(parse_http_json(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden").is_err());
+    }
+
+    #[test]
+    fn tray_states() {
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        let t = |v: serde_json::Value| tray_look(Some(&v));
+        assert!(tray_look(None) == (TrayLook::Waiting, String::new()), "サーバーを読めないときは未接続");
+        assert!(t(json!({"connected": false, "recording": false})) == (TrayLook::Waiting, String::new()), "未接続");
+        assert!(t(json!({"connected": true, "recording": false})) == (TrayLook::Connected, String::new()), "接続中");
+        let (look, title) = t(json!({"connected": true, "recording": true, "startedAt": now_ms - 754_000}));
+        assert!(look == TrayLook::Recording && title == "12:34", "録画中: {title}");
+        let (_, title) = t(json!({"connected": true, "recording": true, "startedAt": now_ms - 3_723_000}));
+        assert_eq!(title, "1:02:03");
+        assert!(t(json!({"connected": false, "recording": true, "startedAt": null})) == (TrayLook::Recording, "切断中".into()), "録画中に切断");
+        assert!(TrayLook::Waiting.is_template() && TrayLook::Connected.is_template() && !TrayLook::Recording.is_template());
+        for l in [TrayLook::Waiting, TrayLook::Connected, TrayLook::Recording] {
+            assert!(l.image().is_ok());
+        }
+    }
+
+    /// 実物の server.js を起動して、/api/app/status を読めること (node が無ければ省略)
+    #[test]
+    fn reads_status_from_real_server() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let work = std::env::temp_dir().join(format!("mado-rs-test-{port}"));
+        let Ok(mut child) = std::process::Command::new("node")
+            .arg(root.join("server.js"))
+            .env("HTTP_PORT", port.to_string())
+            .env("NATIVE_USB", "0")
+            .env("MADO_APP_TOKEN", "tok")
+            .env("REC_DIR", work.join("rec"))
+            .env("DATA_DIR", work.join("data"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            eprintln!("node が無いので省略");
+            return;
+        };
+        let mut got = Err(String::new());
+        for _ in 0..100 {
+            got = http_json(port, "tok", "GET", "/api/app/status");
+            if got.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let wrong = http_json(port, "nope", "GET", "/api/app/status");
+        let _ = child.kill();
+        let _ = std::fs::remove_dir_all(&work);
+        let v = got.expect("/api/app/status を読めること");
+        assert_eq!(v["connected"], false);
+        assert_eq!(v["recording"], false);
+        assert_eq!(v["focusSeq"], 0);
+        assert!(tray_look(Some(&v)).0 == TrayLook::Waiting);
+        assert!(wrong.is_err(), "合言葉が違えば読めない");
+    }
 }

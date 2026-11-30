@@ -27,7 +27,14 @@ final class SharedPreview {
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
+    /// 共有レイヤーの持ち主は 1 つだけ。画面に入った (didMoveToWindow) ビューが持ち主になり、
+    /// 持ち主でないビューの layoutSubviews では取り返さない。
+    /// (以前は layoutSubviews のたびに付け替えていて、画面の切り替えのフェード中に 2 つのビューが同時にあると、
+    ///  付け替え → 相手のレイアウト → 付け替え… が止まらず、メインスレッドが固まった)
     final class HostView: UIView {
+        private static let hosts = NSHashTable<HostView>.weakObjects()
+
+        private var owns: Bool { SharedPreview.shared.layer.superlayer === layer }
 
         /// 共有レイヤーをこのビューに付ける (別の画面に付いていれば移す)
         func claim() {
@@ -36,21 +43,40 @@ struct CameraPreview: UIViewRepresentable {
                 p.removeFromSuperlayer()
                 layer.addSublayer(p)
             }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            p.frame = bounds
-            CATransaction.commit()
+            fit()
+        }
+
+        private func fit() {
+            let p = SharedPreview.shared.layer
+            if p.frame != bounds {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                p.frame = bounds
+                CATransaction.commit()
+            }
             SharedPreview.shared.fixRotation()
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { claim() }
+            if window != nil {
+                Self.hosts.add(self)
+                claim()
+            } else {
+                Self.hosts.remove(self)
+                // 持ち主が画面から外れたら、まだ画面にあるほかのビューに渡す
+                if owns {
+                    SharedPreview.shared.layer.removeFromSuperlayer()
+                    Self.hosts.allObjects.last(where: { $0.window != nil })?.claim()
+                }
+            }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if window != nil { claim() }
+            guard window != nil else { return }
+            if owns { fit() }
+            else if SharedPreview.shared.layer.superlayer == nil { claim() }   // 誰も持っていないときだけ
         }
     }
 
