@@ -62,7 +62,9 @@ final class AppModel: ObservableObject {
     var isRecording: Bool { recStartedAt != nil }
     var cameras: [CameraOption] { camera.options }
     /// 撮影画面を出すか (つながっている / 録画中 / 未送信が残っている)
-    var showsCamera: Bool { connected || isRecording || pendingBytes > 0 }
+    var showsCamera: Bool { connected || isRecording || pendingBytes > 0 || debugCamera }
+    /// DEBUG ビルドの -madoScreen camera / settings: つながっていなくても撮影画面を出す (スクリーンショット用)
+    @Published var debugCamera = false
 
     init() {
         outbox = Outbox()
@@ -112,8 +114,31 @@ final class AppModel: ObservableObject {
 
     /// 起動画面のあと。初回だけようこそを挟む (SPEC 8: 起動画面 → ようこそ → 許可 → 接続待ち)
     func finishLaunch() {
+        #if DEBUG
+        if debugScreen() { return }
+        #endif
         if UserDefaults.standard.bool(forKey: "seenWelcome") { routeByPermission() } else { phase = .welcome }
     }
+
+    #if DEBUG
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|guide|camera|settings で、その画面を直接出す。
+    /// 言語は -AppleLanguages "(en)" で変えられる
+    private func debugScreen() -> Bool {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-madoScreen"), i + 1 < args.count else { return false }
+        switch args[i + 1] {
+        case "welcome": phase = .welcome
+        case "permission": phase = .permission
+        case "denied": phase = .denied
+        case "connect": enterMain()
+        case "guide": enterMain(); showGuide = true
+        case "camera": debugCamera = true; enterMain()
+        case "settings": debugCamera = true; enterMain(); showSettings = true
+        default: return false
+        }
+        return true
+    }
+    #endif
 
     /// ようこその「はじめる」
     func finishWelcome() {
@@ -172,7 +197,7 @@ final class AppModel: ObservableObject {
         if !connected { wifiAddress = DeviceInfo.wifiAddress }
         if isRecording, DeviceInfo.freeBytes < Self.minFreeBytes {
             stopRecording()
-            notice = "空き容量が2GBを切ったため録画を止めました"
+            notice = String(localized: "空き容量が2GBを切ったため録画を止めました")
         }
         if connected { server.sendJSON(statusJSON()) }
     }
@@ -186,7 +211,7 @@ final class AppModel: ObservableObject {
     func startRecording() {
         guard !isRecording else { return }
         if DeviceInfo.freeBytes < Self.minFreeBytes {
-            notice = "空き容量が2GB未満のため録画できません"
+            notice = String(localized: "空き容量が2GB未満のため録画できません")
             return
         }
         notice = nil
@@ -238,7 +263,7 @@ final class AppModel: ObservableObject {
     private func fixTorch(_ s: inout RecSettings) {
         if s.torch, camera.option(s.deviceId)?.hasTorch != true { s.torch = false }
         // 高温のあいだはライトをつけない (つけている状態は thermalChanged で消す)
-        if s.torch, !settings.torch, isHot { s.torch = false; notice = "高温のためライトは使えません" }
+        if s.torch, !settings.torch, isHot { s.torch = false; notice = String(localized: "高温のためライトは使えません") }
     }
 
     var isCritical: Bool { thermal == .critical }
@@ -248,7 +273,7 @@ final class AppModel: ObservableObject {
         var refused = false
         if s.resolution == .k4, settings.resolution != .k4 { s.resolution = settings.resolution; refused = true }
         if s.fps > 30, s.fps > settings.fps { s.fps = settings.fps; refused = true }
-        if refused { lastError = "高温のため4K・60fpsは使えません" }
+        if refused { lastError = String(localized: "高温のため4K・60fpsは使えません") }
     }
 
     var isHot: Bool { thermal == .serious || thermal == .critical }
@@ -361,14 +386,14 @@ final class AppModel: ObservableObject {
             if was != .serious && was != .critical { thermalCardDismissed = false }
             if settings.torch {
                 update { $0.torch = false }
-                notice = "高温のためライトを消しました"
+                notice = String(localized: "高温のためライトを消しました")
             }
         }
         // .critical は自動で 1080p・30fps に下げて知らせる (SPEC 3.1)
         if t == .critical, was != .critical, canLowerQuality {
             lowerQuality()
             thermalCardDismissed = false
-            notice = "高温のため1080p・30fpsに下げました"
+            notice = String(localized: "高温のため1080p・30fpsに下げました")
         }
         if connected { server.sendJSON(statusJSON()) }
     }

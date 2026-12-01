@@ -1,0 +1,2 @@
+/* ローカルネットワークの許可の説明 (日本語) */
+"NSLocalNetworkUsageDescription" = "同じネットワークの iPhone の Mado クライアントにつなぐために使います。";

@@ -10,7 +10,7 @@ struct ConnectView: View {
             Theme.bg.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 20) {
-                    Header(subtitle: "PCにつないで使います")
+                    Header(subtitle: String(localized: "PCにつないで使います"))
                         .padding(.top, 40)
                         .padding(.bottom, 4)
 
@@ -37,7 +37,7 @@ struct ConnectView: View {
                     Card {
                         Text("つなぎ方").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
                         // USB はいつでも使える (PC が usbmuxd 経由でつなぐ)。待機中も通常の濃さで出す
-                        InfoRow(icon: "cable.connector", title: "USB", detail: "挿すだけで開始")
+                        InfoRow(icon: "cable.connector", title: "USB", detail: String(localized: "挿すだけで開始"))
                         InfoRow(icon: "wifi", title: "Wi-Fi", detail: wifiDetail) {
                             Button { sharing = true } label: {
                                 HStack(spacing: 6) {
@@ -54,7 +54,7 @@ struct ConnectView: View {
                         if let e = model.listenerError {
                             Text(e).font(.system(size: 13)).foregroundStyle(Theme.danger)
                         }
-                        Badge(text: "接続待ち", icon: "info.circle", fg: Theme.info, bg: Theme.infoSoft)
+                        Badge(text: String(localized: "接続待ち"), icon: "info.circle", fg: Theme.info, bg: Theme.infoSoft)
                     }
 
                     HStack {
@@ -86,7 +86,7 @@ struct ConnectView: View {
     }
 
     private var wifiDetail: String {
-        if let ip = model.wifiAddress { return "PCで \(ip) を入力" }
-        return "Wi-Fiにつないでください"
+        if let ip = model.wifiAddress { return String(localized: "PCで \(ip) を入力") }
+        return String(localized: "Wi-Fiにつないでください")
     }
 }

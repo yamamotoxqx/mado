@@ -31,6 +31,9 @@
   </div>
   <div id="msg">起動しています</div>
 <script>
+  // 言語は OS (WebView の言語) に合わせる。日本語以外は英語 (SPEC 9.2)
+  const EN = !/^ja\b/i.test(navigator.language || '');
+  if (EN) { document.documentElement.lang = 'en'; document.getElementById('msg').textContent = 'Starting…'; }
   // サーバー (sidecar) が 8080 で待ち受けを始めたら、ビューアーへ移る
   const URL_VIEWER = 'http://localhost:8080/';
   const t0 = Date.now();
@@ -42,7 +45,8 @@
       return;
     } catch { /* まだ */ }
     if (Date.now() - t0 > 15000) {
-      document.getElementById('msg').innerHTML = 'サーバーが起動しません。<br>ポート 8080 をほかのアプリが使っていないか確認してください。';
+      document.getElementById('msg').innerHTML = EN ? "Mado Server doesn't start.<br>Check that no other app is using port 8080."
+        : 'Mado サーバーが起動しません。<br>ポート 8080 をほかのアプリが使っていないか確認してください。';
     }
     setTimeout(tick, 300);
   }

@@ -2,6 +2,8 @@
 
 最終更新: 2026-12-01（Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
 
+> **呼び名**: iPhone のアプリを「**Mado クライアント**」（英語 Mado Client）、PC のアプリ（サーバーを含む）を「**Mado サーバー**」（Mado Server）と呼ぶ。これは**使う人から見た役割で、通信の向きとは逆**（通信では iPhone 側が WebSocket の待ち受け = 技術的なサーバーで、PC 側がつなぎに行く。4 章のプロトコルとコードの名前 `CameraServer` などはこのまま）。この設計書の「iPhone アプリ」は Mado クライアント、「PC アプリ」「サーバー」は Mado サーバーのこと。
+
 ## 1. 目的
 
 iPhone のカメラを、次の 2 つに同時に使う。
@@ -54,9 +56,10 @@ iPhone のカメラを、次の 2 つに同時に使う。
 ### 名前
 - 名前は **Mado**（英字で統一。カタカナ・ひらがな表記は使わない）。「iPhone Cam Relay」「CamRelay」の表記はすべて Mado に置き換える。
 - Xcode のターゲット・スキームは `Mado`、プロジェクトは `ios/Mado.xcodeproj`（XcodeGen で生成）。Bonjour は `_mado._tcp`、`hello` の `app` は `"mado-ios"`。
+- 呼び名（2026-12-02 決定）: iPhone のアプリは「Mado クライアント」/ "Mado Client"、PC のアプリ（サーバーを含む）は「Mado サーバー」/ "Mado Server"。ホーム画面・Dock・メニューバーに出るアプリの名前はどちらも「Mado」のまま。画面の文言で**相手側**を指すときはこの呼び名にし（例「iPhone で Mado クライアントを開いてください」、iPhone 側の「Mado サーバーを開く」）、**自分自身**を指すとき（「Mado を開く」「Mado について」「Mado を終了」）は「Mado」のまま。冒頭の注のとおり、通信の向きとは逆。
 - Bundle ID は `ios/Local.xcconfig` で各自が決める（例 `com.<自分の名前>.mado`）。一度決めたら変えない（App ID の増やしすぎを避けるため。12 章）。
 
-## 3. iPhone アプリ (ios/)
+## 3. iPhone アプリ = Mado クライアント (ios/)
 
 - 言語: Swift 5.10+ / SwiftUI。対象: iOS 17 以上（iPhone 11 で動くこと）。
 - プロジェクト: XcodeGen（`ios/project.yml`）。`.xcodeproj` は生成物として扱う。
@@ -248,7 +251,7 @@ JSON メッセージ:
   - usbmuxd につながらないとき（`ENOENT` / `ECONNREFUSED`）は `usb.missing` を立て、OS ごとの案内（`usb.help`。Windows は Apple Devices アプリ、Linux は usbmuxd のパッケージ）をビューアーとサーバーのログ（1 回だけ）に出す。Wi-Fi は使える。3 秒ごとに再試行するので、入れたあとは再起動不要。
   - iPhone が「このコンピュータを信頼」していないと usbmuxd が接続を断ることがある（信頼すれば次の再試行でつながる）。
 
-## 6. PC アプリ（Tauri）
+## 6. PC アプリ = Mado サーバー（Tauri）
 
 - **Tauri** のアプリに Node サーバーを同梱する（Node は単体実行ファイルにして Tauri の sidecar として起動）。Electron は重いので使わない。
 - Mado の画面に、ビューアー（`http://localhost:8080/`）をそのまま表示する。プレビュー・録画操作・設定・ファイル一覧はこの画面で完結する。
@@ -297,7 +300,7 @@ JSON メッセージ:
 - Mac アプリは、開発者の Mac では有料チームの **Developer ID Application** 証明書で署名する（公証はまだしない）。ID は環境変数 `APPLE_SIGNING_IDENTITY` か `desktop/Local.env`（Git 管理しない。例は `desktop/Local.env.example`）から渡し、`tauri.conf.json` には書かない。証明書が無い環境（ほかの人・CI）では ad-hoc 署名（`-`）でビルドする（`desktop/scripts/signing.mjs`）。
   - どちらでも bundle 全体を署名する（識別子 = Bundle ID、Info.plist も署名に結び付く）。リンカーが付ける署名だけだと、macOS のローカルネットワークの許可が効かず、Wi-Fi で iPhone につながらない（`EHOSTUNREACH`）。
   - sidecar（`mado-server`）も同じ ID で署名し、Hardened Runtime を有効にする。V8 の JIT のため `com.apple.security.cs.allow-jit` と `allow-unsigned-executable-memory` を付ける（`src-tauri/entitlements.plist`）。
-  - Info.plist に `NSLocalNetworkUsageDescription`「同じネットワークの iPhone の Mado につなぐために使います。」（`src-tauri/Info.plist`）。
+  - Info.plist に `NSLocalNetworkUsageDescription`「同じネットワークの iPhone の Mado クライアントにつなぐために使います。」（`src-tauri/Info.plist`。英語は `src-tauri/locales/en.lproj/InfoPlist.strings`）。
   - ad-hoc 署名はビルドのたびに身元が変わるので、ローカルネットワークの許可が出直すことがある。Developer ID なら続く。
 - 公証していないので、初回だけ OS の警告が出る:
   - Mac: 「開発元を確認できません」→ Finder で右クリック →「開く」、または システム設定 → プライバシーとセキュリティ →「このまま開く」。
@@ -385,7 +388,7 @@ JSON メッセージ:
 | 画面 | 画像 | いつ出るか |
 | --- | --- | --- |
 | 起動画面 | `MadoLaunch` / `MadoLaunchDark` | 毎回。背景 bg、中央にロゴ（96pt）と「Mado」。動きなし |
-| ようこそ | `MadoWelcome` | 初回のみ。しくみの図（iPhone で撮る → PC の Mado が受け取る → 録画 / Webカメラ）。「はじめる」→ 許可、「PCの準備を見る」→ 使い方 |
+| ようこそ | `MadoWelcome` | 初回のみ。しくみの図（iPhone で撮る → Mado サーバーが受け取る → 録画 / Webカメラ）。「はじめる」→ 許可、「PCの準備を見る」→ 使い方 |
 | はじめての許可 | `MadoPermission` | 初回。カメラ・マイク・ローカルネットワークの用途を先に見せ、「許可する」で iOS の確認を順に出す |
 | カメラが使えない | `MadoDenied` | カメラの許可が拒否されているとき。「設定を開く」で `UIApplication.openSettingsURLString` |
 | 接続待ち | `MadoConnect` / `MadoConnectDark` | 許可済みで PC とつながっていないとき |
@@ -420,7 +423,7 @@ JSON メッセージ:
 - 上で PC の種類（Mac / Windows / Linux）を選ぶと手順の文言が変わる。初期値は前回選んだもの。
 - PC の準備: ① PC に Mado を入れる ② 開く（初回の警告の越え方を OS 別に。6.2）③ iPhone とつなぐ（Windows は Apple Devices、Linux は usbmuxd が要る）。
 - 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。**URL は `Links.download`（`ios/Mado/UI/GuideViews.swift`）の仮の値**。配布ページができたら差し替える（TODO）。
-- Webカメラにする: Mac なら、Zoom などのカメラで「Mado」を選ぶだけ（PC の Mado の設定 →「この PC」で入れる。6.3）。Windows・Linux は OBS のブラウザソースに PC の Mado の URL → 仮想カメラ開始。
+- Webカメラにする: Mac なら、Zoom などのカメラで「Mado」を選ぶだけ（Mado サーバーの設定 →「この PC」で入れる。6.3）。Windows・Linux は OBS のブラウザソースに Mado サーバーの URL → 仮想カメラ開始。
 
 ## 9. PC ビューアー（public/viewer.*）
 
@@ -444,7 +447,7 @@ JSON メッセージ:
   - ライブ映像: 解像度（720p / 1080p / 4K）、fps（30 / 60）、ビットレート（「自動 (4Mbps)」など）、注意「Wi-Fi で途切れるときは 720p に。」、OBS に入れる URL とコピー。4K のときは 60 を薄く。録画中と Wi-Fi のときは 4K にできない。Wi-Fi で録画中は 1080p60 にできない。自動で下げているときは注意書きの前に「いつ元に戻るか」（3.4）。
   - PC アプリでは設定ウィンドウ（6 章）。ブラウザーでは別のウィンドウにせず、メイン画面の上に重ねて出す（中身は同じページを iframe で。`?overlay=1` で見出しと閉じるボタン。閉じるボタンか Esc で閉じる）。
 - **切断したとき**（`MadoViewerLost`）: そのページで一度でも映像が出たあとに iPhone と切れたら、canvas に最後のフレームを残し、ぼかして（blur 18px）少し暗くする。真ん中には「再接続中…」（小さなくるくると文字。黒の半透明の丸いチップ）だけ。接続バッジも「再接続中…」。操作バーは薄くして押せない（表示の回転と全画面は使える）。録画中だったなら左上の「録画中 00:12:34」は赤いまま進め続け（`startedAt` から）、録画カードの未送信も最後の値のまま出す。つながり直して最初の映像が届いたら 0.3 秒でぼかしを外す（届くまではチップ「映像を待っています…」）。30 秒たってもつながらなければ、ぼかした映像の上に接続待ちの案内を重ねる。OBS 用の画面（`?clean=1`）も同じようにぼかしたフレームを残すが、文字は出さない。一度もつながっていないときは今まで通りの接続待ちの画面。
-- 接続待ち: 映像の場所に「iPhone の Mado を開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は「見つかった iPhone」（mDNS。初めての iPhone の名前・IP と「つなぐ」。5 章）と、iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
+- 接続待ち: 映像の場所に「iPhone で Mado クライアントを開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は「見つかった iPhone」（mDNS。初めての iPhone の名前・IP と「つなぐ」。5 章）と、iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
 - WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は「このブラウザでは映像を表示できません」と出す。安全なコンテキストでない（http の IP アドレスで開いた）ときは「この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。」と出す。
 - 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（受け取った時点の時刻と `st`、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。2026-12-01 まではサーバー→ビューアーをデコードが終わった時点で測っていて、デコードの時間を二重に数えていた（直した。同じ遅れでも表示は約 1 デコード分小さくなる）。
   - 調査用: ビューアーは 5 秒ごとに内訳 `{total, lat, net, transit, decode, fps, size, where}` を `stats` で送り、サーバーは環境変数 `MADO_LOG_LATENCY=1` のときだけログに書く（`[遅れ]`。PC アプリの窓でも測れる。`open --env MADO_LOG_LATENCY=1 /Applications/Mado.app`）。`?debug=1` ならブラウザーのコンソールにも出す。
@@ -455,6 +458,21 @@ JSON メッセージ:
 - **キーボード**（`?clean=1` では無効。入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときも無効）: `R` = 録画開始 / 停止、`F` = 全画面の切替、`L` = ライト、`1`〜`4` = カメラ切替（操作バーの並び順）、`Esc` = 全画面の解除（ブラウザー）。**停止は誤操作防止の確認つき**: `R` を押すと「録画を止めますか？」が出て、もう一度 `R` か `Enter` で止める（「続ける」か `Esc`、5 秒で閉じる）。開始は確認なし。ボタンのクリックでの停止は確認なし。
 - 「レンズ切り替え: なめらか / すぐ」は iPhone の設定と PC の設定ウィンドウに置く（メイン画面には出さない。値は共有設定 `config.lensSwitch`）。
 - 「画質」と設定ウィンドウの「録画」には、要求した形式がそのカメラで使えないとき・実際の値が違うとき・背面レンズの切り替えがシームレスでないとき（`actual.seamless=false`）の注意を出す。
+
+### 9.1 言語（日本語と英語。2026-12-02）
+- 言語は **ja と en の 2 つ**。日本語以外の言語の人には英語を出す。英語も日本語と同じく短く（ボタンは Title Case、説明は文の形）。訳の一覧は `docs/strings-en.md`。
+- **PC（Mado サーバー）**: 設定ウィンドウの「この PC」に「言語: 自動 / 日本語 / English」（既定は自動）。サーバーが `data/app.json` の `lang`（`auto` / `ja` / `en`）に覚える。
+  - 変えるのは `/ws` の `setLang {lang}`（同じ PC からだけ）。サーバーは `server` メッセージの `lang` で知らせ、開いている画面（ビューアー・設定）は読み込み直す（OBS 用の `?clean=1` は文字が無いのでそのまま）。PC アプリは `/api/app/status` の `lang`（設定が自動なら OS の言語）を見て、アプリのメニュー・メニューバーのメニュー・設定の窓のタイトルを作り直す。
+  - ページの言語: サーバーは `/strings.js` の先頭に `window.MadoLangSetting`（設定）と `window.MadoAppLang`（設定が ja / en ならそれ、自動なら PC アプリが渡した OS の言語 `MADO_OS_LANG`。分からなければ null）を付けて返す。設定が ja / en ならそれ、自動なら PC アプリの中（`?app=1`）は `MadoAppLang`、ブラウザーは `navigator.language`。`<html lang>` も合わせる。
+  - サーバーが作る HTML（共有の URL の案内ページ）は、設定が自動なら `Accept-Language` の先頭（ja なら日本語、ほかは英語）。保存先を変えられないときの理由（PC アプリのダイアログ）は PC アプリの言語。
+  - サーバーからビューアーへのエラーは `error {key, vars, message}`（`key` を `public/strings.js` で訳す。`message` は日本語のまま残す）。Wi-Fi の「つながりません: …」は `native.errorKey {key, vars}`、USB の案内は `usb.helpKey`。ログは日本語のまま。iPhone が送るエラー（`native-status` の `error`）は iPhone の言語のまま出す。
+  - カメラの名前（超広角など）は iPhone が送る `label` ではなく、ID からこの画面の言語で出す（`cam.<id>`）。iPhone と PC の言語が違ってもそろう。
+  - 文言の置き場所: ビューアー・設定は `public/strings.js`（ja と en のキーは同じ。`npm run test:strings` が確かめる）、Mac アプリのメニュー・ダイアログ・メニューバーの文字は `desktop/src-tauri/src/main.rs` の `i18n` の表（OS の言語は Mac は `defaults read -g AppleLanguages`、Windows は `HKCU\Control Panel\International` の `LocaleName`、Linux は `LANG` など）。ローカルネットワークの許可の説明は `src-tauri/locales/*.lproj/InfoPlist.strings`（Info.plist に `CFBundleLocalizations` ja / en）。起動中の画面（`desktop/ui/index.html`）は WebView の言語。
+  - 設定ウィンドウは `?tab=rec|live|pc` で開くタブを決められる。
+- **iPhone（Mado クライアント）**: iOS の言語に従う。アプリの中には言語の選択を作らない（iOS の「設定 → Mado → 言語」で変えられる）。設定画面の下に「言語」の行（今の言語の名前）を置き、押すと iOS の設定の Mado のページを開く（`UIApplication.openSettingsURLString`）。
+  - String Catalog: `ios/Mado/Localizable.xcstrings`（元の言語は日本語。日本語の文字をそのままキーにする）と `ios/Mado/InfoPlist.xcstrings`（カメラ・マイク・ローカルネットワークの説明）。`Text` に変数で渡す文字は `String(localized:)`。`project.yml` は `developmentLanguage: ja`（knownRegions に en が入る）。
+  - DEBUG ビルドの起動引数 `-madoScreen welcome|permission|denied|connect|guide|camera|settings` でその画面を直接出せる（`-AppleLanguages "(en)"` と合わせてスクリーンショット用）。
+- 訳さないもの: Mado、iPhone、USB、Wi-Fi、OBS、解像度と fps の表記（1080p60 など）、ファイル名、コードのコメント、ログ、撮影情報の .json のキー。Mac のカメラの名前「Mado」もそのまま。
 
 ## 10. フェーズと完了条件
 

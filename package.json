@@ -8,7 +8,8 @@
     "test:native": "node test/native-sim.js",
     "test:usbmux": "node test/usbmux-sim.js",
     "test:http": "node test/http-sim.js",
-    "test:mdns": "node test/mdns-sim.js"
+    "test:mdns": "node test/mdns-sim.js",
+    "test:strings": "node test/strings-check.js"
   },
   "dependencies": {
     "ws": "^8.23.1"

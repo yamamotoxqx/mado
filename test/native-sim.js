@@ -256,7 +256,7 @@ async function waitFile(pred, ms = 15000) {
 
     // 下げる規則と注意書き: iPhone (Swift) とビューアー (JS) が全部の組み合わせで同じ答えか
     const vm = require('vm');
-    const ctx = { window: {} };
+    const ctx = { window: { MadoLangSetting: 'ja' }, location: { search: '' }, navigator: { language: 'ja' }, document: { documentElement: {} }, URLSearchParams };
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'public/strings.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'public/common.js'), 'utf8'), ctx);
     const Cj = ctx.window.CamCommon;
     const js = s => ({ live: Cj.liveState(s.q, { wifi: s.wifi, recording: s.rec, hot: s.hot }).quality, note: Cj.liveNote(s.q, { wifi: s.wifi, recording: s.rec, hot: s.hot }) });

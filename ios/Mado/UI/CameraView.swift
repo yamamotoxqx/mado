@@ -11,8 +11,8 @@ struct CameraView: View {
             VStack(spacing: 12) {
                 badges
                 if !model.connected {
-                    noticeCard(title: "接続が切れました",
-                               body: model.isRecording ? "録画は続行中。つながったら残りを送ります。" : "つながったら残りを送ります。")
+                    noticeCard(title: String(localized: "接続が切れました"),
+                               body: model.isRecording ? String(localized: "録画は続行中。つながったら残りを送ります。") : String(localized: "つながったら残りを送ります。"))
                 }
                 if model.showsThermalCard { thermalCard }
                 if let n = model.notice {
@@ -35,14 +35,14 @@ struct CameraView: View {
     private var badges: some View {
         HStack(spacing: 6) {
             if model.isRecording {
-                Badge(text: "録画中 \(model.recElapsed)", icon: "record.circle", fg: Theme.danger, bg: Theme.dangerSoft)
+                Badge(text: String(localized: "録画中 \(model.recElapsed)"), icon: "record.circle", fg: Theme.danger, bg: Theme.dangerSoft)
             } else {
-                Badge(text: "待機中")
+                Badge(text: String(localized: "待機中"))
             }
             if model.connected {
                 Badge(text: model.viaUSB ? "USB" : "Wi-Fi", icon: "checkmark", fg: Theme.ok, bg: Theme.okSoft)
             } else {
-                Badge(text: "再接続中", icon: "arrow.triangle.2.circlepath", fg: Theme.info, bg: Theme.infoSoft)
+                Badge(text: String(localized: "再接続中"), icon: "arrow.triangle.2.circlepath", fg: Theme.info, bg: Theme.infoSoft)
             }
             Badge(text: model.formatBadge)
         }
@@ -107,16 +107,16 @@ struct CameraView: View {
                           selection: Binding(get: { model.settings.deviceId }, set: { model.selectCamera($0) }))
             }
             HStack(spacing: 10) {
-                RoundIconButton(icon: model.settings.torch ? "bolt.fill" : "bolt", label: "ライト",
+                RoundIconButton(icon: model.settings.torch ? "bolt.fill" : "bolt", label: String(localized: "ライト"),
                                 enabled: model.currentCameraHasTorch, on: model.settings.torch) { model.toggleTorch() }
-                RoundIconButton(icon: "moon", label: "黒画面") { model.dim() }
+                RoundIconButton(icon: "moon", label: String(localized: "黒画面")) { model.dim() }
                 recordButton
-                RoundIconButton(icon: "gearshape", label: "設定") { model.showSettings = true }
+                RoundIconButton(icon: "gearshape", label: String(localized: "設定")) { model.showSettings = true }
             }
             HStack {
                 Text(footerLeft).monospacedDigit()
                 Spacer()
-                Text(!model.previewActive ? "ライブ映像なし" : model.liveNote ?? "ライブ映像 \(model.liveQuality.label)")
+                Text(!model.previewActive ? String(localized: "ライブ映像なし") : model.liveNote ?? String(localized: "ライブ映像 \(model.liveQuality.label)"))
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.muted)
@@ -130,7 +130,7 @@ struct CameraView: View {
         Button { model.toggleRecording() } label: {
             HStack(spacing: 10) {
                 Image(systemName: model.isRecording ? "square" : "circle").font(.system(size: 16, weight: .bold))
-                Text(model.isRecording ? "録画停止" : "録画開始").font(.system(size: 17, weight: .bold))
+                Text(model.isRecording ? String(localized: "録画停止") : String(localized: "録画開始")).font(.system(size: 17, weight: .bold))
             }
             .foregroundStyle(model.isRecording ? Theme.danger : Theme.onAccent)
             .frame(maxWidth: .infinity, minHeight: 52)
@@ -140,7 +140,7 @@ struct CameraView: View {
     }
 
     private var footerLeft: String {
-        if model.isRecording || model.pendingBytes > 0 { return "未送信 \(Fmt.megabytes(model.pendingBytes))" }
-        return "PCに保存します"
+        if model.isRecording || model.pendingBytes > 0 { return String(localized: "未送信 \(Fmt.megabytes(model.pendingBytes))") }
+        return String(localized: "PCに保存します")
     }
 }

@@ -170,17 +170,17 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             default: wide = 1; tele = f.first ?? 2   // builtInDualCamera (広角 + 望遠)
             }
             let pu = first(.builtInUltraWideCamera, .back), pw = first(.builtInWideAngleCamera, .back), pt = first(.builtInTelephotoCamera, .back)
-            if let u = ultra { add("back-ultrawide", "超広角", times(u / wide), v, zoom: u, phys: pu) }
-            add("back-wide", "広角", "1×", v, zoom: wide, phys: pw)
-            if let t = tele { add("back-tele", "望遠", times(t / wide), v, zoom: t, phys: pt) }
-            add("back-auto", "自動切替", "ズームで自動選択", v, zoom: wide, phys: pw)
+            if let u = ultra { add("back-ultrawide", String(localized: "超広角"), times(u / wide), v, zoom: u, phys: pu) }
+            add("back-wide", String(localized: "広角"), "1×", v, zoom: wide, phys: pw)
+            if let t = tele { add("back-tele", String(localized: "望遠"), times(t / wide), v, zoom: t, phys: pt) }
+            add("back-auto", String(localized: "自動切替"), String(localized: "ズームで自動選択"), v, zoom: wide, phys: pw)
         } else {
             // 自動切替カメラが無い機種 (背面が 1 つ) は単体カメラを使う
-            add("back-ultrawide", "超広角", "0.5×", first(.builtInUltraWideCamera, .back))
-            add("back-wide", "広角", "1×", first(.builtInWideAngleCamera, .back))
-            add("back-tele", "望遠", "2×", first(.builtInTelephotoCamera, .back))
+            add("back-ultrawide", String(localized: "超広角"), "0.5×", first(.builtInUltraWideCamera, .back))
+            add("back-wide", String(localized: "広角"), "1×", first(.builtInWideAngleCamera, .back))
+            add("back-tele", String(localized: "望遠"), "2×", first(.builtInTelephotoCamera, .back))
         }
-        add("front", "前面", "自撮り", first(.builtInWideAngleCamera, .front))
+        add("front", String(localized: "前面"), String(localized: "自撮り"), first(.builtInWideAngleCamera, .front))
         options = list.map { $0.0 }
         devices = Dictionary(uniqueKeysWithValues: list.map { ($0.0.id, $0.1) })
     }
@@ -232,7 +232,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     private func configure(_ s: RecSettings) {
         let id = devices[s.deviceId] != nil ? s.deviceId : (devices["back-wide"] != nil ? "back-wide" : options.first?.id ?? "")
-        guard var device = devices[id], let opt = option(id) else { report("カメラが見つかりません"); return }
+        guard var device = devices[id], let opt = option(id) else { report(String(localized: "カメラが見つかりません")); return }
         // 自動切替カメラで要求した形式が使えず、単体レンズなら使える → 単体レンズ (レンズ切替は入力の差し替えになる)
         var zoom = opt.zoom
         let mode = "\(s.resolution.rawValue)\(s.fps)"
@@ -253,7 +253,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             do {
                 let input = try AVCaptureDeviceInput(device: device)
                 if session.canAddInput(input) { session.addInput(input); videoInput = input; deviceChanged = true }
-            } catch { report("カメラを開けません: \(error.localizedDescription)") }
+            } catch { report(String(localized: "カメラを開けません: \(error.localizedDescription)")) }
         }
         if s.audio, audioInput == nil, let mic = AVCaptureDevice.default(for: .audio), let input = try? AVCaptureDeviceInput(device: mic), session.canAddInput(input) {
             session.addInput(input)
@@ -304,7 +304,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 }
             }
             device.unlockForConfiguration()
-        } catch { report("カメラの設定に失敗: \(error.localizedDescription)") }
+        } catch { report(String(localized: "カメラの設定に失敗: \(error.localizedDescription)")) }
 
         if deviceChanged || rotationCoordinator?.device != device { watchRotation(device) }
         configureConnection(s)
@@ -532,13 +532,13 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 part += 1
                 writer = SegmentWriter(recId: recId, part: part, width: w, height: h, fps: currentFps, settings: recSettings,
                                        audio: audioAvailable, info: fileInfo(width: w, height: h), outbox: outbox)
-                if writer == nil { report("録画を始められません") }
+                if writer == nil { report(String(localized: "録画を始められません")) }
                 writer?.appendVideo(sb)
                 logSnapshot()
             } else {
                 writer?.appendVideo(sb)
             }
-            if let e = writer?.error { report("録画エラー: \(e.localizedDescription)"); writer?.finish(); writer = nil }
+            if let e = writer?.error { report(String(localized: "録画エラー: \(e.localizedDescription)")); writer?.finish(); writer = nil }
         } else if output === audioOutput {
             writer?.appendAudio(sb)
         }
@@ -628,9 +628,9 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     static func lensName(_ d: AVCaptureDevice) -> String {
         switch d.deviceType {
-        case .builtInUltraWideCamera: return "超広角"
-        case .builtInTelephotoCamera: return "望遠"
-        case .builtInWideAngleCamera: return d.position == .front ? "前面" : "広角"
+        case .builtInUltraWideCamera: return String(localized: "超広角")
+        case .builtInTelephotoCamera: return String(localized: "望遠")
+        case .builtInWideAngleCamera: return d.position == .front ? String(localized: "前面") : String(localized: "広角")
         default: return d.localizedName
         }
     }
@@ -651,7 +651,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     @objc private func runtimeError(_ n: Notification) {
         let e = n.userInfo?[AVCaptureSessionErrorKey] as? AVError
-        report("カメラのエラー: \(e?.localizedDescription ?? "不明")")
+        report(String(localized: "カメラのエラー: \(e?.localizedDescription ?? String(localized: "不明"))"))
         outputQueue.async { self.splitPartLocked() }
         sessionQueue.asyncAfter(deadline: .now() + 1) { if !self.session.isRunning { self.session.startRunning() } }
     }

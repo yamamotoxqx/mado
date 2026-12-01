@@ -119,7 +119,7 @@ final class CameraServer {
                 case .ready:
                     DispatchQueue.main.async { self.onListenerError?(nil) }
                 case .failed(let e):
-                    DispatchQueue.main.async { self.onListenerError?("待ち受けに失敗: \(e.localizedDescription)") }
+                    DispatchQueue.main.async { self.onListenerError?(String(localized: "待ち受けに失敗: \(e.localizedDescription)")) }
                     self.listener?.cancel()
                     self.listener = nil
                     self.queue.asyncAfter(deadline: .now() + 2) { self.startListener() }
@@ -130,7 +130,7 @@ final class CameraServer {
             l.start(queue: queue)
             listener = l
         } catch {
-            DispatchQueue.main.async { self.onListenerError?("待ち受けに失敗: \(error.localizedDescription)") }
+            DispatchQueue.main.async { self.onListenerError?(String(localized: "待ち受けに失敗: \(error.localizedDescription)")) }
             queue.asyncAfter(deadline: .now() + 2) { self.startListener() }
         }
     }

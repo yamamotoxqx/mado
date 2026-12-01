@@ -4,6 +4,14 @@
 <dict>
 	<!-- Tauri が生成する Info.plist に足される。ローカルネットワークの許可の説明 (同じ Wi-Fi の iPhone につなぐ) -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>同じネットワークの iPhone の Mado につなぐために使います。</string>
+	<string>同じネットワークの iPhone の Mado クライアントにつなぐために使います。</string>
+	<!-- 日本語と英語 (SPEC 9.2)。訳は locales/*.lproj/InfoPlist.strings (tauri.conf.json の bundle.macOS.files で Resources に入れる) -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ja</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ja</string>
+		<string>en</string>
+	</array>
 </dict>
 </plist>

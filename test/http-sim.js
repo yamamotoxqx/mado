@@ -121,8 +121,8 @@ function viewerState(role = 'viewer') {
   ok(r.status === 403, `合言葉なしは 403 (${r.status})`);
   const s0 = await status();
   ok(s0.focusSeq === 0 && s0.recording === false && s0.connected === false, `状態: ${JSON.stringify(s0)}`);
-  r = await get('localhost', '/viewer?iphone=10.0.0.9');
-  ok(r.status === 200 && r.body.includes('Mado で開きました') && r.body.includes('iPhone (10.0.0.9)'), '案内ページを返す');
+  r = await get('localhost', '/viewer?iphone=10.0.0.9', { headers: { 'Accept-Language': 'ja,en;q=0.8' } });
+  ok(r.status === 200 && r.body.includes('Mado サーバーで開きました') && r.body.includes('iPhone (10.0.0.9)') && r.body.includes('lang="ja"'), '案内ページを返す');
   ok(r.body.includes(`http://localhost:${HTTP_PORT}/viewer?iphone=10.0.0.9&amp;here=1`), '「このブラウザーで開く」は &here=1 付き');
   st = await viewerState();
   ok(st.native.target === '10.0.0.9:8765', `Wi-Fi の接続先になった (${st.native.target})`);
@@ -130,8 +130,14 @@ function viewerState(role = 'viewer') {
   r = await get('localhost', '/viewer?iphone=<b>x');
   ok(r.status === 200 && !r.body.includes('<b>x') && r.body.includes('&lt;b&gt;x'), 'IP の欄はエスケープする');
   ok((await status()).focusSeq === 1, '形式の正しくない IP では窓を前に出さない');
+  {
+    const en = await get('localhost', '/viewer?iphone=10.0.0.9', { headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
+    ok(en.body.includes('Opened in Mado Server') && en.body.includes('lang="en"'), '案内ページ: ブラウザーが英語なら英語 (言語の設定が自動のとき)');
+    const sj = await get('localhost', '/strings.js');
+    ok(sj.status === 200 && /^window\.MadoLangSetting = "auto";/.test(sj.body) && sj.body.includes('window.MadoStrings'), '/strings.js の先頭に言語の設定');
+  }
   r = await get('localhost', '/viewer?iphone=10.0.0.9&here=1');
-  ok(r.status === 200 && !r.body.includes('Mado で開きました'), '&here=1 ならビューアーそのもの');
+  ok(r.status === 200 && !r.body.includes('Mado サーバーで開きました'), '&here=1 ならビューアーそのもの');
   if (lan.length) {
     r = await get(lan[0], '/viewer?iphone=10.0.0.9', { headers: { Host: `${lan[0]}:${HTTP_PORT}` } });
     ok(r.status === 302 && r.location.startsWith(`http://localhost:${HTTP_PORT}/viewer?`), 'IP で開いてもまず localhost へ');
@@ -166,6 +172,29 @@ function viewerState(role = 'viewer') {
   ok(st.recDir === newDir, `ビューアーの recDir も変わる (${st.recDir})`);
   const prefs = JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'app.json'), 'utf8'));
   ok(prefs.recDir === newDir, 'data/app.json に覚える');
+
+  console.log('\n[4b] 言語の設定 (SPEC 9.1)');
+  await new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'settings' })));
+    let sent = false;
+    ws.on('message', (d, bin) => {
+      if (bin) return;
+      const m = JSON.parse(d);
+      if (m.type === 'server' && !sent) { sent = true; ws.send(JSON.stringify({ type: 'setLang', lang: 'en' })); }
+      else if (m.type === 'server' && m.lang === 'en') { ws.close(); resolve(); }
+    });
+    ws.on('error', reject);
+    setTimeout(() => reject(new Error('timeout')), 3000);
+  });
+  ok((await status()).lang === 'en' && (await status()).langSetting === 'en', '/api/app/status の lang が en (メニューを作り直す合図)');
+  r = await get('localhost', '/strings.js');
+  ok(r.body.startsWith('window.MadoLangSetting = "en";'), '/strings.js の言語の設定も en');
+  await sleep(100);
+  const prefs2 = JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'app.json'), 'utf8'));
+  ok(prefs2.lang === 'en' && prefs2.recDir === newDir, 'data/app.json に lang を覚える (保存先も残る)');
+  r = await get('127.0.0.1', '/api/app/rec-dir', { method: 'POST', headers: { ...json, 'X-Mado-Token': TOKEN }, body: JSON.stringify({ dir: 'relative/path' }) });
+  ok(r.status === 409 && JSON.parse(r.body).error === 'Invalid folder', `保存先のエラーもアプリの言語で (${r.body})`);
 
   console.log('\n[5] 新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)');
   const cfgAfter = await new Promise((resolve, reject) => {

@@ -55,6 +55,9 @@ window.CamCommon = (() => {
     t._placed = true;
   }
 
+  // カメラの名前はこの画面の言語で (iPhone が送る label は iPhone の言語のため)。知らない ID なら iPhone の label
+  function camLabel(c) { return T.msg('cam.' + c.id, null, c.label || c.id); }
+
   function resLabel(w, h) { const s = Math.min(w, h); return s >= 2160 ? '4K' : s ? `${s}p` : '—'; }
   const RES_LABEL = { '720p': '720p', '1080p': '1080p', '4k': '4K' };
   function webcamLabel(q) { return String(q || '').replace(/^4k/, '4K'); }
@@ -92,7 +95,7 @@ window.CamCommon = (() => {
     const curCam = (cams || []).find(c => c.id === (st.camera || cfg.nativeDeviceId));
     const want = `${cfg.resolution}${cfg.fps}`;
     const label = `${RES_LABEL[cfg.resolution] || cfg.resolution} · ${cfg.fps}fps`;
-    if (curCam && Array.isArray(curCam.modes) && curCam.modes.length && !curCam.modes.includes(want)) warn.push(T('warn.unsupported', { cam: curCam.label, mode: label }));
+    if (curCam && Array.isArray(curCam.modes) && curCam.modes.length && !curCam.modes.includes(want)) warn.push(T('warn.unsupported', { cam: camLabel(curCam), mode: label }));
     const a = st.actual || {};
     const wantShort = { '720p': 720, '1080p': 1080, '4k': 2160 }[cfg.resolution];
     if (a.width && (Math.min(a.width, a.height) !== wantShort || Math.round(a.frameRate || 0) !== cfg.fps)) {
@@ -112,5 +115,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, modeWarnings, copyText };
+  return { camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, modeWarnings, copyText };
 })();

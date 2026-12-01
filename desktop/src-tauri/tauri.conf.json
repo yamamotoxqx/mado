@@ -15,7 +15,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "Video",
     "copyright": "",
     "icon": [
@@ -25,7 +28,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/mado-server"],
+    "externalBin": [
+      "binaries/mado-server"
+    ],
     "resources": {
       "../../public/": "public/"
     },
@@ -33,7 +38,11 @@
       "minimumSystemVersion": "12.0",
       "signingIdentity": null,
       "hardenedRuntime": true,
-      "entitlements": "entitlements.plist"
+      "entitlements": "entitlements.plist",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "./locales/en.lproj/InfoPlist.strings",
+        "Resources/ja.lproj/InfoPlist.strings": "./locales/ja.lproj/InfoPlist.strings"
+      }
     }
   }
 }

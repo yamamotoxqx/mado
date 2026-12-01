@@ -14,17 +14,17 @@ enum GuideOS: String, CaseIterable {
     /// ② 開く (初回の警告の越え方。SPEC 6.2)
     var openHint: String {
         switch self {
-        case .mac: return "初回は右クリック →「開く」"
-        case .windows: return "初回は「詳細情報」→「実行」"
-        case .linux: return "AppImageは実行権限をつけて開く"
+        case .mac: return String(localized: "初回は右クリック →「開く」")
+        case .windows: return String(localized: "初回は「詳細情報」→「実行」")
+        case .linux: return String(localized: "AppImageは実行権限をつけて開く")
         }
     }
     /// ③ iPhoneとつなぐ
     var connectHint: String {
         switch self {
-        case .mac: return "USBは挿すだけ。Wi-Fiは同じネットワークに"
-        case .windows: return "USBは Apple Devices アプリが必要。Wi-Fiは同じネットワークに"
-        case .linux: return "USBは usbmuxd が必要。Wi-Fiは同じネットワークに"
+        case .mac: return String(localized: "USBは挿すだけ。Wi-Fiは同じネットワークに")
+        case .windows: return String(localized: "USBは Apple Devices アプリが必要。Wi-Fiは同じネットワークに")
+        case .linux: return String(localized: "USBは usbmuxd が必要。Wi-Fiは同じネットワークに")
         }
     }
 }
@@ -45,18 +45,18 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(spacing: 16) {
-                        Header(subtitle: "iPhoneを、PCの高画質カメラに")
+                        Header(subtitle: String(localized: "iPhoneを、PCの高画質カメラに"))
                             .padding(.top, 40)
                             .padding(.bottom, 8)
                         Card {
                             Text("しくみ").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
-                            step(icon: "iphone", title: "iPhoneで撮る", detail: "このアプリ")
+                            step(icon: "iphone", title: String(localized: "iPhoneで撮る"), detail: String(localized: "このアプリ"))
                             arrow
-                            step(icon: "desktopcomputer", title: "PCのMadoが受け取る", detail: "USBかWi-Fi。PCにアプリを入れて使います")
+                            step(icon: "desktopcomputer", title: String(localized: "Mado サーバーが受け取る"), detail: String(localized: "USBかWi-Fi。PCに Mado サーバーを入れて使います"))
                             arrow
                             HStack(alignment: .top, spacing: 10) {
-                                tile(icon: "play.rectangle", title: "録画", detail: "最大4K・60fpsでPCに保存")
-                                tile(icon: "video", title: "Webカメラ", detail: "OBS経由でZoomなどに")
+                                tile(icon: "play.rectangle", title: String(localized: "録画"), detail: String(localized: "最大4K・60fpsでPCに保存"))
+                                tile(icon: "video", title: String(localized: "Webカメラ"), detail: String(localized: "OBS経由でZoomなどに"))
                             }
                         }
                         Text("録画はiPhoneに残りません。ネットにも送りません")
@@ -67,7 +67,7 @@ struct WelcomeView: View {
                     .padding(.horizontal, 16)
                 }
                 VStack(spacing: 18) {
-                    PrimaryButton(title: "はじめる") { model.finishWelcome() }
+                    PrimaryButton(title: String(localized: "はじめる")) { model.finishWelcome() }
                     Button { model.showGuide = true } label: {
                         Text("PCの準備を見る").font(.system(size: 15, weight: .bold)).underline().foregroundStyle(Theme.muted)
                     }
@@ -139,9 +139,9 @@ struct GuideView: View {
 
                     Card {
                         Text("PCの準備").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
-                        row(1, "PCにMadoを入れる", "下のボタンでリンクをPCに送る")
-                        row(2, "Madoを開く", model.guideOS.openHint)
-                        row(3, "iPhoneとつなぐ", model.guideOS.connectHint)
+                        row(1, String(localized: "PCに Mado サーバーを入れる"), String(localized: "下のボタンでリンクをPCに送る"))
+                        row(2, String(localized: "Mado サーバーを開く"), model.guideOS.openHint)
+                        row(3, String(localized: "iPhoneとつなぐ"), model.guideOS.connectHint)
                         Button { sharing = true } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold))
@@ -159,12 +159,12 @@ struct GuideView: View {
                         Text("Webカメラにする").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink)
                         // Mac は Mado のカメラ (PC の Mado の設定 → この PC → Mac のカメラ)。Windows・Linux は OBS (SPEC 8.4)
                         Text(model.guideOS == .mac
-                             ? "Macなら、ZoomなどのカメラでMadoを選ぶだけ（PCのMadoの設定 →「この PC」で入れる）。Windows・LinuxはOBS"
-                             : "OBSのブラウザソースにPCのMadoのURLを入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ")
+                             ? String(localized: "Macなら、ZoomなどのカメラでMadoを選ぶだけ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS")
+                             : String(localized: "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ"))
                             .font(.system(size: 16)).foregroundStyle(Theme.muted)
                     }
 
-                    Text("PCのMadoは無料。ネットには送りません")
+                    Text("Mado サーバーは無料。ネットには送りません")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 8)

@@ -16,6 +16,7 @@ const IN_APP = params.get('app') === '1';
 const MAC_CAMERA = IN_APP && params.get('mac') === '1';
 const OVERLAY = params.get('overlay') === '1';
 T.apply();
+document.title = T("settings");
 
 const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', info: {},
   vcam: { state: params.get('vcam') || 'unknown', busy: false, errorSeq: 0 } };
@@ -47,9 +48,9 @@ function connect() {
     if (typeof e.data !== 'string') return;
     const m = JSON.parse(e.data);
     if (m.type === 'welcome' || m.type === 'config') S.config = m.config;
-    else if (m.type === 'server') S.server = m;
+    else if (m.type === 'server') { S.server = m; T.watch(m.lang); }
     else if (m.type === 'native-status') S.native = m.status;
-    else if (m.type === 'error') toast(m.message, 'err');
+    else if (m.type === 'error') toast(T.msg(m.key, m.vars, m.message), 'err');
     render();
   };
   ws.onclose = () => { S.native = null; setTimeout(connect, 1500); };
@@ -118,7 +119,7 @@ function render() {
   if (ls._auto !== lauto) { ls._auto = lauto; C.fillSelect(ls, lrates, cfg.liveBitrate || 0); }
   if (document.activeElement !== ls) ls.value = String(cfg.liveBitrate || 0);
   const back = C.liveNote(q, lstate);
-  $('liveNote').textContent = (back ? back + '。' : '') + T('s.liveNote');
+  $('liveNote').textContent = (back ? back + (T.lang === 'ja' ? '。' : '. ') : '') + T('s.liveNote');
 
   // ---- この PC (アプリのときだけ)
   if (IN_APP) {
@@ -127,6 +128,9 @@ function render() {
     $('changeDir').disabled = busy;
     $('dirNote').classList.toggle('hidden', !busy);
     $('loginSw').setAttribute('aria-checked', String(S.login));
+    // 言語 (SPEC 9.1)。変えるとサーバーが覚え、開いている画面はすべて読み込み直す。アプリのメニューも作り直す
+    const langNow = S.server.lang || T.setting;
+    C.segment($('langSeg'), [['auto', T('lang.auto')], ['ja', T('lang.ja')], ['en', T('lang.en')]], langNow, v => send({ type: 'setLang', lang: v }), false);
     if (MAC_CAMERA) renderVcam();
   }
 }
@@ -187,6 +191,7 @@ fetch('/api/info').then(r => r.json()).then(info => {
 
 let first = 'rec';
 try { const t = sessionStorage.getItem('mado.settingsTab'); if (t && TABS.some(x => x[0] === t)) first = t; } catch { /* noop */ }
+if (params.get('tab') && TABS.some(x => x[0] === params.get('tab'))) first = params.get('tab');   // ?tab=pc などで開くタブを決める
 window.addEventListener('resize', () => { for (const b of document.querySelectorAll('.seg')) b.querySelector('.thumb') && (b.querySelector('.thumb')._placed = false); render(); });
 connect();
 pickTab(first);
