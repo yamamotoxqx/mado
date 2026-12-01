@@ -165,6 +165,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// フィードバックのフォーム (事前入力つき)。フォームが未設定なら nil (行を出さない。SPEC 9.3)
+    var feedbackURL: URL? {
+        Links.feedbackURL(app: "iPhone \(DeviceInfo.versionLabel)", device: DeviceInfo.feedbackDevice,
+                          connection: connected ? (viaUSB ? "USB" : "Wi-Fi") : String(localized: "未接続"))
+    }
+
     func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }

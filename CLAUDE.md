@@ -15,6 +15,7 @@ public/              ブラウザ側
   strings.js         画面の文言 (ja と en。キーは同じにする。SPEC 9.1)
   viewer.css         ビューアーの見た目 (Kasane すみ)
   common.js          ビューアーと設定の小さな共通関数 (セグメント・ビットレートの目安など)
+  links.js           サイト・プライバシー・GitHub・フィードバックのフォームの値 (iOS の Links.swift・main.rs の mod links と同じ値。SPEC 9.3)
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。src-tauri/ (Rust。sysext/ は Mac のカメラを入れる・外す Swift)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
   camera-extension/  Mac のカメラ「Mado」(CoreMediaIO Camera Extension、Swift)。XcodeGen の project.yml。SPEC 6.3

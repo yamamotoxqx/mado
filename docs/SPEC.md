@@ -474,6 +474,18 @@ JSON メッセージ:
   - DEBUG ビルドの起動引数 `-madoScreen welcome|permission|denied|connect|guide|camera|settings` でその画面を直接出せる（`-AppleLanguages "(en)"` と合わせてスクリーンショット用）。
 - 訳さないもの: Mado、iPhone、USB、Wi-Fi、OBS、解像度と fps の表記（1080p60 など）、ファイル名、コードのコメント、ログ、撮影情報の .json のキー。Mac のカメラの名前「Mado」もそのまま。
 
+### 9.3 フィードバック（2026-12-02）
+- iPhone・Mac アプリ・ブラウザーの設定から「フィードバックを送る」で Google フォームを開く。フォームの ID と項目の番号は 3 か所に同じ値で置く: `public/links.js`（`feedbackForm`・`feedbackEntries`）、`ios/Mado/Util/Links.swift`、`desktop/src-tauri/src/main.rs` の `mod links`（`npm run test:strings` が同じか確かめる）。**空のあいだは「フィードバックを送る」を出さない**（今は空。値を入れるだけで出る）。
+- フォームは「事前入力した URL」（`https://docs.google.com/forms/d/e/<ID>/viewform?usp=pp_url&entry.<A>=…&entry.<B>=…&entry.<C>=…`）。アプリが入れるのは 3 つだけ:
+  - アプリ: `iPhone 1.0.0 (12)` / `Mac 1.0.0 (12)` / ブラウザーは `Browser · Mado Server 1.0.0 (12)`
+  - 端末: `iPhone12,1 · iOS 18.1 · ja` / `macOS 15.1 · arm64 · ja`（ブラウザーは `macOS · en` のように OS と言語だけ）
+  - つなぎ方: `USB` / `Wi-Fi` / `未接続`（英語は `Not connected`）。PC 側は `USB · iPhone12,1` のように相手の機種（`hello.model`）も
+  - 名前・IP アドレス・端末名（「山本の iPhone」など）は入れない。
+- iPhone: 設定の下の方に「フィードバックを送る」の行。押すと `SFSafariViewController`（SafariServices）でアプリの中に開く。
+- Mac アプリ: アプリのメニュー「Mado」の「設定…」の下に「フィードバックを送る…」。いつものブラウザーで開く。設定ウィンドウの足元（9.2）のリンク `/app/feedback` も同じ（アプリが横取りし、`/api/app/status` の接続と機種から事前入力する）。
+- ブラウザーの設定: 足元のリンクから、`links.js` の `feedbackUrl()` で作った URL を新しいタブで開く。
+- アプリ自身は何も送らない（送るのはフォームを開いた人が書いた内容だけ）ので、App Store のプライバシーの答え（データを収集しない）は変えない。サイト（`site/mado`）のプライバシーに「フィードバックのフォームに書いた内容は、返事と改善のためだけに Google フォームで受け取ります」（英語も）。
+
 ## 10. フェーズと完了条件
 
 | # | 内容 | 完了条件 |

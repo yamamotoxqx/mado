@@ -79,6 +79,7 @@ fn main() {
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "app-quit" => request_quit(app),
             "app-settings" => open_settings(app),
+            "app-feedback" => open_feedback(app),
             _ => {}
         })
         .setup(|app| {
@@ -370,6 +371,15 @@ fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
             std::thread::spawn(move || open_settings(&app));
         }
         "/app/pick-rec-dir" => pick_rec_dir(&app),
+        // 設定の足元のリンク (サイト・プライバシー・GitHub・ライセンス) はいつものブラウザーで。フィードバックは事前入力して
+        "/app/feedback" => open_feedback(&app),
+        "/app/open-url" => {
+            if let Some((_, u)) = url.query_pairs().find(|(k, _)| k == "u") {
+                if links::allowed(&u) {
+                    let _ = app.opener().open_url(u.to_string(), None::<&str>);
+                }
+            }
+        }
         "/app/login" => {
             let on = url.query_pairs().any(|(k, v)| k == "on" && v == "1");
             set_login(&app, on);
@@ -501,10 +511,13 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let sep = || PredefinedMenuItem::separator(app);
     let quit = MenuItem::with_id(app, "app-quit", tr("quit_app"), true, Some("CmdOrCtrl+Q"))?;
     let settings = MenuItem::with_id(app, "app-settings", tr("settings"), true, Some("CmdOrCtrl+,"))?;
+    // フィードバック (フォームが未設定のあいだは出さない。SPEC 9.3)
+    let feedback = MenuItem::with_id(app, "app-feedback", tr("feedback"), true, None::<&str>)?;
     let mado = Submenu::with_items(app, "Mado", true, &[
         &PredefinedMenuItem::about(app, Some(tr("about")), None)?,
         &sep()?,
         &settings,
+        &feedback,
         &sep()?,
         &PredefinedMenuItem::hide(app, Some(tr("hide")))?,
         &PredefinedMenuItem::hide_others(app, Some(tr("hide_others")))?,
@@ -527,7 +540,41 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &sep()?,
         &PredefinedMenuItem::close_window(app, Some(tr("close")))?,
     ])?;
+    if !links::feedback_ready() {
+        mado.remove(&feedback)?;
+    }
     Menu::with_items(app, &[&mado, &edit, &window])
+}
+
+/// フィードバックのフォームを、いつものブラウザーで開く (事前入力: アプリ・端末・つなぎ方。名前・IP・端末名は入れない)
+fn open_feedback(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let v = api(&app, "GET", "/api/app/status");
+        let lang = *app.state::<AppState>().lang.lock().unwrap();
+        let conn = match v.as_ref() {
+            Some(v) if v["connected"].as_bool() == Some(true) => {
+                let via = if v["transport"].as_str() == Some("usb") { "USB" } else { "Wi-Fi" };
+                match v["model"].as_str() {
+                    Some(m) if !m.is_empty() => format!("{via} · {m}"),
+                    _ => via.to_string(),
+                }
+            }
+            _ => i18n::tr(lang, "not_connected").to_string(),
+        };
+        let app_label = format!("{} {}", links::platform_name(), version_label(&app));
+        let device = format!("{} · {} · {lang}", links::os_label(), std::env::consts::ARCH);
+        if let Some(url) = links::feedback_url(&app_label, &device, &conn) {
+            let _ = app.opener().open_url(url, None::<&str>);
+        }
+    });
+}
+
+/// 「1.0.0 (12)」。tauri.conf.json の version と bundle.macOS.bundleVersion (SPEC 9.2)
+fn version_label(app: &AppHandle) -> String {
+    let v = app.package_info().version.to_string();
+    let b = app.config().bundle.macos.bundle_version.clone().unwrap_or_else(|| "0".into());
+    format!("{v} ({b})")
 }
 
 /// 言語が変わったとき: アプリのメニュー・メニューバーのメニュー・設定の窓のタイトルを作り直す
@@ -1084,6 +1131,8 @@ mod i18n {
         ("settings_title", "設定", "Settings"),
         ("pick_dir", "保存先を選ぶ", "Choose Folder"),
         ("dir_fail", "保存先を変えられません", "Can't Change the Folder"),
+        ("feedback", "フィードバックを送る…", "Send Feedback…"),
+        ("not_connected", "未接続", "Not connected"),
     ];
 
     pub fn tr(lang: &str, key: &str) -> &'static str {
@@ -1161,6 +1210,88 @@ mod i18n {
             }
             assert_eq!(tr("en", "quit"), "Quit");
             assert_eq!(tr("ja", "quit"), "終了");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 外へのリンクとフィードバック (SPEC 9.3)
+// 値は public/links.js・ios/Mado/Util/Links.swift と同じ (npm run test:strings が確かめる)
+
+mod links {
+    pub const SITE: &str = "https://mado.yam.im/";
+    pub const PRIVACY: &str = "https://mado.yam.im/#privacy";
+    pub const GITHUB: &str = "https://github.com/yamamotoxqx/mado";
+    pub const LICENSE: &str = "https://github.com/yamamotoxqx/mado/blob/main/LICENSE";
+    /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
+    pub const REPO_PUBLIC: bool = false;
+    /// Google フォームの「事前入力した URL」の ID。空のあいだは「フィードバックを送る」を出さない
+    pub const FEEDBACK_FORM: &str = "";
+    /// 事前入力の項目の番号 (entry.<番号>): アプリ・端末・つなぎ方
+    pub const FEEDBACK_ENTRY_APP: &str = "";
+    pub const FEEDBACK_ENTRY_DEVICE: &str = "";
+    pub const FEEDBACK_ENTRY_CONNECTION: &str = "";
+
+    pub fn feedback_ready() -> bool {
+        !FEEDBACK_FORM.is_empty() && !FEEDBACK_ENTRY_APP.is_empty() && !FEEDBACK_ENTRY_DEVICE.is_empty() && !FEEDBACK_ENTRY_CONNECTION.is_empty()
+    }
+
+    fn enc(s: &str) -> String {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    }
+
+    pub fn feedback_url(app: &str, device: &str, conn: &str) -> Option<String> {
+        feedback_url_with(FEEDBACK_FORM, [FEEDBACK_ENTRY_APP, FEEDBACK_ENTRY_DEVICE, FEEDBACK_ENTRY_CONNECTION], app, device, conn)
+    }
+
+    fn feedback_url_with(form: &str, e: [&str; 3], app: &str, device: &str, conn: &str) -> Option<String> {
+        if form.is_empty() || e.iter().any(|x| x.is_empty()) {
+            return None;
+        }
+        Some(format!(
+            "https://docs.google.com/forms/d/e/{}/viewform?usp=pp_url&entry.{}={}&entry.{}={}&entry.{}={}",
+            enc(form), e[0], enc(app), e[1], enc(device), e[2], enc(conn)
+        ))
+    }
+
+    /// 設定のページから開いてよい URL (足元のリンクだけ)
+    pub fn allowed(u: &str) -> bool {
+        [SITE, PRIVACY, LICENSE].contains(&u) || (REPO_PUBLIC && u == GITHUB)
+    }
+
+    pub fn platform_name() -> &'static str {
+        if cfg!(target_os = "macos") { "Mac" } else if cfg!(target_os = "windows") { "Windows" } else { "Linux" }
+    }
+
+    /// 「macOS 15.1」など
+    pub fn os_label() -> String {
+        #[cfg(target_os = "macos")]
+        {
+            let v = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            return format!("macOS {v}").trim().to_string();
+        }
+        #[allow(unreachable_code)]
+        platform_name().to_string()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn feedback_url_is_built_only_when_set() {
+            assert_eq!(feedback_url_with("", ["1", "2", "3"], "a", "b", "c"), None);
+            assert_eq!(feedback_url_with("F", ["1", "", "3"], "a", "b", "c"), None);
+            assert_eq!(
+                feedback_url_with("F", ["1", "2", "3"], "Mac 1.0.0 (12)", "macOS 15.1 · arm64 · ja", "USB · iPhone12,1").unwrap(),
+                "https://docs.google.com/forms/d/e/F/viewform?usp=pp_url&entry.1=Mac%201.0.0%20%2812%29&entry.2=macOS%2015.1%20%C2%B7%20arm64%20%C2%B7%20ja&entry.3=USB%20%C2%B7%20iPhone12%2C1"
+            );
+            assert!(allowed(SITE) && allowed(PRIVACY) && !allowed("https://example.com/"));
         }
     }
 }

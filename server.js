@@ -448,7 +448,7 @@ function appStatus() {
   const writing = [...recordings.values()].some(r => !r.closed);
   const i = native.info();
   return {
-    connected: native.connected, device: i.device, transport: i.transport,
+    connected: native.connected, device: i.device, model: i.model || null, transport: i.transport,
     recording: !!rec || writing, startedAt: rec ? rec.startedAt || null : null, focusSeq: appFocusSeq,
     lang: appLang(), langSetting: LANG_SETTING,
     vcam: { active: vcamActive() },

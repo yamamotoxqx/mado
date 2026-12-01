@@ -6,6 +6,7 @@ struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var showGuide = false
+    @State private var safariURL: IdentifiedURL?
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -105,6 +106,10 @@ struct SettingsSheet: View {
                     .padding(.top, 12)
                 // 言語 (iOS の設定の Mado のページで変える。アプリの中には選択を作らない。SPEC 9.1)
                 linkRow(icon: "globe", title: String(localized: "言語"), trailing: currentLanguageName, external: true) { model.openSettings() }
+                // フィードバック (フォームが未設定のあいだは出さない。アプリの中の Safari で開く。SPEC 9.3)
+                if let url = model.feedbackURL {
+                    linkRow(icon: "bubble.left", title: String(localized: "フィードバックを送る")) { safariURL = IdentifiedURL(url: url) }
+                }
 
                 Text("Mado \(DeviceInfo.appVersion)").font(.system(size: 12)).foregroundStyle(Theme.muted).padding(.top, 4)
             }
@@ -116,6 +121,7 @@ struct SettingsSheet: View {
         .presentationDetents([.medium, .large])
         .presentationCornerRadius(Theme.r28)
         .sheet(isPresented: $showGuide) { GuideView().environmentObject(model) }
+        .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
     }
 
     /// 今アプリが使っている言語の名前 (日本語 / English)

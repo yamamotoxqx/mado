@@ -185,6 +185,8 @@
 | `settings_title` | 設定 | Settings |
 | `pick_dir` | 保存先を選ぶ | Choose Folder |
 | `dir_fail` | 保存先を変えられません | Can't Change the Folder |
+| `feedback` | フィードバックを送る… | Send Feedback… |
+| `not_connected` | 未接続 | Not connected |
 
 ## iPhone (ios/Mado/Localizable.xcstrings)
 
@@ -253,6 +255,7 @@
 | ズームで自動選択 | Chosen by zoom |
 | タップで戻る | Tap to return |
 | ダウンロードリンクを送る | Send Download Link |
+| フィードバックを送る | Send Feedback |
 | フレームレート | Frame rate |
 | マイク | Microphone |
 | ライト | Light |
@@ -287,6 +290,7 @@
 | 有線で録画していないときに %@ に戻ります | Back to %@ when wired and not recording |
 | 有線にすると %@ に戻ります | Back to %@ when wired |
 | 望遠 | Telephoto |
+| 未接続 | Not connected |
 | 未送信 %@ | Pending %@ |
 | 標準 | Standard |
 | 横向き | Landscape |

@@ -1,12 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// リンク (SPEC 8.4)
-enum Links {
-    // TODO: 配布ページ (GitHub Releases) がまだ無いので仮の URL。ページができたら本物に差し替える。
-    static let download = URL(string: "https://github.com/OWNER/mado/releases")!
-}
-
 /// 使い方で選ぶ PC の種類 (SPEC 8.4)
 enum GuideOS: String, CaseIterable {
     case mac, windows, linux

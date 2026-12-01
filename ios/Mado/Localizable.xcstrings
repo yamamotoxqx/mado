@@ -610,6 +610,16 @@
         }
       }
     },
+    "フィードバックを送る" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send Feedback"
+          }
+        }
+      }
+    },
     "フレームレート" : {
       "localizations" : {
         "en" : {
@@ -946,6 +956,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Telephoto"
+          }
+        }
+      }
+    },
+    "未接続" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected"
           }
         }
       }

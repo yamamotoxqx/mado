@@ -68,5 +68,26 @@ for (const f of ['Localizable', 'InfoPlist']) {
   ok(!raw.length, `iPhone の日本語の文字がすべてカタログを通る${raw.length ? ': ' + raw.join(' / ') : ''}`);
 }
 
+// リンクとフィードバックのフォームの値が 3 か所 (public/links.js・iOS の Links.swift・Rust の mod links) で同じ (SPEC 9.3)
+{
+  const lctx = { window: {}, URLSearchParams };
+  vm.runInNewContext(fs.readFileSync(path.join(PUB, 'links.js'), 'utf8'), lctx);
+  const L = lctx.window.MadoLinks;
+  const js = [L.site, L.privacy, L.github, L.license, String(L.repoPublic), L.feedbackForm, L.feedbackEntries.app, L.feedbackEntries.device, L.feedbackEntries.connection];
+  const sw = fs.readFileSync(path.join(__dirname, '..', 'ios/Mado/Util/Links.swift'), 'utf8');
+  const sv = n => { const m = new RegExp(`static let ${n} = "?([^"\\n]*)"?`).exec(sw); return m ? m[1] : '(無い)'; };
+  const swift = ['site', 'privacy', 'github', 'license', 'repoPublic', 'feedbackForm', 'feedbackEntryApp', 'feedbackEntryDevice', 'feedbackEntryConnection'].map(sv);
+  const rs = fs.readFileSync(path.join(__dirname, '..', 'desktop/src-tauri/src/main.rs'), 'utf8');
+  const rv = n => { const m = new RegExp(`pub const ${n}: [^=]+= "?([^";]*)"?;`).exec(rs); return m ? m[1] : '(無い)'; };
+  const rust = ['SITE', 'PRIVACY', 'GITHUB', 'LICENSE', 'REPO_PUBLIC', 'FEEDBACK_FORM', 'FEEDBACK_ENTRY_APP', 'FEEDBACK_ENTRY_DEVICE', 'FEEDBACK_ENTRY_CONNECTION'].map(rv);
+  ok(JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust), `リンクとフォームの値が 3 か所で同じ${JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust) ? '' : `: js ${JSON.stringify(js)} / swift ${JSON.stringify(swift)} / rust ${JSON.stringify(rust)}`}`);
+  ok(L.feedbackUrl({ app: 'a', device: 'b', connection: 'c' }) === '' || L.feedbackForm, 'フォームが未設定なら URL は空 (「フィードバックを送る」を出さない)');
+  // 値を入れたときの URL の形
+  const t = { window: {}, URLSearchParams };
+  vm.runInNewContext(fs.readFileSync(path.join(PUB, 'links.js'), 'utf8').replace("feedbackForm: ''", "feedbackForm: 'F'").replace("feedbackEntries: { app: '', device: '', connection: '' }", "feedbackEntries: { app: '1', device: '2', connection: '3' }"), t);
+  const u = t.window.MadoLinks.feedbackUrl({ app: 'Browser · Mado Server 1.0.0 (12)', device: 'macOS · ja', connection: 'USB · iPhone12,1' });
+  ok(u.startsWith('https://docs.google.com/forms/d/e/F/viewform?usp=pp_url&entry.1=') && new URL(u).searchParams.get('entry.3') === 'USB · iPhone12,1', `値を入れると事前入力の URL になる (${u.slice(0, 70)}…)`);
+}
+
 console.log(failed ? `\n失敗 ${failed} 件` : '\nすべて成功');
 process.exit(failed ? 1 : 0);

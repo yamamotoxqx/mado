@@ -69,6 +69,20 @@ enum DeviceInfo {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
+    /// CFBundleVersion (ビルド番号)
+    static var appBuild: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+    }
+
+    /// 「1.0.0 (12)」(設定の足元・フィードバック。SPEC 9.2)
+    static var versionLabel: String { "\(appVersion) (\(appBuild))" }
+
+    /// フィードバックのフォームに入れる端末: 「iPhone12,1 · iOS 18.1 · ja」(名前・IP アドレスは入れない)
+    static var feedbackDevice: String {
+        let lang = Bundle.main.preferredLocalizations.first ?? "ja"
+        return "\(machine) · iOS \(UIDevice.current.systemVersion) · \(lang)"
+    }
+
     static var thermal: String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: return "nominal"
