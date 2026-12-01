@@ -84,7 +84,7 @@ const ackOf = (recId, part, key, val) => m => m.type === 'ack' && m.recId === re
 let server = null;
 function startServer(extraEnv = {}) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, NATIVE_USB: '0', NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT), ...extraEnv },
+    env: { ...process.env, MDNS: '0', NATIVE_USB: '0', NATIVE_CAMERA: `127.0.0.1:${PORT}`, REC_DIR, DATA_DIR, HTTP_PORT: String(HTTP_PORT), ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));

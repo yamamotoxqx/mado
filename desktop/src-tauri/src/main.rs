@@ -1,8 +1,10 @@
 // Mado の PC アプリ (SPEC 6)。
 // - Node サーバー (server.js を単体実行ファイルにしたもの) を sidecar として起動する
 // - 窓にはビューアー (http://localhost:8080/) をそのまま表示する
-// - 窓を閉じてもサーバーは止めず、メニューバーに残る (窓を開く / ブラウザーで開く / ログイン時に起動 / 終了)
+// - 窓を閉じてもサーバーは止めず、メニューバーに残る (窓を開く / 設定… / ブラウザーで開く / ログイン時に起動 / 終了)
 // - 録画中に終了しようとしたら確認する
+// - 設定は別の小さな窓で /settings?app=1 を開く。ページの中のリンク /app/* (設定を開く・保存先を選ぶ・ログイン時に起動) は
+//   窓の on_navigation で横取りする (ページから Tauri の機能は呼ばない。保存先は合言葉つきの /api/app/rec-dir でサーバーに伝える)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::hash_map::RandomState;
@@ -26,6 +28,7 @@ use tauri_plugin_shell::ShellExt;
 
 const PORT: u16 = 8080;
 const VIEWER_URL: &str = "http://localhost:8080/";
+const SETTINGS_URL: &str = "http://localhost:8080/settings?app=1";
 const AUTOSTART_ARG: &str = "--autostart";
 
 struct AppState {
@@ -39,6 +42,8 @@ struct AppState {
     log: Mutex<Option<std::fs::File>>,
     /// /api/app/* の直近のエラー (ログに同じものを並べないため)
     api_err: Mutex<Option<String>>,
+    /// メニューバーのメニューの「ログイン時に起動」(設定の窓から切り替えたときもチェックを合わせる)
+    login_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
 impl AppState {
@@ -61,10 +66,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])))
-        .on_menu_event(|app, ev| {
-            if ev.id().as_ref() == "app-quit" {
-                request_quit(app);
-            }
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "app-quit" => request_quit(app),
+            "app-settings" => open_settings(app),
+            _ => {}
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -77,6 +82,7 @@ fn main() {
                 quitting: AtomicBool::new(false),
                 log: Mutex::new(log),
                 api_err: Mutex::new(None),
+                login_item: Mutex::new(None),
             });
 
             start_server(&handle)?;
@@ -179,11 +185,16 @@ fn api(app: &AppHandle, method: &str, path: &str) -> Option<serde_json::Value> {
 }
 
 fn http_json(port: u16, token: &str, method: &str, path: &str) -> Result<serde_json::Value, String> {
+    http_json_body(port, token, method, path, "")
+}
+
+fn http_json_body(port: u16, token: &str, method: &str, path: &str, body: &str) -> Result<serde_json::Value, String> {
     let addr = ([127, 0, 0, 1], port).into();
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).map_err(|e| format!("接続できません: {e}"))?;
     s.set_read_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Mado-Token: {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Mado-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     );
     s.write_all(req.as_bytes()).map_err(|e| format!("送れません: {e}"))?;
     let mut buf = Vec::new();
@@ -197,14 +208,16 @@ fn parse_http_json(buf: &[u8]) -> Result<serde_json::Value, String> {
     let head = String::from_utf8_lossy(&buf[..sep]);
     let body = &buf[sep + 4..];
     let status = head.lines().next().unwrap_or("");
-    if status.split_whitespace().nth(1) != Some("200") {
-        return Err(format!("応答: {status}"));
-    }
     let chunked = head.lines().any(|l| {
         let l = l.to_ascii_lowercase();
         l.starts_with("transfer-encoding:") && l.contains("chunked")
     });
     let body = if chunked { dechunk(body)? } else { body.to_vec() };
+    if status.split_whitespace().nth(1) != Some("200") {
+        // サーバーが {error} を返していれば、その文言を使う (保存先を変えられないときの理由など)
+        let reason = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| v["error"].as_str().map(String::from));
+        return Err(reason.unwrap_or_else(|| format!("応答: {status}")));
+    }
     serde_json::from_slice(&body).map_err(|e| format!("JSON を読めません: {e}"))
 }
 
@@ -287,11 +300,14 @@ fn quit_now(app: &AppHandle) {
 fn create_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     let app_for_links = app.clone();
     let app_for_dl = app.clone();
+    let app_for_nav = app.clone();
     let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Mado")
         .inner_size(1280.0, 840.0)
         .min_inner_size(720.0, 560.0)
         .visible(visible)
+        // ビューアーの「設定」ボタン (リンク /app/open-settings) は、ページを移らずに設定の窓を開く
+        .on_navigation(move |url| !handle_app_link(&app_for_nav, url))
         // 「再生」「OBS 用の画面を開く」など新しい窓で開くリンクは、いつものブラウザーで開く
         .on_new_window(move |url, _| {
             let _ = app_for_links.opener().open_url(url.as_str(), None::<&str>);
@@ -327,6 +343,102 @@ fn create_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+/// ページの中のリンク /app/* をアプリの操作にする (SPEC 6)。横取りしたら true (ページは移らない)
+fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
+    if url.host_str() != Some("localhost") || url.port_or_known_default() != Some(PORT) || !url.path().starts_with("/app/") {
+        return false;
+    }
+    let app = app.clone();
+    match url.path() {
+        // 窓を作るのはイベントの処理の外で (処理中に作ると止まる OS がある)
+        "/app/open-settings" => {
+            std::thread::spawn(move || open_settings(&app));
+        }
+        "/app/pick-rec-dir" => pick_rec_dir(&app),
+        "/app/login" => {
+            let on = url.query_pairs().any(|(k, v)| k == "on" && v == "1");
+            set_login(&app, on);
+        }
+        _ => {}
+    }
+    true
+}
+
+/// 設定の窓 (幅 500・大きさ固定)。開いていれば新しく開かずに前に出す
+fn open_settings(app: &AppHandle) {
+    set_dock_visible(app, true);
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let login = app.autolaunch().is_enabled().unwrap_or(false);
+    let Ok(url) = format!("{SETTINGS_URL}&login={}", if login { 1 } else { 0 }).parse() else { return };
+    let app_for_nav = app.clone();
+    let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::External(url))
+        .title("設定")
+        .inner_size(500.0, 820.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(true)
+        .on_navigation(move |url| !handle_app_link(&app_for_nav, url))
+        .build();
+    match built {
+        Ok(w) => {
+            let app = app.clone();
+            w.on_window_event(move |ev| {
+                // 設定を閉じたとき、メインの窓も隠れていれば Dock からも消す
+                if let WindowEvent::Destroyed = ev {
+                    let main_visible = app.get_webview_window("main").and_then(|m| m.is_visible().ok()).unwrap_or(false);
+                    if !main_visible {
+                        set_dock_visible(&app, false);
+                    }
+                }
+            });
+            let _ = w.set_focus();
+        }
+        Err(e) => app.state::<AppState>().log(&format!("[app] 設定の窓を開けません: {e}")),
+    }
+}
+
+/// 保存先を選ぶ (フォルダを選ぶダイアログ)。選んだら合言葉つきの /api/app/rec-dir でサーバーに伝える。録画中はサーバーが断る
+fn pick_rec_dir(app: &AppHandle) {
+    let app2 = app.clone();
+    let mut dlg = app.dialog().file().set_title("保存先を選ぶ");
+    if let Some(w) = app.get_webview_window("settings") {
+        dlg = dlg.set_parent(&w);
+    }
+    dlg.pick_folder(move |picked| {
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return };
+        let body = serde_json::json!({ "dir": path.to_string_lossy() }).to_string();
+        let st = app2.state::<AppState>();
+        match http_json_body(PORT, &st.token, "POST", "/api/app/rec-dir", &body) {
+            Ok(_) => st.log(&format!("[app] 保存先を変えました: {}", path.display())),
+            Err(e) => {
+                st.log(&format!("[app] 保存先を変えられません: {e}"));
+                app2.dialog().message(e).title("保存先を変えられません").kind(MessageDialogKind::Warning).show(|_| {});
+            }
+        }
+    });
+}
+
+/// ログイン時に起動 (メニューバーの項目と設定の窓で同じ設定)
+fn set_login(app: &AppHandle, on: bool) {
+    let al = app.autolaunch();
+    let r = if on { al.enable() } else { al.disable() };
+    if let Err(e) = r {
+        app.state::<AppState>().log(&format!("[app] ログイン時に起動の切り替えに失敗: {e}"));
+    }
+    let now = al.is_enabled().unwrap_or(false);
+    if let Some(item) = app.state::<AppState>().login_item.lock().unwrap().as_ref() {
+        let _ = item.set_checked(now);
+    }
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.eval(format!("window.MadoApp && window.MadoApp.set({{login: {now}}})"));
+    }
+}
+
 fn show_window(app: &AppHandle) {
     set_dock_visible(app, true);
     if let Some(w) = app.get_webview_window("main") {
@@ -354,8 +466,11 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::Submenu;
     let sep = || PredefinedMenuItem::separator(app);
     let quit = MenuItem::with_id(app, "app-quit", "Mado を終了", true, Some("CmdOrCtrl+Q"))?;
+    let settings = MenuItem::with_id(app, "app-settings", "設定…", true, Some("CmdOrCtrl+,"))?;
     let mado = Submenu::with_items(app, "Mado", true, &[
         &PredefinedMenuItem::about(app, Some("Mado について"), None)?,
+        &sep()?,
+        &settings,
         &sep()?,
         &PredefinedMenuItem::hide(app, Some("Mado を隠す"))?,
         &PredefinedMenuItem::hide_others(app, Some("ほかを隠す"))?,
@@ -387,17 +502,19 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "iPhone を待っています", false, None::<&str>)?;
     let device = MenuItem::with_id(app, "device", "", false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "窓を開く", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "設定…", true, None::<&str>)?;
     let browser = MenuItem::with_id(app, "browser", "ブラウザーで開く", true, None::<&str>)?;
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
     let login = CheckMenuItem::with_id(app, "login", "ログイン時に起動", true, autostart_on, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&status, &device, &sep1, &open, &browser, &login, &sep2, &quit])?;
+    // 並び: 状態 / 端末名、窓を開く、設定…、ブラウザーで開く、ログイン時に起動、終了
+    let menu = Menu::with_items(app, &[&status, &device, &sep1, &open, &settings, &browser, &login, &sep2, &quit])?;
     // 端末名は、つながっているときだけ出す
     menu.remove(&device)?;
 
-    let login_item = login.clone();
+    *app.state::<AppState>().login_item.lock().unwrap() = Some(login.clone());
     TrayIconBuilder::with_id("mado")
         .icon(TrayLook::Waiting.image()?)
         .icon_as_template(true)
@@ -406,17 +523,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, ev| match ev.id().as_ref() {
             "open" => show_window(app),
+            "settings" => open_settings(app),
             "browser" => {
                 let _ = app.opener().open_url(VIEWER_URL, None::<&str>);
             }
             "login" => {
-                let al = app.autolaunch();
-                let want = !al.is_enabled().unwrap_or(false);
-                let r = if want { al.enable() } else { al.disable() };
-                if let Err(e) = r {
-                    app.state::<AppState>().log(&format!("[app] ログイン時に起動の切り替えに失敗: {e}"));
-                }
-                let _ = login_item.set_checked(al.is_enabled().unwrap_or(false));
+                let want = !app.autolaunch().is_enabled().unwrap_or(false);
+                set_login(app, want);
             }
             "quit" => request_quit(app),
             _ => {}

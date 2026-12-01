@@ -3,7 +3,8 @@
 //   npm run test:http
 // 確認: 同じ PC から IP アドレスで開いたら localhost へ 302、ほかの PC からは 302 しない、
 //       PC アプリのとき (?iphone=) の案内ページと Wi-Fi の接続先・focusSeq、&here=1、/api/app/* の合言葉、
-//       Wi-Fi で 10 秒つながらないときの理由 (native.error)。
+//       Wi-Fi で 10 秒つながらないときの理由 (native.error)、/settings・/app/*・/api/reveal・/api/app/rec-dir (保存先の変更と記憶)、
+//       設定の画面 (role: settings) はビューアーの数に入らないこと、新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -25,7 +26,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // この PC の IPv4 (ループバック以外)。2 つあれば「ほかの PC から」をまねできる
 const lan = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 
-function get(host, p, { headers = {}, localAddress, method = 'GET' } = {}) {
+function get(host, p, { headers = {}, localAddress, method = 'GET', body } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host, port: HTTP_PORT, path: p, method, headers, localAddress }, res => {
       let body = ''; res.setEncoding('utf8');
@@ -33,16 +34,18 @@ function get(host, p, { headers = {}, localAddress, method = 'GET' } = {}) {
       res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, body }));
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
 let server = null;
 function startServer(env) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, NATIVE_USB: '0', REC_DIR: path.join(WORK, 'rec'), DATA_DIR: path.join(WORK, 'data'), HTTP_PORT: String(HTTP_PORT), ...env },
+    env: { ...process.env, NATIVE_USB: '0', MDNS: '0', MADO_DRY_OPEN: '1', REC_DIR: path.join(WORK, 'rec'), DATA_DIR: path.join(WORK, 'data'), HTTP_PORT: String(HTTP_PORT), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  server.out = '';
+  server.stdout.on('data', d => { server.out += d; });
   server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));
   server.stderr.on('data', d => process.env.VERBOSE && process.stdout.write('[server:err] ' + d));
   return waitUp();
@@ -60,11 +63,11 @@ function closedPort() {
   return new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 }
 
-function viewerState() {
+function viewerState(role = 'viewer') {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
     const t = setTimeout(() => { ws.terminate(); reject(new Error('timeout')); }, 3000);
-    ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'viewer' })));
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role })));
     ws.on('message', (d, bin) => {
       if (bin) return;
       const m = JSON.parse(d);
@@ -132,10 +135,64 @@ function viewerState() {
     r = await get(lan[0], '/viewer?iphone=10.0.0.9', { headers: { Host: `${lan[0]}:${HTTP_PORT}` } });
     ok(r.status === 302 && r.location.startsWith(`http://localhost:${HTTP_PORT}/viewer?`), 'IP で開いてもまず localhost へ');
   }
+
+  console.log('\n[4] 設定の画面・表示・保存先の変更');
+  r = await get('localhost', '/settings');
+  ok(r.status === 200 && r.body.includes('settings.js'), `/settings は設定の画面 (${r.status})`);
+  r = await get('localhost', '/app/open-settings');
+  ok(r.status === 204, `/app/* はブラウザーでは何もしない (204) (${r.status})`);
+  st = await viewerState('settings');
+  ok(st.viewers === 0 && typeof st.recDir === 'string' && st.recording === false, `設定の画面はビューアーの数に入らない (viewers ${st.viewers})、recDir と recording が来る`);
+  fs.mkdirSync(path.join(WORK, 'rec'), { recursive: true });
+  fs.writeFileSync(path.join(WORK, 'rec', 'a.mp4'), 'x');
+  const json = { 'Content-Type': 'application/json' };
+  r = await get('127.0.0.1', '/api/reveal', { method: 'POST', headers: json, body: JSON.stringify({ name: 'a.mp4' }) });
+  ok(r.status === 200 && server.out.includes(`reveal ${path.join(WORK, 'rec', 'a.mp4')}`), `/api/reveal はそのファイルを選んで開く (${r.status})`);
+  r = await get('127.0.0.1', '/api/reveal', { method: 'POST', headers: json, body: JSON.stringify({ name: '../data/config.json' }) });
+  ok(r.status === 404, `保存先の外は開かない (${r.status})`);
+  if (lan.length) {
+    r = await get(lan[0], '/api/reveal', { method: 'POST', headers: { ...json, Host: `${lan[0]}:${HTTP_PORT}` }, body: JSON.stringify({ name: 'a.mp4' }) });
+    ok(r.status === 403, `/api/reveal は localhost からだけ (${r.status})`);
+  }
+  const newDir = path.join(WORK, 'rec2');
+  r = await get('127.0.0.1', '/api/app/rec-dir', { method: 'POST', headers: json, body: JSON.stringify({ dir: newDir }) });
+  ok(r.status === 403, `保存先の変更は合言葉が要る (ブラウザーからは変えられない) (${r.status})`);
+  r = await get('127.0.0.1', '/api/app/rec-dir', { method: 'POST', headers: { ...json, 'X-Mado-Token': TOKEN }, body: JSON.stringify({ dir: 'relative/path' }) });
+  ok(r.status === 409, `相対パスは断る (${r.status})`);
+  r = await get('127.0.0.1', '/api/app/rec-dir', { method: 'POST', headers: { ...json, 'X-Mado-Token': TOKEN }, body: JSON.stringify({ dir: newDir }) });
+  ok(r.status === 200 && fs.existsSync(newDir), `合言葉つきなら変わる (${r.status})`);
+  st = await viewerState();
+  ok(st.recDir === newDir, `ビューアーの recDir も変わる (${st.recDir})`);
+  const prefs = JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'app.json'), 'utf8'));
+  ok(prefs.recDir === newDir, 'data/app.json に覚える');
+
+  console.log('\n[5] 新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)');
+  const cfgAfter = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'hello', role: 'settings' })));
+    ws.on('message', (d, bin) => {
+      if (bin) return;
+      const m = JSON.parse(d);
+      if (m.type === 'welcome') ws.send(JSON.stringify({ type: 'setConfig', patch: { bitrate: 50, liveBitrate: 4, webcam: '720p60' } }));
+      if (m.type === 'config') { ws.close(); resolve(m.config); }
+    });
+    ws.on('error', reject);
+    setTimeout(() => reject(new Error('timeout')), 3000);
+  });
+  ok(cfgAfter.bitrate === 50 && cfgAfter.liveBitrate === 4 && cfgAfter.webcam === '720p60', `受け付ける (${JSON.stringify({ b: cfgAfter.bitrate, l: cfgAfter.liveBitrate, w: cfgAfter.webcam })})`);
+
   r = await get('127.0.0.1', '/api/app/shutdown', { method: 'POST', headers: { 'X-Mado-Token': TOKEN } });
   ok(r.status === 200, '/api/app/shutdown で終了を受け付ける');
   const exited = await Promise.race([new Promise(res => server.once('exit', () => res(true))), sleep(3000).then(() => false)]);
   ok(exited, 'サーバーが終了した');
+
+  console.log('\n[6] 次の起動でも覚えた保存先と設定を使う (REC_DIR より優先)');
+  await startServer({ MADO_APP_TOKEN: TOKEN });
+  st = await viewerState();
+  ok(st.recDir === newDir, `保存先: ${st.recDir}`);
+  const saved = JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'config.json'), 'utf8'));
+  ok(saved.bitrate === 50 && saved.webcam === '720p60', 'config.json に bitrate / webcam 720p60 が残る');
+  await stopServer();
 
   console.log(failures ? `\n失敗 ${failures} 件 (作業フォルダ ${WORK})` : '\nすべて成功');
   if (!failures) fs.rmSync(WORK, { recursive: true, force: true });

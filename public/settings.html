@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>設定</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
+<link rel="stylesheet" href="/viewer.css">
+<link rel="stylesheet" href="/settings.css">
+</head>
+<body class="settings">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="13" height="13" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<!-- ブラウザーで重ねて出すときだけ (PC アプリでは窓のタイトルバーに「設定」) -->
+<header class="shead hidden" id="shead">
+  <h1 data-t="settings">設定</h1>
+  <button class="icon" id="closeBtn" type="button" data-t-aria="s.close" data-t-title="s.close"><svg class="ic"><use href="#i-x"/></svg></button>
+</header>
+
+<div class="stabs"><div class="seg wide" id="tabs"></div></div>
+
+<main class="spane" id="pane-rec">
+  <label class="lbl" data-t="s.resolution">解像度</label>
+  <div class="seg wide" id="resSeg"></div>
+  <label class="lbl" data-t="s.fps">フレームレート</label>
+  <div class="seg wide" id="fpsSeg"></div>
+  <label class="lbl" for="codecSel" data-t="s.codec">保存の形式</label>
+  <div class="select"><select id="codecSel"></select><svg class="ic"><use href="#i-chev"/></svg></div>
+  <label class="lbl" for="bitrateSel" data-t="s.bitrate">ビットレート</label>
+  <div class="select"><select id="bitrateSel"></select><svg class="ic"><use href="#i-chev"/></svg></div>
+  <label class="lbl" data-t="s.orientation">向き</label>
+  <div class="seg wide" id="oriSeg"></div>
+  <label class="lbl" data-t="s.lens">レンズ切り替え</label>
+  <div class="seg wide" id="lensSeg"></div>
+  <div class="row toggle-row">
+    <div><b class="small" data-t="s.stab">手ぶれ補正</b><p class="note tight" data-t="s.stabSub">オフで画角が広く</p></div>
+    <button class="switch" id="stabSw" role="switch" aria-checked="false" data-t-aria="s.stab"><i></i></button>
+  </div>
+  <div class="row toggle-row">
+    <div><b class="small" data-t="s.audio">音声</b><p class="note tight" data-t="s.audioSub">iPhone のマイクで録音</p></div>
+    <button class="switch" id="audioSw" role="switch" aria-checked="false" data-t-aria="s.audio"><i></i></button>
+  </div>
+  <p class="warn hidden" id="modeWarn"></p>
+  <p class="note" data-t="s.recNote">iPhone と共有。録画中は変えられません。</p>
+</main>
+
+<main class="spane hidden" id="pane-live">
+  <label class="lbl" data-t="s.resolution">解像度</label>
+  <div class="seg wide" id="liveResSeg"></div>
+  <label class="lbl" data-t="s.fps">フレームレート</label>
+  <div class="seg wide" id="liveFpsSeg"></div>
+  <label class="lbl" for="liveBitrateSel" data-t="s.bitrate">ビットレート</label>
+  <div class="select"><select id="liveBitrateSel"></select><svg class="ic"><use href="#i-chev"/></svg></div>
+  <p class="note" id="liveNote"></p>
+  <label class="lbl" for="obsUrl" data-t="s.obsUrl">OBS に入れる URL</label>
+  <div class="row tight copyrow"><input id="obsUrl" type="text" readonly><button class="icon" id="copyBtn" type="button" data-t-title="s.copy" data-t-aria="s.copy"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+  <p class="note" data-t="s.obsNote">OBS のブラウザソースに入れて「仮想カメラ開始」。</p>
+</main>
+
+<!-- PC アプリのときだけ -->
+<main class="spane hidden" id="pane-pc">
+  <label class="lbl" data-t="s.recDir">保存先</label>
+  <div class="row dirrow"><p class="path" id="recDir">—</p><button class="btn" id="changeDir" type="button" data-t="s.change">変更</button></div>
+  <p class="note hidden" id="dirNote" data-t="s.recDirLocked">録画中は変えられません。</p>
+  <div class="row toggle-row">
+    <b class="small" data-t="s.login">ログイン時に起動</b>
+    <button class="switch" id="loginSw" role="switch" aria-checked="false" data-t-aria="s.login"><i></i></button>
+  </div>
+</main>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="/strings.js"></script>
+<script src="/common.js"></script>
+<script src="/settings.js"></script>
+</body>
+</html>

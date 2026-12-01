@@ -3,6 +3,16 @@ import UIKit
 
 /// 端末の情報 (SPEC 3.5: アプリで付けた名前だけを device として送る。機種名は model 側)
 enum DeviceInfo {
+    /// インストールごとの ID (初回に UUID を作って UserDefaults に保存)。Bonjour の TXT の id と hello.id で PC に送り、
+    /// PC は一度つないだ iPhone を覚えて、次から同じネットワークで見つけたら自動でつなぐ (SPEC 5)
+    static let installId: String = {
+        let key = "installId"
+        if let s = UserDefaults.standard.string(forKey: key), !s.isEmpty { return s }
+        let s = UUID().uuidString
+        UserDefaults.standard.set(s, forKey: key)
+        return s
+    }()
+
     /// utsname.machine (例 "iPhone12,1")
     static var machine: String {
         var u = utsname()

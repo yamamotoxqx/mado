@@ -6,13 +6,14 @@
  *
  * 設定 (環境変数 or コマンドライン引数):
  *   HTTP_PORT  / --http-port   既定 8080  (ビューアー・OBS 用)
- *   REC_DIR    / --rec-dir     既定 ./recordings
+ *   REC_DIR    / --rec-dir     既定 ./recordings (PC アプリの設定で選んだ保存先 data/app.json があればそちらが優先)
  *   DATA_DIR   / --data-dir    既定 ./data  (config.json / native.json)
  *   REMUX      / --remux       既定 auto (ffmpeg があれば録画終了後に faststart 付きで再mux)
  *   NATIVE_CAMERA              ネイティブアプリ (iPhone の Mado) の接続先 "192.168.x.x:8765"
  *   (USB)                      usbmuxd に直接つないで USB の iPhone の 8765 も待ち受ける (usbmux.js)。NATIVE_USB=0 で無効
  *   USBMUXD_SOCKET_ADDRESS     usbmuxd の場所 (既定 macOS/Linux: /var/run/usbmuxd、Windows: 127.0.0.1:27015)
  *   PUBLIC_DIR                 ビューアーのファイルの場所 (既定 ./public)
+ *   MDNS=0                     同じネットワークの iPhone を mDNS で探さない。MDNS_ADDRESS=host:port はテスト用の問い合わせ先
  *   MADO_APP_TOKEN / MADO_EXIT_ON_STDIN_END   PC アプリ (desktop/) が sidecar として起動するときに渡す (SPEC 5, 6)
  */
 'use strict';
@@ -26,6 +27,7 @@ const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 const usbmux = require('./usbmux');
+const mdns = require('./mdns');
 
 // ---------------------------------------------------------------- 設定
 function arg(name, envName, def) {
@@ -37,8 +39,14 @@ function arg(name, envName, def) {
 
 const ROOT = __dirname;
 const HTTP_PORT = parseInt(arg('http-port', 'HTTP_PORT', '8080'), 10);
-const REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
 const DATA_DIR = path.resolve(arg('data-dir', 'DATA_DIR', path.join(ROOT, 'data')));
+// 保存先。PC アプリの設定 (/api/app/rec-dir) で変えたら data/app.json に覚え、次の起動からもそこを使う (SPEC 5, 6)
+const APP_PREFS_FILE = path.join(DATA_DIR, 'app.json');
+let REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
+try {
+  const saved = JSON.parse(fs.readFileSync(APP_PREFS_FILE, 'utf8'));
+  if (saved && typeof saved.recDir === 'string' && path.isAbsolute(saved.recDir)) REC_DIR = saved.recDir;
+} catch { /* 未設定 */ }
 // PC アプリ (desktop/) に同梱するときは、単体実行ファイルの外に置いた public/ を指す
 const PUBLIC_DIR = path.resolve(process.env.PUBLIC_DIR || path.join(ROOT, 'public'));
 // PC アプリからの操作 (/api/app/*) 用の合言葉。PC アプリが起動時に渡す。無ければ /api/app/* は使えない
@@ -57,8 +65,8 @@ const FFMPEG = (() => {
   return null;
 })();
 
-fs.mkdirSync(REC_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(REC_DIR, { recursive: true });
 
 // ---------------------------------------------------------------- 共有設定 (サーバーが正、ファイルに保存)
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
@@ -73,7 +81,13 @@ const DEFAULT_CONFIG = {
   nativeDeviceId: 'back-wide', // カメラ (iPhone とは config.deviceId でやりとりする)
   webcam: '1080p60',     // ライブ映像の画質 (SPEC 3.4)
   lensSwitch: 'smooth',  // 背面レンズの切り替え smooth (ズームでなめらかに) / instant (すぐ。SPEC 3.1)
+  bitrate: 0,            // 録画のビットレート Mbps。0 は自動 (SPEC 3.2)
+  liveBitrate: 0,        // ライブ映像のビットレート Mbps。0 は自動 (SPEC 3.4)
 };
+const WEBCAM_CHOICES = ['720p30', '720p60', '1080p30', '1080p60', '4k30'];
+const WEBCAM_WIFI = ['720p30', '720p60', '1080p30'];   // Wi-Fi でつながっているときに選べるライブ映像の画質
+const BITRATE_CHOICES = [0, 20, 35, 50, 70, 100];
+const LIVE_BITRATE_CHOICES = [0, 2, 4, 6, 10, 20];
 
 const CONFIG_RULES = {
   resolution: v => ['720p', '1080p', '4k'].includes(v),
@@ -84,11 +98,13 @@ const CONFIG_RULES = {
   orientation: v => ['landscape', 'portrait'].includes(v),
   torch: v => typeof v === 'boolean',
   nativeDeviceId: v => /^(back-(ultrawide|wide|tele|auto)|front)$/.test(v),
-  webcam: v => ['1080p30', '1080p60', '4k30'].includes(v),
+  webcam: v => WEBCAM_CHOICES.includes(v),
   lensSwitch: v => ['smooth', 'instant'].includes(v),
+  bitrate: v => BITRATE_CHOICES.includes(v),
+  liveBitrate: v => LIVE_BITRATE_CHOICES.includes(v),
 };
 // iPhone アプリの録画中は変えられない項目 (SPEC 4: 設定は 1 つを共有、録画中は変更不可)
-const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orientation', 'audio'];
+const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orientation', 'audio', 'bitrate'];
 
 // 保存済みの設定を読む。知らない項目 (廃止した Web 版の previewMode など) と、使えない値 (古い選択肢の webcam 540p30 や codec auto など) は読み飛ばして既定に戻す
 let config = { ...DEFAULT_CONFIG };
@@ -126,7 +142,7 @@ const MIME = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
 };
-const ROUTES = { '/viewer': 'viewer.html' };
+const ROUTES = { '/viewer': 'viewer.html', '/settings': 'settings.html' };
 
 function send(res, code, body, headers = {}) {
   // 長さを付けて返す (付けないと chunked になり、PC アプリの簡単な HTTP クライアントが読めない)
@@ -241,6 +257,43 @@ function isLoopback(req) {
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
+function readBody(req, max = 64 * 1024) {
+  return new Promise(resolve => {
+    let size = 0; const chunks = [];
+    req.on('data', d => { size += d.length; if (size > max) { req.destroy(); resolve(null); } else chunks.push(d); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
+    req.on('error', () => resolve(null));
+  });
+}
+
+// ファイルマネージャーで開く。reveal = そのファイルを選んだ状態で (Mac は open -R、Windows は explorer /select,、Linux はフォルダ)
+function openInFileManager(target, reveal) {
+  if (process.env.MADO_DRY_OPEN === '1') return console.log(`(開く) ${reveal ? 'reveal' : 'open'} ${target}`);   // テスト用
+  let cmd, args;
+  if (process.platform === 'darwin') { cmd = 'open'; args = reveal ? ['-R', target] : [target]; }
+  else if (process.platform === 'win32') { cmd = 'explorer'; args = reveal ? [`/select,${target}`] : [target]; }
+  else { cmd = 'xdg-open'; args = [reveal ? path.dirname(target) : target]; }
+  try { spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch { /* noop */ }
+}
+
+// 保存先を変える (PC アプリの設定から。録画中は断る)。成功なら null、失敗なら理由
+function setRecDir(dir) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) return 'フォルダの指定が正しくありません';
+  if (appStatus().recording) return '録画中は保存先を変えられません';
+  const d = path.resolve(dir);
+  try {
+    fs.mkdirSync(d, { recursive: true });
+    fs.accessSync(d, fs.constants.W_OK);
+  } catch (e) { return `このフォルダには保存できません (${e.code || e.message})`; }
+  REC_DIR = d;
+  durationCache.clear();
+  fs.writeFile(APP_PREFS_FILE, JSON.stringify({ recDir: d }, null, 2), () => {});
+  console.log(`◎ 保存先を変えました: ${d}`);
+  broadcastViewers(serverState());
+  broadcastViewers({ type: 'recordings-changed' });
+  return null;
+}
+
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
@@ -278,15 +331,31 @@ async function handleHttp(req, res) {
   // 保存先をファイルマネージャーで開く (この PC から開いたビューアーだけ)
   if (p === '/api/open-folder' && req.method === 'POST') {
     if (!isLoopback(req)) return send(res, 403, 'この PC からだけ使えます');
-    const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
-    try { spawn(cmd, [REC_DIR], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch { /* noop */ }
+    openInFileManager(REC_DIR, false);
     return sendJson(res, { ok: true });
   }
-  // PC アプリ (Tauri) のメニューバー用 (SPEC 6)。合言葉のヘッダーが要る (ブラウザーのページからは送れない)
+  // 録画ファイルを選んだ状態でファイルマネージャーを開く (この PC から開いたビューアーだけ)。body: {name}
+  if (p === '/api/reveal' && req.method === 'POST') {
+    if (!isLoopback(req)) return send(res, 403, 'この PC からだけ使えます');
+    const body = await readBody(req);
+    const name = body && typeof body.name === 'string' ? path.basename(body.name) : '';
+    const file = name && path.join(REC_DIR, name);
+    if (!file || !fs.existsSync(file)) return send(res, 404, 'ファイルがありません');
+    openInFileManager(file, true);
+    return sendJson(res, { ok: true });
+  }
+  // PC アプリの窓の中のリンク (/app/open-settings など) は Tauri 側が横取りする。ブラウザーで開かれても何もしない
+  if (p.startsWith('/app/')) return send(res, 204, '');
+  // PC アプリ (Tauri) のメニューバー・設定用 (SPEC 6)。合言葉のヘッダーが要る (ブラウザーのページからは送れない)
   if (p.startsWith('/api/app/')) {
     if (!APP_TOKEN || !isLoopback(req) || req.headers['x-mado-token'] !== APP_TOKEN) return send(res, 403, 'Forbidden');
     if (p === '/api/app/status') return sendJson(res, appStatus());
     if (p === '/api/app/shutdown' && req.method === 'POST') { sendJson(res, { ok: true }); return shutdown(); }
+    if (p === '/api/app/rec-dir' && req.method === 'POST') {
+      const body = await readBody(req);
+      const err = setRecDir(body && body.dir);
+      return err ? send(res, 409, JSON.stringify({ ok: false, error: err }), { 'Content-Type': 'application/json' }) : sendJson(res, { ok: true, recDir: REC_DIR });
+    }
     return send(res, 404, 'Not Found');
   }
   if (p === '/api/recordings') return sendJson(res, await listRecordings().catch(() => []));
@@ -303,17 +372,19 @@ async function handleHttp(req, res) {
 }
 
 // ---------------------------------------------------------------- ビューアー (/ws: 制御・状態・プレビューの中継)
-const clients = new Map(); // id -> { ws, role: 'viewer' }
+// role: 'viewer' (映像を出す画面) / 'settings' (設定の画面。状態と設定だけ受け取り、映像は送らない・ビューアーの数に入れない)
+const clients = new Map(); // id -> { ws, role }
 
 function sendTo(ws, obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
 function viewerIds() { return [...clients].filter(([, c]) => c.role === 'viewer').map(([id]) => id); }
 function broadcastViewers(obj) {
   const s = JSON.stringify(obj);
-  for (const c of clients.values()) if (c.role === 'viewer' && c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
+  for (const c of clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
 }
 function serverState() {
   return {
     type: 'server', cameraConnected: native.connected, viewers: viewerIds().length, ffmpeg: !!FFMPEG, recDir: REC_DIR,
+    recording: appStatus().recording,
     native: native.info(),
   };
 }
@@ -345,12 +416,15 @@ wssMain.on('connection', (ws, req) => {
 
     if (msg.type === 'hello') {
       if (me) return;
-      clients.set(id, { ws, role: 'viewer', ip: req.socket.remoteAddress });
-      sendTo(ws, { type: 'welcome', id, role: 'viewer', config });
+      const role = msg.role === 'settings' ? 'settings' : 'viewer';
+      clients.set(id, { ws, role, ip: req.socket.remoteAddress });
+      sendTo(ws, { type: 'welcome', id, role, config });
       sendTo(ws, serverState());
       if (native.status) sendTo(ws, { type: 'native-status', status: native.status, rec: native.recInfo() });
-      native.requestKeyframe(); // 途中から来たビューアーは次のキーフレームから表示する
-      notifyViewerList();
+      if (role === 'viewer') {
+        native.requestKeyframe(); // 途中から来たビューアーは次のキーフレームから表示する
+        notifyViewerList();
+      }
       return;
     }
     if (!me) return;
@@ -367,6 +441,12 @@ wssMain.on('connection', (ws, req) => {
             sendTo(ws, { type: 'error', message: '録画中は変更できません。止めてから変えてください' });
             sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
           }
+        }
+        // Wi-Fi でつながっているあいだは、ライブ映像を 720p30 / 720p60 / 1080p30 にだけ変えられる (SPEC 3.4)
+        if (native.connected && native.route === 'wifi' && 'webcam' in patch && patch.webcam !== config.webcam && !WEBCAM_WIFI.includes(patch.webcam)) {
+          delete patch.webcam;
+          sendTo(ws, { type: 'error', message: 'Wi-Fi では 1080p60・4K30 にできません' });
+          sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
         }
         const changed = applyConfigPatch(patch);
         if (Object.keys(changed).length) {
@@ -619,6 +699,9 @@ const native = {
   wifiSince: 0,       // Wi-Fi を試し始めた時刻 (接続先を変えた・切れた)。10 秒つながらなければ理由を出す
   wifiErrShown: '',
   usb: { watcher: null, ready: false, missing: false, lastErr: null, disabled: false, devices: new Map() },   // devices: DeviceID -> {id, udid, name}
+  browser: null,      // mDNS で同じネットワークの iPhone を探す (mdns.js)
+  found: [],          // 見つかった iPhone [{id, name, ip, port}]
+  known: new Map(),   // 一度つないだ iPhone: id -> {id, name}。data/native.json に保存
 
   info() {
     const h = this.hello || {};
@@ -630,6 +713,8 @@ const native = {
       target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, cameras: h.cameras || [],
       transport: this.route || 'wifi', error: this.wifiErrorText() || undefined,
       usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
+      // mDNS で見つかった iPhone。known = 一度つないだことがある (自動でつなぐ)。初めての iPhone は「つなぐ」を押すまでつながない
+      found: this.found.map(d => ({ id: d.id, name: d.name, ip: d.ip, port: d.port, target: `${d.ip}:${d.port}`, known: this.known.has(d.id), current: !!(this.connected && h.id === d.id) })),
     };
   },
 
@@ -648,16 +733,48 @@ const native = {
     const env = parseNativeTarget(process.env.NATIVE_CAMERA);
     this.wifiTarget = env || parseNativeTarget(saved.target);
     this.wifiSince = Date.now();
+    for (const k of Array.isArray(saved.known) ? saved.known : []) {
+      if (k && typeof k.id === 'string' && k.id) this.known.set(k.id, { id: k.id, name: typeof k.name === 'string' ? k.name : '' });
+    }
     if (env) this.save();
     this.usb.disabled = process.env.NATIVE_USB === '0';   // テストや USB を使わない環境用
     this.startUsb();
+    this.startMdns();
     clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => this.tick(), NATIVE_RETRY_MS);
     this.tick();
   },
 
   save() {
-    fs.writeFile(NATIVE_FILE, JSON.stringify({ target: this.wifiTarget || '' }, null, 2), () => {});
+    fs.writeFile(NATIVE_FILE, JSON.stringify({ target: this.wifiTarget || '', known: [...this.known.values()] }, null, 2), () => {});
+  },
+
+  // mDNS で同じネットワークの iPhone を探す (SPEC 5)。覚えている iPhone は tick で自動でつなぐ
+  startMdns() {
+    if (process.env.MDNS === '0' || this.browser) return;
+    const m = /^(.+):(\d+)$/.exec(process.env.MDNS_ADDRESS || '');
+    const interval = parseInt(process.env.MDNS_INTERVAL || '3000', 10) || 3000;
+    const b = new mdns.Browser({ address: m ? m[1] : undefined, port: m ? +m[2] : undefined, interval, expire: interval * 3 + 500 });
+    this.browser = b;
+    b.on('change', list => {
+      const added = list.filter(d => !this.found.some(f => f.id === d.id && f.ip === d.ip));
+      for (const d of added) console.log(`◎ Wi-Fi の iPhone を発見: ${d.name} (${d.ip}:${d.port})${this.known.has(d.id) ? ' 一度つないだ iPhone' : ''}`);
+      this.found = list;
+      broadcastViewers(serverState());
+      this.tick();
+    });
+    let warned = false;
+    b.on('error', e => { if (!warned) { warned = true; console.warn('mDNS で iPhone を探せません:', e.code || e.message); } });
+    b.start();
+  },
+
+  // つながった iPhone を覚える (hello.id。次からは見つけたら自動でつなぐ)
+  remember(id, name) {
+    if (typeof id !== 'string' || !id || id.length > 80) return;
+    const old = this.known.get(id);
+    if (old && old.name === name) return;
+    this.known.set(id, { id, name: name || (old && old.name) || '' });
+    this.save();
   },
 
   // Wi-Fi の接続先を変える
@@ -687,6 +804,16 @@ const native = {
       broadcastViewers(serverState());
     }
     const usbOk = !!this.usbDevice() && !this.usb.disabled;
+    // どこにもつながっていなくて、覚えている iPhone が同じネットワークに見つかったら、その IP を Wi-Fi の接続先にする。
+    // 初めての iPhone は自動ではつながない (合言葉なしでつながる作りなので、ほかの人の iPhone に勝手につながらないように)
+    if (!this.connected) {
+      const k = this.found.find(d => this.known.has(d.id));
+      const t = k && `${k.ip}:${k.port}`;
+      if (t && this.wifiTarget !== t && !(this.cand.wifi && this.cand.wifi.readyState === WebSocket.OPEN)) {
+        console.log(`◎ 一度つないだ iPhone (${k.name}) が見つかったので Wi-Fi でつなぎます: ${t}`);
+        return this.setTarget(t, true);
+      }
+    }
     if (!this.connected) {
       if (usbOk && !this.cand.usb) this.attempt('usb');
       if (this.wifiTarget && !this.cand.wifi) this.attempt('wifi');
@@ -844,6 +971,7 @@ const native = {
     clearInterval(this.tickTimer); this.tickTimer = null;
     if (u.watcher) { u.watcher.removeAllListeners(); u.watcher.stop(); u.watcher = null; }
     u.ready = false; u.devices.clear();
+    if (this.browser) { this.browser.stop(); this.browser = null; }
     this.wifiTarget = null;
     this.dropCandidate('usb'); this.dropCandidate('wifi');
     this.disconnect();
@@ -921,13 +1049,16 @@ const native = {
 
   onJson(msg) {
     switch (msg.type) {
-      case 'hello':
+      case 'hello': {
         this.hello = msg;
         console.log(`  iPhone: ${msg.device || '?'} (${msg.model || '?'}) Mado ${msg.version || '?'}`);
+        const f = this.found.find(d => d.id === msg.id);
+        this.remember(msg.id, msg.device || (f && f.name) || '');
         this.sendConfig();
         this.sendPreviewEnabled();
         broadcastViewers(serverState());
         break;
+      }
       case 'status':
         this.status = msg;
         broadcastViewers({ type: 'native-status', status: msg, rec: this.recInfo() });

@@ -8,10 +8,13 @@ Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web 
 ```
 server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone アプリへの接続・ビューアー配信
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
+mdns.js              mDNS (dgram だけ) で同じネットワークの iPhone (_mado._tcp) を見つける
 public/              ブラウザ側
-  viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用
+  viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用、?app=1 は PC アプリの窓
+  settings.html/js/css  設定 (/settings)。PC アプリでは別の窓、ブラウザーではメイン画面に重ねる
+  strings.js         画面の文言 (1 か所にまとめる。英語対応の準備)
   viewer.css         ビューアーの見た目 (Kasane すみ)
-  common.js          ビューアーの小さな共通関数
+  common.js          ビューアーと設定の小さな共通関数 (セグメント・ビットレートの目安など)
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。src-tauri/ (Rust)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
 docs/SPEC.md         設計書 (仕様の正)
@@ -26,10 +29,11 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
 - サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成・プレビュー中継・設定共有・撮影情報を確認。swift と ffmpeg が要る)
 - サーバーの USB 経路テスト: `npm run test:usbmux` (偽 usbmuxd で検出・端末名・接続・抜き差し・usbmuxd が無いときの案内を確認)
-- サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示)
+- サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示・/settings・/api/reveal・保存先の変更と記憶・新しい共有設定)
+- Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・初めての端末は自動でつながない・消える)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
-- 構文チェック: `node --check server.js && node --check usbmux.js && for f in public/*.js; do node --check "$f"; done`
+- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の Developer ID (無ければ ad-hoc。SPEC 6.2)
@@ -38,7 +42,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 ## ルール
 
 - 名前は Mado (英字で統一)。「iPhone Cam Relay」「CamRelay」は使わない。
-- UI の文言は日本語で短く。`docs/design/` の画像の文言に合わせる。コード中のコメントも日本語でよい。
+- UI の文言は日本語で短く。`docs/design/` の画像の文言に合わせる。ビューアー・設定の文言は `public/strings.js` に置く。コード中のコメントも日本語でよい。
 - iPhone に録画ファイルを残さない設計を守る (送信待ちの一時バッファのみ。ack を受けたら即削除。アプリ再起動時も tmp を処理する)。
 - 録画データは必ず順序番号付きで送り、サーバーの ack を受けるまで iPhone 側で保持する (再送できること)。接続が切れても録画は止めない。
 - プロトコルを変えたら `docs/SPEC.md` の「4. プロトコル」も同じコミットで更新する。

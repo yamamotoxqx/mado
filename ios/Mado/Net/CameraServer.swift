@@ -66,6 +66,20 @@ final class CameraServer {
         queue.async { self.hello = h }
     }
 
+    /// Bonjour の TXT レコード (id = インストールごとの ID、name = 表示名)。PC が mDNS で見つけるときに読む (SPEC 5)
+    private var txt: [String: String] = [:]
+    func setServiceInfo(id: String, name: String) {
+        queue.async {
+            let t = ["id": id, "name": String(name.prefix(60))]
+            guard t != self.txt else { return }
+            self.txt = t
+            self.listener?.service = self.makeService()
+        }
+    }
+    private func makeService() -> NWListener.Service {
+        NWListener.Service(name: nil, type: "_mado._tcp", domain: nil, txtRecord: NWTXTRecord(txt))
+    }
+
     func start() {
         queue.async { self.startListener() }
     }
@@ -98,7 +112,7 @@ final class CameraServer {
         params.allowLocalEndpointReuse = true
         do {
             let l = try NWListener(using: params, on: Self.port)
-            l.service = NWListener.Service(type: "_mado._tcp")
+            l.service = makeService()
             l.stateUpdateHandler = { [weak self] state in
                 guard let self else { return }
                 switch state {

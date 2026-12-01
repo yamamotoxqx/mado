@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-11-30（iPhone のブラウザ版カメラ（Web 版）を廃止。HTTPS 8443・証明書をなくす）
+最終更新: 2026-12-01（ビューアーの簡素化・設定の窓・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・Wi-Fi ではライブ映像を 1080p30 まで）
 
 ## 1. 目的
 
@@ -81,7 +81,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.2 録画系
 - `AVAssetWriter(contentType: .mpeg4Movie)` を使い、`outputFileTypeProfile = .mpeg4AppleHLS`、`preferredOutputSegmentInterval = 1 秒` で、ファイルを書かずにデリゲートで fMP4 断片（初期化セグメント + 各セグメント）を受け取る。
-- コーデック: HEVC（既定）/ H.264。ビットレートは自動（4K30 ≒ 45Mbps、4K60 ≒ 70Mbps 目安）または指定。音声は AAC 48kHz。
+- コーデック: HEVC（既定）/ H.264。ビットレートは `config.bitrate`（Mbps。`0` = 自動、`20` / `35` / `50` / `70` / `100`。PC の設定の窓で選ぶ。録画中は変えない）。自動は 720p 10 / 1080p 20 / 4K 45 Mbps を基準に、60fps は ×1.55、H.264 は ×1.4（4K30 ≒ 45Mbps、4K60 ≒ 70Mbps）。iPhone の `RecSettings.autoBitrate` とビューアーの `autoRecMbps`（common.js）は同じ式。音声は AAC 48kHz。
 - 断片は順序番号を付けて送り、**ack を受けるまで保持**する。メモリ上限（既定 256MB）を超えたらアプリの一時フォルダ（`tmp/`）に退避し、ack を受けたら即削除する。
 - 解像度・fps・コーデックの変更、切り替え先で同じ形式が使えないとき、中断（着信など）で録画を区切り、`part2…` として続ける。レンズ・前面⇄背面の切り替えだけでは区切らない（3.1）。
 - 撮影情報（フェーズ 2 で決定。位置情報は記録しない）:
@@ -100,7 +100,10 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.4 プレビュー系（ライブ映像）
 - `VTCompressionSession` で H.264 をリアルタイムエンコードする（RealTime=true、AllowFrameReordering=false、キーフレーム間隔 1〜2 秒）。
-- 呼び名は「ライブ映像」（PC の画面と OBS に出す映像）。解像度・fps・ビットレートは録画と別に設定する。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `1080p30`（6Mbps）/ `1080p60`（10Mbps、既定。USB の標準）/ `4k30`（20Mbps）。縦横比はカメラのまま、短い辺（1080 または 2160）を合わせる。fps はカメラのフレームを間引いて合わせる。**カメラの映像より大きくはしない・fps を増やさない**（例: 録画が 1080p30 のときライブ映像を 4K30 にしても 1080p30 のまま）。録画中も変えられるが、`4k30` にすることだけは録画中は選べない（iPhone・ビューアーとも 4K30 を無効表示、サーバーも断る）。iPhone の設定とビューアーのどちらでも、録画の画質と同じセグメントで選ぶ。以前の `540p30` / `720p30` / `720p60` は廃止（保存されていたら既定に戻す）。
+- 呼び名は「ライブ映像」（PC の画面と OBS に出す映像）。解像度・fps・ビットレートは録画と別に設定する。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `720p30`（3Mbps）/ `720p60`（4Mbps）/ `1080p30`（6Mbps）/ `1080p60`（10Mbps、既定。USB の標準）/ `4k30`（20Mbps）。括弧は自動のビットレート。ビットレートは `config.liveBitrate`（Mbps。`0` = 自動、`2` / `4` / `6` / `10` / `20`。録画中も変えられる）。縦横比はカメラのまま、短い辺（720 / 1080 / 2160）を合わせる。fps はカメラのフレームを間引いて合わせる。**カメラの映像より大きくはしない・fps を増やさない**（例: 録画が 1080p30 のときライブ映像を 4K30 にしても 1080p30 のまま）。4K60 は無い。録画中も変えられるが、`4k30` にすることだけは録画中は選べない（iPhone・ビューアーとも 4K30 を無効表示、サーバーも断る）。
+  - 選ぶ場所: PC の設定の窓（解像度 720p / 1080p / 4K と fps 30 / 60）では 5 つ全部。iPhone の設定とメイン画面の「画質」は `1080p30` / `1080p60` / `4k30` の 3 つのセグメント。720p にしているときは 3 つとも選ばれていない表示にし、「いまは 720p60」を出す。iPhone の設定には新しい項目を足さない（ビットレートは PC だけ）。
+  - **Wi-Fi のとき**（2026-12-01 決定）: Wi-Fi でつながっているあいだは、`720p30` / `720p60` / `1080p30` 以外を**自動で `1080p30` に下げる**。`config.webcam`（選んだ画質）は変えないので、USB に戻れば選んでいた画質に戻る。下げるのは iPhone（自分の接続が USB かどうかで決める。`PreviewQuality.capped`）。ビューアー・設定の窓も同じ規則（common.js の `liveQuality`）で実際の画質を選択中として出す。iPhone の撮影画面・設定とビューアーに「Wi-Fi のため 1080p30」と出す。Wi-Fi のあいだは `1080p60` / `4k30` を選べない（無効表示、サーバーも断る）。録画の画質は経路で変えない。
+  - 以前の `540p30` は廃止（保存されていたら既定に戻す）。`720p30` / `720p60` は一度廃止したが 2026-12-01 に戻した。
 - 録画系と同じカメラのフレーム（同じ向き・同じレンズ）を使う。H.264 Main、`MaxFrameDelayCount=0`。
 - キーフレームには SPS/PPS を付けて送る。ビューアーが途中から接続した時は、次のキーフレームを要求できる。
 - 送信が詰まったら古いフレームを捨てる（遅延を貯めない）。録画系とは逆の方針。具体的には:
@@ -139,7 +142,7 @@ JSON メッセージ:
 
 | 方向 | type | 内容 |
 | --- | --- | --- |
-| iPhone → サーバー | `hello` | `{app:"mado-ios", version, device, model, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`） |
+| iPhone → サーバー | `hello` | `{app:"mado-ios", version, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ）。サーバーはつながった iPhone の `id` を覚える（5 章） |
 | iPhone → サーバー | `status` | iPhone の今の状態。`actual`, `camera`, `codec`, `recording`, `pendingBytes`, `transport`, `thermal`, `torch`, `dimmed`, `preview`, `freeBytes`, `error` など（下の「`status` の主な項目」） |
 | iPhone → サーバー | `rec-end` | `{recId, part, lastSeq, log?, duration?}` |
 | iPhone → サーバー | `config` | iPhone 側で設定を変えたとき（下と同じ形）。サーバーが保存し、ほかのビューアーに配る |
@@ -165,15 +168,17 @@ JSON メッセージ:
 - ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
 
 - **録画の設定は iPhone と PC で 1 つを共有する**。どちらで変えても両方に反映する。録画中は変更不可（UI で無効表示）。
-  - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる（ただしライブ映像を `4k30` にすることだけは録画中は断る。ほかの画質へは変えられる）。
+  - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio` `bitrate`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる（ただしライブ映像を `4k30` にすることだけは録画中は断る。ほかの画質へは変えられる）。
   - iPhone は PC から `config` を受け取ったら、当てたあとの実際の設定を `config` で送り返す（使えないカメラ・前面のライトなどを直した値）。サーバーは差分だけを保存・配信するので往復は止まる。
   - カメラはサーバーの `data/config.json` では `nativeDeviceId` として持ち、iPhone とは `config.deviceId` でやりとりする（以前の Web 版の名残。`data/config.json` に `deviceId` は保存しない）。
-  - 共有設定の項目は `resolution` `fps` `audio` `codec`（`hevc` / `h264`）`stabilization` `orientation` `torch` `nativeDeviceId` `webcam` `lensSwitch` だけ。サーバーは起動時に `data/config.json` を読むとき、知らない項目（以前の Web 版の `previewMode` `previewBitrate` `previewFps` `jpegQuality` `facing` など）と使えない値（`codec:"auto"` など）を読み飛ばして既定値にする。
-  - `config.webcam`: ライブ映像の画質（3.4。`1080p30` / `1080p60` / `4k30`）。
+  - 共有設定の項目は `resolution` `fps` `audio` `codec`（`hevc` / `h264`）`stabilization` `orientation` `torch` `nativeDeviceId` `webcam` `lensSwitch` `bitrate` `liveBitrate` だけ。サーバーは起動時に `data/config.json` を読むとき、知らない項目（以前の Web 版の `previewMode` `previewBitrate` `previewFps` `jpegQuality` `facing` など）と使えない値（`codec:"auto"` など）を読み飛ばして既定値にする。
+  - `config.webcam`: ライブ映像の画質（3.4。`720p30` / `720p60` / `1080p30` / `1080p60` / `4k30`）。Wi-Fi のあいだは iPhone が 1080p30 まで下げるが、この値（選んだ画質）は変えない。
+  - `config.bitrate`: 録画のビットレート Mbps（3.2。`0` = 自動 / 20 / 35 / 50 / 70 / 100。録画中は変更不可）。
+  - `config.liveBitrate`: ライブ映像のビットレート Mbps（3.4。`0` = 自動 / 2 / 4 / 6 / 10 / 20。録画中も変更可）。
   - `config.lensSwitch`: 背面レンズの切り替え `smooth` / `instant`（3.1。既定 `smooth`。録画中も変更可）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる。
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte が `0x03` の H.264 フレーム（上の形式 + `st`）だけ）。各ビューアーにはキーフレームから送る。
-- ビューアー → サーバー（`/ws`）: `setConfig {patch}`、`record {action}`（iPhone アプリへ。つながっていなければ `error`）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
+- ビューアー → サーバー（`/ws`）: 最初に `hello {role}`（`viewer` = 映像を出す画面、`settings` = 設定の画面。`settings` は状態と設定だけを受け取り、映像は送られず、ビューアーの数（プレビューを止めるかの判断）にも入らない）、`setConfig {patch}`、`record {action}`（iPhone アプリへ。つながっていなければ `error`）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
 
 ## 5. サーバー（server.js）
 
@@ -182,16 +187,26 @@ JSON メッセージ:
 - 「ネイティブカメラ」接続。経路は 3 通りを同時に待ち受ける:
   1. USB（下の「USB」。常に待ち受ける）
   2. 手動で指定した IP（環境変数 `NATIVE_CAMERA=192.168.x.x:8765`、またはビューアーの入力欄）
-  3. Bonjour（`_mado._tcp`）で見つけたもの
-  - **先につながった経路を使い、両方つながったら USB を優先する**。切り替えのボタンは無い。iPhone は main を 1 本しか持たない（新しい接続が古い方を置き換える）ので、つながっていないあいだだけ両方に接続を試し、USB を試している最中に Wi-Fi が先に開いたら 0.4 秒待って USB を優先する。Wi-Fi で使っているときも 2 秒ごとに USB を試し、つながれば USB に切り替える。**録画中でも切り替える**（断片は順序番号付きで、iPhone は ack を受けるまで持っていて、新しい main（becomeMain）で送信状態を戻して ack の無い断片から送り直すので、欠けも重複もしない。サーバーは同じ seq を二重に書かない）。接続した直後は iPhone の状態（`status`）を受け取るまで待つ。ライブ映像の画質（`config.webcam`）は経路で変えない。録画中に経路が変わったら、撮影の記録（.json）の events に `{type:"connection", state:"switched", by:"pc", transport}` を残す（切れて戻ったときは `state:"restored"`）。
+  3. mDNS（Bonjour、`_mado._tcp`）で見つけたもの（下の「Wi-Fi の iPhone を見つける」）
+  - **先につながった経路を使い、両方つながったら USB を優先する**。切り替えのボタンは無い。iPhone は main を 1 本しか持たない（新しい接続が古い方を置き換える）ので、つながっていないあいだだけ両方に接続を試し、USB を試している最中に Wi-Fi が先に開いたら 0.4 秒待って USB を優先する。Wi-Fi で使っているときも 2 秒ごとに USB を試し、つながれば USB に切り替える。**録画中でも切り替える**（断片は順序番号付きで、iPhone は ack を受けるまで持っていて、新しい main（becomeMain）で送信状態を戻して ack の無い断片から送り直すので、欠けも重複もしない。サーバーは同じ seq を二重に書かない）。接続した直後は iPhone の状態（`status`）を受け取るまで待つ。ライブ映像の画質（`config.webcam`）は経路で変えない（Wi-Fi のあいだ iPhone が 1080p30 まで下げるだけ。3.4）。録画中に経路が変わったら、撮影の記録（.json）の events に `{type:"connection", state:"switched", by:"pc", transport}` を残す（切れて戻ったときは `state:"restored"`）。
   3. USB（usbmuxd 経由）
-- 録画断片は既存の `createRecording` / `finalizeRecording` / ffmpeg 再 mux をそのまま使う。保存先は `REC_DIR`（既定は PC アプリの設定で選ぶ。iCloud Drive の中は避けるよう案内する）。
+- 録画断片は既存の `createRecording` / `finalizeRecording` / ffmpeg 再 mux をそのまま使う。保存先は下の「保存先」。
 - ビューアーの URL に `?iphone=<IP>` が付いていたら、その IP に接続する（iPhone の「共有」ボタンから開いたとき用。ビューアーが `native-connect` を送る）。
 - 同じ PC から IP アドレスで開かれたら localhost へ移す: `/`・`/index.html`・`/viewer` へのリクエストで、接続元と接続先のアドレスが同じ（`::ffff:` は外して比べる）なのに Host が `localhost` / `127.0.0.1` / `::1` でなければ、`http://localhost:8080/viewer` に同じクエリで 302。http の IP アドレスのページは安全なコンテキストにならず、WebCodecs が使えないため（iPhone の「共有」の URL は PC の IP で届く）。ほかの PC からはそのまま。
 - PC アプリから起動されたサーバー（`MADO_APP_TOKEN` がある）で、同じ PC から `/viewer?iphone=<IP>` が `&here=1` なしで開かれたら、その IP を Wi-Fi の接続先にし（`native-connect` と同じ）、`/api/app/status` の `focusSeq` を 1 増やす（アプリが窓を前に出す）。ブラウザーのタブには案内だけを返す: ロゴ、見出し「Mado で開きました」、本文「iPhone (<IP>) につなぎます。このタブは閉じてかまいません。」、リンク「このブラウザーで開く」（同じ URL に `&here=1`）。
 - Wi-Fi で 10 秒つながらないあいだは、`server` メッセージの `native.error` に理由を入れる（「つながりません: 接続が拒否されました」「つながりません: 応答がありません」「つながりません: この PC から届きません (ローカルネットワークの許可を確認)」など）。ビューアーは IP 欄の下に危険色で出す。接続先を変えたとき・つながったときに消える。再試行は続ける。
+- **Wi-Fi の iPhone を見つける**（`mdns.js`。Node 標準の `dgram` だけ。依存なし）:
+  - iPhone は `NWListener.service` の TXT レコードに `id`（インストールごとの ID）と `name`（表示名。設定の「この iPhone の名前」、無ければ機種名）を載せる。
+  - サーバーは 3 秒ごとに `224.0.0.251:5353` へ `PTR _mado._tcp.local`（と、知っているインスタンスの `SRV` / `TXT`、ホストの `A`）を問い合わせる。問い合わせは使い捨てのポートから送る（5353 以外からの問い合わせには相手がユニキャストで答える決まりなので、macOS の mDNSResponder と 5353 を取り合わない）。5353 にも共有で入り、告知・さよなら（TTL 0）も聞く。出口（IPv4 のインターフェース）ごとに送る。アドレスはリンクローカル（169.254）より普通のものを使う。
+  - 約 10 秒応答が無ければ一覧から消す。`serverState().native.found` に `[{id, name, ip, port, target, known, current}]` を出す。
+  - **一度つないだ iPhone**（`hello.id` を `data/native.json` の `known` に覚える。USB でつないだときも）が見つかり、どこにもつながっていなければ、自動でその IP を Wi-Fi の接続先にしてつなぐ。USB 優先のルールはそのまま。
+  - **初めての iPhone は自動ではつながない**（合言葉なしでつながる作りなので、ほかの人の iPhone に勝手につながらないように）。ビューアーの接続待ちの Wi-Fi の欄に「見つかった iPhone」として名前・IP と「つなぐ」を出す（`native-connect` を送る）。IP を手で入れる欄も残す。
+  - `MDNS=0` で無効。テストでは `MDNS_ADDRESS=127.0.0.1:<port>` で問い合わせ先を偽の応答に向ける（`npm run test:mdns`）。
 - 録画ファイルと同じ名前の `.json`（撮影の記録、3.2）を保存する。`/api/recordings` は mp4 ごとに `json`（あれば）と `duration`（faststart 済みなら mvhd、無ければ json の値）を返し、json 単体は並べない。
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
+- `POST /api/reveal {name}`: その録画ファイルを選んだ状態でファイルマネージャーを開く（Mac は `open -R`、Windows は `explorer /select,`、Linux はフォルダを開く）。この PC から開いたビューアーだけ。保存先の外のファイルは開かない。
+- `/settings`: 設定の画面（`public/settings.*`）。`/app/*` は PC アプリの窓の中のリンク用（アプリが横取りする。ブラウザーで開かれても 204 を返すだけ）。
+- 保存先: `REC_DIR` が既定。PC アプリの設定から `POST /api/app/rec-dir {dir}`（合言葉つき）で変えると `data/app.json` に覚え、次の起動からも（`REC_DIR` より優先して）使う。録画中・書きかけのファイルがあるときは断る（409 と `{error}`）。変えたら `server` メッセージの `recDir` で画面に知らせる。`server` メッセージには `recording`（`/api/app/status` と同じ）も入る。
 - PC アプリ用（6 章）: `GET /api/app/status` → `{connected, device, transport, recording, startedAt, focusSeq}`（`recording` は iPhone で録画中か、書きかけの録画ファイルがあるか。iPhone と切れても、受信中のファイルが確定するまでは true）、`POST /api/app/shutdown`（録画中のファイルを確定して終了）。localhost からで、PC アプリが起動時に渡す合言葉（環境変数 `MADO_APP_TOKEN`）を `X-Mado-Token` ヘッダーで送ったときだけ使える（ブラウザーのページからは送れない）。
 - 環境変数 `PUBLIC_DIR` でビューアーのファイルの場所を変えられる（PC アプリは同梱した `public/` を指す）。`MADO_EXIT_ON_STDIN_END=1` なら stdin が閉じたら終了する（PC アプリが落ちたときに 8080 を握ったまま残らないように）。
 - 旧トップと旧ビューアー（`/viewer-web`）、Web 版（`/camera`）は廃止。`/` は端末によらず常に `/viewer` へ 302（クエリはそのまま）。`/viewer-web` と `/camera` も `/viewer` へ（古いブックマーク用）。
@@ -214,13 +229,16 @@ JSON メッセージ:
 - **Tauri** のアプリに Node サーバーを同梱する（Node は単体実行ファイルにして Tauri の sidecar として起動）。Electron は重いので使わない。
 - アプリの窓の中に、ビューアー（`http://localhost:8080/`）をそのまま表示する。プレビュー・録画操作・設定・ファイル一覧はこの窓で完結する。
 - 同じ画面は、同じ LAN のほかの PC のブラウザーからも `http://<このPCのアドレス>:8080/` で開ける。OBS 用の画面も URL で OBS に読み込む。
-- 窓を閉じてもサーバーは止めない。Mac はメニューバー、Windows・Linux は通知領域（トレイ）にアイコンを残し、「窓を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を出す。録画中に「終了」を選んだら確認を出す。
+- 窓を閉じてもサーバーは止めない。Mac はメニューバー、Windows・Linux は通知領域（トレイ）にアイコンを残す。メニューの並びは「状態 / 端末名、窓を開く、設定…、ブラウザーで開く、ログイン時に起動、終了」。録画中に「終了」を選んだら確認を出す。
+- **設定の窓**: ビューアーの「設定」ボタン、⌘,、アプリのメニュー「Mado」の「Mado について」の下の「設定…」、メニューバーのメニューの「設定…」のどれからでも、別の小さな窓（幅 500・高さ 820、大きさ固定）で `http://localhost:8080/settings?app=1&login=0|1` を開く。開いていれば新しく開かずに前に出す。閉じたとき、メインの窓も隠れていれば Dock から消す。
+  - アプリかどうかは URL の印（メインの窓は `/?app=1`、設定は `?app=1`）で見分ける。ページから Tauri の機能は呼ばない。ページの中のリンク `/app/open-settings`・`/app/pick-rec-dir`・`/app/login?on=0|1` を窓の `on_navigation` で横取りする。
+  - 「この PC」タブ（アプリのときだけ）: 保存先と「変更」（`tauri-plugin-dialog` のフォルダを選ぶダイアログ → 合言葉つきの `/api/app/rec-dir`。断られたら理由をダイアログで出す。録画中は「変更」を押せない）、ログイン時に起動（メニューバーの項目と同じ設定。どちらで変えても両方を合わせる。窓へは `window.MadoApp.set({login})` を eval で伝える）。ブラウザーで `?app=1` を付けても、保存先は合言葉が無いので変えられない。
 - ログイン時に自動で起動するか選べる（既定はオフ）。
 - タイトルバーは OS 標準のものを使う（自前で描かない）。
 - コードは 3 OS 共通。OS ごとに違うのはパッケージする工程だけ。
 - 実装（`desktop/`）:
   - サーバーの単体実行化: esbuild で server.js・usbmux.js・ws を 1 つの CommonJS にまとめ、nodejs.org 公式の Node（LTS）に `node --build-sea` で埋め込む（`scripts/build-server.mjs`）。Homebrew の node は Homebrew のライブラリに動的リンクしていてほかの PC で動かないので使わない。sidecar は `src-tauri/binaries/mado-server-<target triple>`。`public/` は単体実行ファイルに入れず、アプリのリソースとして同梱する。
-  - sidecar に渡すもの: `PUBLIC_DIR`、`REC_DIR`（既定は Mac なら `~/Movies/Mado`。保存先を選ぶ画面はまだ無い）、`DATA_DIR`（OS のアプリデータの場所の `Mado`）、`MADO_APP_TOKEN`、`MADO_EXIT_ON_STDIN_END=1`、見つかれば `FFMPEG_PATH`（Finder から開いたアプリには Homebrew の PATH が無いので、よくある場所を探す。ffmpeg は同梱しない）。サーバーのログはアプリのログフォルダの `server.log`。
+  - sidecar に渡すもの: `PUBLIC_DIR`、`REC_DIR`（既定は Mac なら `~/Movies/Mado`。設定の窓で変えたらサーバーの `data/app.json` が優先）、`DATA_DIR`（OS のアプリデータの場所の `Mado`）、`MADO_APP_TOKEN`、`MADO_EXIT_ON_STDIN_END=1`、見つかれば `FFMPEG_PATH`（Finder から開いたアプリには Homebrew の PATH が無いので、よくある場所を探す。ffmpeg は同梱しない）。サーバーのログはアプリのログフォルダの `server.log`。
   - 窓は最初に同梱の「起動しています」画面を出し、8080 が応答したらビューアーへ移る。新しい窓で開くリンク（再生・OBS 用の画面）はいつものブラウザーで開き、「保存」はダウンロードフォルダへ。
   - 窓を閉じたら隠して Dock からも消す（Mac）。メニューの一番上に状態（「録画中 00:12:34」/「待機中」/「iPhone を待っています」）と、つながっていれば「<名前> · USB」を 1 秒ごとに出す（`/api/app/status`）。
   - メニューバーのアイコンと横の文字（`MadoRecIndicator.png` の上段。1 秒ごと）:
@@ -342,26 +360,35 @@ JSON メッセージ:
 
 ## 9. PC ビューアー（public/viewer.*）
 
-- 画像: `MadoViewer`（録画中・ライト）、`MadoViewerWaiting`（接続待ち）、`MadoViewerDark`。アプリの窓に入れた姿は `MadoServerApp`。見た目は iPhone と同じすみ。ライト/ダークは `prefers-color-scheme`。
-- レイアウト: 左に映像（16:9）とその下の操作バー、右に設定カード。幅が狭いと右のカードは下に回る。
-- ヘッダー: ロゴ「Mado」、接続バッジ「<iPhone の名前> · <USB / Wi-Fi>」（例「XXXのiPhone · USB」、3.5）または「iPhone を待っています」。
+- 画像: `MadoViewerSimple` / `MadoViewerSimpleDark`（録画中）、`MadoRecCard`（録画カードの録画中・待機中）、`MadoViewerLost`（切断したとき）、`MadoSettingsWindow`（設定の窓）、`MadoViewerWaiting`（接続待ち）。英語版の参考は `MadoViewerSimpleEn`（英語対応は次の作業）。アプリの窓に入れた姿は `MadoServerApp`。見た目は iPhone と同じすみ。ライト/ダークは `prefers-color-scheme`。
+- 文言は `public/strings.js` に 1 か所にまとめる（JS は `MadoT('key', {..})`、HTML は `data-t` / `data-t-title` / `data-t-aria` / `data-t-ph`）。今は日本語だけ。
+- レイアウト: 左に映像（16:9）とその下の操作バー、右にカード 2 枚。幅が狭いと右のカードは下に回る。
+- ヘッダー: ロゴ「Mado」、接続バッジ「<iPhone の名前> · <USB / Wi-Fi>」（例「XXXのiPhone · USB」、3.5）、「再接続中…」または「iPhone を待っています」。右端に「設定」ボタン（歯車と文字）。
 - 映像の上: 録画中バッジと解像度・fps。
 - 操作バー: カメラ切替（iPhone が報告したレンズだけ）、ライト（iPhone と状態を共有。前面・接続待ちでは押せない）、iPhone の画面を暗くする、表示の回転（表示だけ。録画には影響しない）、全画面、録画ボタン「録画開始」/「録画停止」。
-- 映像の下: 「720p・30fps・80ms」（この画面の解像度・fps・遅れの目安）と「この画面の画質は録画に影響しません。」
-- 右のカード:
-  1. 録画: 経過時間、ファイル名、PC に届いた量と未送信量のバー、「録画はこのPCに保存され、iPhoneには残りません。」
-  2. 録画の設定: 解像度・fps・保存形式・手ぶれ補正。iPhone と共有。録画中は変更不可。
-  3. ライブ映像: 画質（セグメント。1080p30 / 1080p60 / 4K30、既定 1080p60）、OBS に入れる URL とコピー。
-  4. 録画したファイル: 一覧（名前・サイズ・日時・長さ、再生・保存）、保存先、「フォルダを開く」。
-- 接続待ち: 映像の場所に「iPhone の Mado を開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
+- 映像の下: 「1080p · 60fps · 82ms」（この画面の解像度・fps・遅れの目安）。切断中は出さない。
+- 右のカード（この 2 枚だけ）:
+  1. 録画: 経過時間（待機中は 00:00:00 を薄く）。その下にファイルの行を 1 つ（名前・説明・「表示」）。
+     - 録画中: 今書いているファイル、説明「書き込み中」。「PCに届いた分 4.1 GB・未送信 12 MB」とバー。
+     - 待機中: 最後に保存したファイル、説明「12:34 · 4.1 GB · 保存しました」（長さ・サイズ）。バーは出さない。1 本もないときは「まだありません。」
+     - 下に「フォルダを開く」。「表示」は `/api/reveal`。
+     - ほかの PC のブラウザーから開いたとき（localhost でないとき）は「表示」「フォルダを開く」を出さず、録画カードの下に一覧のカード「録画したファイル」（名前・サイズ・日時と「保存」）を出す。
+  2. 画質: 「録画」の解像度（720p / 1080p / 4K）と fps（24 / 30 / 60）のセグメント（録画中は薄くして押せない）、「ライブ映像」の 1080p30 / 1080p60 / 4K30（3.4。720p のとき・Wi-Fi で下げているときは下に「いまは 720p60」「Wi-Fi のため 1080p30」）。注意は録画中だけ「録画中は録画の画質を変えられません。」
+  - 以前の「録画の設定」「ライブ映像」「録画したファイル」のカードはなくした。中身は設定の窓か上の 2 枚へ。
+- 設定（`/settings`）: 上に「録画 / ライブ映像 / この PC」のタブ（この PC は PC アプリのときだけ。6 章）。
+  - 録画: 解像度、fps、保存の形式、ビットレート（自動のときは「自動 (約70Mbps)」と今の目安）、向き（横 / 縦）、レンズ切り替え（なめらか / すぐ）、手ぶれ補正、音声（「iPhone のマイクで録音」）。下に「iPhone と共有。録画中は変えられません。」（レンズ切り替えだけは録画中も変えられる）。
+  - ライブ映像: 解像度（720p / 1080p / 4K）、fps（30 / 60）、ビットレート（「自動 (4Mbps)」など）、注意「Wi-Fi で途切れるときは 720p に。」、OBS に入れる URL とコピー。4K のときは 60 を薄く。録画中は 4K にできない。Wi-Fi のときは 1080p60・4K を選べない（3.4）。
+  - PC アプリでは別の窓（6 章）。ブラウザーでは別の窓にせず、メイン画面の上に重ねて出す（中身は同じページを iframe で。`?overlay=1` で見出しと閉じるボタン。閉じるボタンか Esc で閉じる）。
+- **切断したとき**（`MadoViewerLost`）: そのページで一度でも映像が出たあとに iPhone と切れたら、canvas に最後のフレームを残し、ぼかして（blur 18px）少し暗くする。真ん中には「再接続中…」（小さなくるくると文字。黒の半透明の丸いチップ）だけ。接続バッジも「再接続中…」。操作バーは薄くして押せない（表示の回転と全画面は使える）。録画中だったなら左上の「録画中 00:12:34」は赤いまま進め続け（`startedAt` から）、録画カードの未送信も最後の値のまま出す。つながり直して最初の映像が届いたら 0.3 秒でぼかしを外す（届くまではチップ「映像を待っています…」）。30 秒たってもつながらなければ、ぼかした映像の上に接続待ちの案内を重ねる。OBS 用の画面（`?clean=1`）も同じようにぼかしたフレームを残すが、文字は出さない。一度もつながっていないときは今まで通りの接続待ちの画面。
+- 接続待ち: 映像の場所に「iPhone の Mado を開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は「見つかった iPhone」（mDNS。初めての iPhone の名前・IP と「つなぐ」。5 章）と、iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
 - WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は「このブラウザでは映像を表示できません」と出す。安全なコンテキストでない（http の IP アドレスで開いた）ときは「この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。」と出す。
 - 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（`st` と、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。
-- 「録画したファイル」の各項目に「再生」「保存」「撮影の記録 (json)」。
+- 撮影の記録（json）は録画と同じフォルダに置く（メイン画面の一覧はなくした。フォルダから開く）。
 - **全画面**（全画面ボタン / `F`）: 映像だけでなく、映像と操作バーを包む `#player` を `requestFullscreen` する（映像の要素だけだと全画面中に操作できない）。ブラウザーの全画面（F11、`display-mode: fullscreen`）でも同じ見た目（`.fs`）にする。
   - 全画面中はマウスを動かす（タッチ・キー入力でも）と、映像の下に操作バー（カメラ切替・ライト・画面を暗くする・回転・全画面解除・録画開始/停止）と、録画中バッジ・解像度 fps・未送信量が重なって出る。3 秒動かさないと消え、カーソルも隠す（バーの上にマウスがあるあいだは消さない）。録画中は録画バッジだけ常に出す。
 - **キーボード**（`?clean=1` では無効。入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときも無効）: `R` = 録画開始 / 停止、`F` = 全画面の切替、`L` = ライト、`1`〜`4` = カメラ切替（操作バーの並び順）、`Esc` = 全画面の解除（ブラウザー）。**停止は誤操作防止の確認つき**: `R` を押すと「録画を止めますか？」が出て、もう一度 `R` か `Enter` で止める（「続ける」か `Esc`、5 秒で閉じる）。開始は確認なし。ボタンのクリックでの停止は確認なし。
-- 「レンズ切り替え: なめらか / すぐ」は iPhone の設定だけに置く（ビューアーには出さない。値は共有設定 `config.lensSwitch` のまま）。
-- 「録画の設定」には、要求した形式がそのカメラで使えないとき・実際の値が違うとき・背面レンズの切り替えがシームレスでないとき（`actual.seamless=false`）の注意を出す。
+- 「レンズ切り替え: なめらか / すぐ」は iPhone の設定と PC の設定の窓に置く（メイン画面には出さない。値は共有設定 `config.lensSwitch`）。
+- 「画質」と設定の窓の「録画」には、要求した形式がそのカメラで使えないとき・実際の値が違うとき・背面レンズの切り替えがシームレスでないとき（`actual.seamless=false`）の注意を出す。
 
 ## 10. フェーズと完了条件
 

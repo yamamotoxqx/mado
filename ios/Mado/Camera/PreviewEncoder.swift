@@ -25,17 +25,20 @@ final class PreviewEncoder: @unchecked Sendable {
     private var transfer: VTPixelTransferSession?
     private var size = (w: 0, h: 0)
     private var sessionQuality: PreviewQuality?
+    private var bitrate = PreviewQuality.p1080x60.bitrate
+    private var sessionBitrate = 0
     private var lastPTS: CMTime = .invalid
     private var inEncoder = 0
     private var forceKey = true
     private var enabled = false
 
     /// 有効/無効と画質 (どのスレッドからでも)
-    func configure(enabled: Bool, quality: PreviewQuality) {
+    func configure(enabled: Bool, quality: PreviewQuality, bitrate: Int) {
         lock.lock()
         if enabled && !self.enabled { forceKey = true }
         self.enabled = enabled
         self.quality = quality
+        self.bitrate = bitrate
         lock.unlock()
     }
 
@@ -49,7 +52,7 @@ final class PreviewEncoder: @unchecked Sendable {
     /// キャプチャのキューから呼ぶ
     func encode(_ sb: CMSampleBuffer) {
         lock.lock()
-        let on = enabled, q = quality
+        let on = enabled, q = quality, rate = bitrate
         lock.unlock()
         guard on else {
             if session != nil { invalidate() }
@@ -70,9 +73,9 @@ final class PreviewEncoder: @unchecked Sendable {
         let scale = Double(short) / Double(min(sw, sh))
         let w = Int((Double(sw) * scale / 2).rounded()) * 2
         let h = Int((Double(sh) * scale / 2).rounded()) * 2
-        if session == nil || size.w != w || size.h != h || sessionQuality != q {
+        if session == nil || size.w != w || size.h != h || sessionQuality != q || sessionBitrate != rate {
             invalidate()
-            guard makeSession(width: w, height: h, quality: q) else { return }
+            guard makeSession(width: w, height: h, quality: q, bitrate: rate) else { return }
         }
         guard let session, let transfer else { return }
 
@@ -109,6 +112,7 @@ final class PreviewEncoder: @unchecked Sendable {
         session = nil
         transfer = nil
         sessionQuality = nil
+        sessionBitrate = 0
         lastPTS = .invalid
         lock.lock(); inEncoder = 0; forceKey = true; lock.unlock()
     }
@@ -117,7 +121,7 @@ final class PreviewEncoder: @unchecked Sendable {
         lock.lock(); inEncoder = max(0, inEncoder - 1); lock.unlock()
     }
 
-    private func makeSession(width: Int, height: Int, quality q: PreviewQuality) -> Bool {
+    private func makeSession(width: Int, height: Int, quality q: PreviewQuality, bitrate: Int) -> Bool {
         var s: VTCompressionSession?
         let attrs: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
@@ -132,8 +136,8 @@ final class PreviewEncoder: @unchecked Sendable {
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue!)
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse!)
         set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Main_AutoLevel)
-        set(kVTCompressionPropertyKey_AverageBitRate, q.bitrate)
-        set(kVTCompressionPropertyKey_DataRateLimits, [q.bitrate * 3 / 2 / 8, 1] as CFArray)
+        set(kVTCompressionPropertyKey_AverageBitRate, bitrate)
+        set(kVTCompressionPropertyKey_DataRateLimits, [bitrate * 3 / 2 / 8, 1] as CFArray)
         set(kVTCompressionPropertyKey_ExpectedFrameRate, q.fps)
         set(kVTCompressionPropertyKey_MaxKeyFrameInterval, q.fps * 2)
         set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 2)
@@ -150,6 +154,7 @@ final class PreviewEncoder: @unchecked Sendable {
         transfer = t
         size = (width, height)
         sessionQuality = q
+        sessionBitrate = bitrate
         lock.lock(); forceKey = true; lock.unlock()
         return true
     }

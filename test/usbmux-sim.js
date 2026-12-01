@@ -144,7 +144,7 @@ function detach(id) { for (const l of listeners) l.write(packet(0, { MessageType
 let server = null;
 function startServer() {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, NATIVE_CAMERA: '', NATIVE_USB: '', USBMUXD_SOCKET_ADDRESS: `UNIX:${SOCK}`, REC_DIR: path.join(WORK, 'rec'), DATA_DIR: path.join(WORK, 'data'), HTTP_PORT: String(HTTP_PORT) },
+    env: { ...process.env, MDNS: '0', NATIVE_CAMERA: '', NATIVE_USB: '', USBMUXD_SOCKET_ADDRESS: `UNIX:${SOCK}`, REC_DIR: path.join(WORK, 'rec'), DATA_DIR: path.join(WORK, 'data'), HTTP_PORT: String(HTTP_PORT) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));

@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(deviceName, forKey: "deviceName")
             updateHello()
+            updateService()
             if connected { server.sendJSON(helloJSON()) }
         }
     }
@@ -51,6 +52,7 @@ final class AppModel: ObservableObject {
     private var recId: String?
     private var timer: Timer?
     private var previewChannel = false
+    private var transportKnown = false
     private var previewWanted = true   // サーバーの {type:"preview", enabled}。ビューアーが 1 つも無ければ false
     private var started = false
     private var savedBrightness: CGFloat = 0.5
@@ -77,7 +79,11 @@ final class AppModel: ObservableObject {
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
             self.undimIfWaiting()
         }
-        server.onTransport = { [weak self] usb in self?.viaUSB = usb }
+        server.onTransport = { [weak self] usb in
+            guard let self, self.viaUSB != usb || !self.transportKnown else { return }
+            self.viaUSB = usb; self.transportKnown = true
+            self.updatePreview()   // Wi-Fi なら 1080p30 まで、USB に戻れば選んだ画質 (SPEC 3.4)
+        }
         server.onPeer = { [weak self] host in
             self?.pcHost = host
             UserDefaults.standard.set(host, forKey: "pcHost")
@@ -93,6 +99,13 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.thermalChanged() }
         }
         updateHello()
+        updateService()
+    }
+
+    /// Bonjour の TXT に載せる表示名 (PC の「見つかった iPhone」に出る)。名前を付けていなければ機種名
+    private func updateService() {
+        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        server.setServiceInfo(id: DeviceInfo.installId, name: name.isEmpty ? DeviceInfo.modelName : name)
     }
 
     // MARK: 起動と許可 (SPEC 8)
@@ -266,6 +279,7 @@ final class AppModel: ObservableObject {
         if isRecording {
             s.resolution = settings.resolution; s.fps = settings.fps; s.codec = settings.codec
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
+            s.bitrateMbps = settings.bitrateMbps
         }
         fixTorch(&s)
         limitForThermal(&s)
@@ -281,7 +295,13 @@ final class AppModel: ObservableObject {
     // MARK: プレビュー (SPEC 3.4)
 
     private func updatePreview() {
-        camera.setPreview(enabled: previewChannel && previewWanted, quality: settings.webcam)
+        camera.setPreview(enabled: previewChannel && previewWanted, quality: liveQuality, bitrate: settings.liveBitrate(wifi: !viaUSB))
+    }
+
+    /// 実際のライブ映像の画質。Wi-Fi では 720p30 / 720p60 / 1080p30 以外を 1080p30 に下げる (選んだ画質 settings.webcam はそのまま)
+    var liveQuality: PreviewQuality { settings.webcam.capped(wifi: !viaUSB) }
+    /// 「Wi-Fi のため 1080p30」を出すか
+    var liveCappedByWifi: Bool { liveQuality != settings.webcam
     }
 
     // MARK: 発熱 (SPEC 3.1)
@@ -405,7 +425,8 @@ final class AppModel: ObservableObject {
              "hasTorch": $0.hasTorch, "modes": $0.modes]
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "model": DeviceInfo.machine, "cameras": cams]
+        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "model": DeviceInfo.machine, "cameras": cams,
+                                    "id": DeviceInfo.installId]
         if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
         return hello
     }
@@ -437,7 +458,7 @@ final class AppModel: ObservableObject {
             "torch": actual.torch,
             "dimmed": dimmed,
             "preview": ["width": p.width, "height": p.height, "fps": (p.fps * 10).rounded() / 10, "kbps": Int(p.kbps),
-                        "dropped": p.dropped, "rttMs": Int(p.rttMs.rounded()), "quality": settings.webcam.rawValue],
+                        "dropped": p.dropped, "rttMs": Int(p.rttMs.rounded()), "quality": liveQuality.rawValue],
             "freeBytes": DeviceInfo.freeBytes,
             "error": lastError ?? NSNull(),
         ]

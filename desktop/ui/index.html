@@ -37,7 +37,8 @@
   async function tick() {
     try {
       await fetch(URL_VIEWER + 'api/info', { mode: 'no-cors', cache: 'no-store' });
-      location.replace(URL_VIEWER);
+      // ?app=1: PC アプリの窓の中 (「設定」を別の小さな窓で開く)
+      location.replace(URL_VIEWER + '?app=1');
       return;
     } catch { /* まだ */ }
     if (Date.now() - t0 > 15000) {
