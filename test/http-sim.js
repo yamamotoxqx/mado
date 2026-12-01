@@ -4,7 +4,8 @@
 // 確認: 同じ PC から IP アドレスで開いたら localhost へ 302、ほかの PC からは 302 しない、
 //       PC アプリのとき (?iphone=) の案内ページと Wi-Fi の接続先・focusSeq、&here=1、/api/app/* の合言葉、
 //       Wi-Fi で 10 秒つながらないときの理由 (native.error)、/settings・/app/*・/api/reveal・/api/app/rec-dir (保存先の変更と記憶)、
-//       設定の画面 (role: settings) はビューアーの数に入らないこと、新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)。
+//       設定の画面 (role: settings) はビューアーの数に入らないこと、新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)、
+//       Mac のカメラ (role: vcam) の vcam.active と、ほかの PC からの vcam を断ること。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -180,6 +181,26 @@ function viewerState(role = 'viewer') {
     setTimeout(() => reject(new Error('timeout')), 3000);
   });
   ok(cfgAfter.bitrate === 50 && cfgAfter.liveBitrate === 4 && cfgAfter.webcam === '720p60', `受け付ける (${JSON.stringify({ b: cfgAfter.bitrate, l: cfgAfter.liveBitrate, w: cfgAfter.webcam })})`);
+
+  console.log('\n[5b] Mac のカメラ (role: vcam) の状態');
+  ok((await status()).vcam && (await status()).vcam.active === false, '/api/app/status の vcam.active は false');
+  const vcam = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+  await new Promise((res, rej) => { vcam.on('open', res); vcam.on('error', rej); });
+  vcam.send(JSON.stringify({ type: 'hello', role: 'vcam' }));
+  await sleep(200);
+  ok((await status()).vcam.active === true, '同じ PC の vcam がつながると vcam.active が true');
+  st = await viewerState('settings');
+  ok(st.vcam && st.vcam.active === true && st.viewers === 0, `設定の画面にも vcam.active が届く (viewers ${st.viewers})`);
+  if (lan.length) {
+    const far = new WebSocket(`ws://${lan[0]}:${HTTP_PORT}/ws`);
+    far.on('error', () => {});
+    far.on('open', () => far.send(JSON.stringify({ type: 'hello', role: 'vcam' })));
+    const code = await Promise.race([new Promise(res => far.on('close', c => res(c))), sleep(3000).then(() => 'timeout')]);
+    ok(code === 4003, `ほかのアドレス (${lan[0]}) からの vcam は断る (${code})`);
+  }
+  vcam.close();
+  await sleep(200);
+  ok((await status()).vcam.active === false, '切れたら vcam.active は false');
 
   r = await get('127.0.0.1', '/api/app/shutdown', { method: 'POST', headers: { 'X-Mado-Token': TOKEN } });
   ok(r.status === 200, '/api/app/shutdown で終了を受け付ける');

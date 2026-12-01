@@ -5,6 +5,7 @@
 // - 録画中に終了しようとしたら確認する
 // - 設定は別の小さな窓で /settings?app=1 を開く。ページの中のリンク /app/* (設定を開く・保存先を選ぶ・ログイン時に起動) は
 //   窓の on_navigation で横取りする (ページから Tauri の機能は呼ばない。保存先は合言葉つきの /api/app/rec-dir でサーバーに伝える)
+// - Mac のカメラ (Camera Extension、SPEC 6.3) を入れる・外す。状態は設定の窓に window.MadoApp.set({vcam}) で伝える
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::hash_map::RandomState;
@@ -86,6 +87,8 @@ fn main() {
             });
 
             start_server(&handle)?;
+            #[cfg(target_os = "macos")]
+            vcam::init(&handle);
             build_tray(&handle)?;
             app.set_menu(app_menu(&handle)?)?;
 
@@ -359,6 +362,14 @@ fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
             let on = url.query_pairs().any(|(k, v)| k == "on" && v == "1");
             set_login(&app, on);
         }
+        #[cfg(target_os = "macos")]
+        "/app/vcam-install" => vcam::activate(),
+        #[cfg(target_os = "macos")]
+        "/app/vcam-uninstall" => vcam::deactivate(),
+        #[cfg(target_os = "macos")]
+        "/app/vcam-settings" => vcam::open_settings(),
+        #[cfg(target_os = "macos")]
+        "/app/vcam-refresh" => vcam::refresh(),
         _ => {}
     }
     true
@@ -367,6 +378,9 @@ fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
 /// 設定の窓 (幅 500・大きさ固定)。開いていれば新しく開かずに前に出す
 fn open_settings(app: &AppHandle) {
     set_dock_visible(app, true);
+    // Mac のカメラの状態は、設定の窓を開くたびに確かめる
+    #[cfg(target_os = "macos")]
+    vcam::refresh();
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -374,7 +388,14 @@ fn open_settings(app: &AppHandle) {
         return;
     }
     let login = app.autolaunch().is_enabled().unwrap_or(false);
-    let Ok(url) = format!("{SETTINGS_URL}&login={}", if login { 1 } else { 0 }).parse() else { return };
+    #[allow(unused_mut)]
+    let mut query = format!("&login={}", if login { 1 } else { 0 });
+    // Mac のアプリで拡張が入っているときだけ「Mac のカメラ」の行を出す (&mac=1)。最後に分かった状態も渡しておく
+    #[cfg(target_os = "macos")]
+    if vcam::bundled(app) {
+        query.push_str(&format!("&mac=1&vcam={}", vcam::last_state()));
+    }
+    let Ok(url) = format!("{SETTINGS_URL}{query}").parse() else { return };
     let app_for_nav = app.clone();
     let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::External(url))
         .title("設定")
@@ -724,6 +745,98 @@ fn fmt_short(s: u64) -> String {
 fn fmt_elapsed(started_ms: u64) -> String {
     let s = elapsed_secs(started_ms);
     format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+// ---------------------------------------------------------------- Mac のカメラ (Camera Extension。SPEC 6.3)
+// 入れる・外す・状態の確認は sysext/SystemExtension.swift (OSSystemExtensionRequest)。build.rs が静的ライブラリにしてリンクする。
+// 状態は JSON で届く: {state: none|waiting|enabled|outside|unknown, busy, error, errorSeq}。「使用中」はサーバーの vcam.active で設定のページが出す
+
+#[cfg(target_os = "macos")]
+mod vcam {
+    use std::ffi::{c_char, CStr};
+    use std::sync::{Mutex, OnceLock};
+    use tauri::{AppHandle, Manager};
+
+    use super::AppState;
+
+    /// 拡張の入れ物の名前 (Bundle ID と同じ)。Mado.app/Contents/Library/SystemExtensions/ に入れる
+    const EXT_BUNDLE: &str = "im.yam.mado.desktop.camera.systemextension";
+
+    extern "C" {
+        fn mado_sysext_init(cb: extern "C" fn(*const c_char));
+        fn mado_sysext_activate();
+        fn mado_sysext_deactivate();
+        fn mado_sysext_refresh();
+        fn mado_sysext_open_settings();
+    }
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    static LAST: Mutex<String> = Mutex::new(String::new());
+
+    /// この .app に拡張が入っているか (ad-hoc 署名のビルドには入らない)
+    pub fn bundled(app: &AppHandle) -> bool {
+        let Ok(exe) = std::env::current_exe() else { return false };
+        let _ = app;
+        // …/Mado.app/Contents/MacOS/mado → …/Mado.app/Contents/Library/SystemExtensions/<EXT_BUNDLE>
+        exe.parent().and_then(|p| p.parent()).map(|c| c.join("Library/SystemExtensions").join(EXT_BUNDLE).is_dir()).unwrap_or(false)
+    }
+
+    pub fn init(app: &AppHandle) {
+        if !bundled(app) {
+            app.state::<AppState>().log("[app] Mac のカメラ: このビルドには入っていません (署名のチームが無いビルド)");
+            return;
+        }
+        let _ = APP.set(app.clone());
+        unsafe { mado_sysext_init(on_state) };
+        refresh();
+    }
+
+    pub fn last_state() -> String {
+        let j = LAST.lock().unwrap().clone();
+        serde_json::from_str::<serde_json::Value>(&j).ok().and_then(|v| v["state"].as_str().map(String::from)).unwrap_or_else(|| "unknown".into())
+    }
+
+    pub fn refresh() {
+        if APP.get().is_some() {
+            unsafe { mado_sysext_refresh() }
+        }
+    }
+
+    pub fn activate() {
+        if let Some(app) = APP.get() {
+            app.state::<AppState>().log("[app] Mac のカメラ: 入れます");
+            unsafe { mado_sysext_activate() }
+        }
+    }
+
+    pub fn deactivate() {
+        if let Some(app) = APP.get() {
+            app.state::<AppState>().log("[app] Mac のカメラ: 外します");
+            unsafe { mado_sysext_deactivate() }
+        }
+    }
+
+    pub fn open_settings() {
+        unsafe { mado_sysext_open_settings() }
+    }
+
+    extern "C" fn on_state(p: *const c_char) {
+        if p.is_null() {
+            return;
+        }
+        let json = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        let Some(app) = APP.get() else { return };
+        {
+            let mut last = LAST.lock().unwrap();
+            if *last != json {
+                app.state::<AppState>().log(&format!("[app] Mac のカメラ: {json}"));
+            }
+            *last = json.clone();
+        }
+        if let Some(w) = app.get_webview_window("settings") {
+            let _ = w.eval(format!("window.MadoApp && window.MadoApp.set({{vcam: {json}}})"));
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 小物

@@ -13,3 +13,5 @@ desktop/build/
 .DS_Store
 build/
 desktop/Local.env
+# XcodeGen が作る Mac のカメラ (Camera Extension) のプロジェクト
+desktop/camera-extension/*.xcodeproj

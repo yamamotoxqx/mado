@@ -3,6 +3,9 @@
 //   ?app=1      PC アプリの窓 (「この PC」を出す)。保存先の「変更」とログイン時に起動は /app/* へのリンクをアプリが横取りして行う
 //               (保存先はアプリが合言葉つきの /api/app/rec-dir でサーバーに伝えるので、ブラウザーで ?app=1 を付けても変えられない)
 //   &login=1    ログイン時に起動がオン (アプリが渡す)。変わったらアプリが window.MadoApp.set({login}) を呼ぶ
+//   &mac=1      Mac のアプリで、Mac のカメラ (Camera Extension) が入っているビルド。「Mac のカメラ」の行を出す
+//   &vcam=…     Mac のカメラの最後に分かった状態。変わったらアプリが window.MadoApp.set({vcam: {state, busy, error, errorSeq}}) を呼ぶ
+//               入れる・外す・システム設定を開く・確かめ直すは /app/vcam-* へのリンク (アプリが横取り)
 //   ?overlay=1  ブラウザーでメイン画面の上に重ねて出すとき (閉じるボタンと Esc)
 (() => {
 const C = window.CamCommon;
@@ -10,10 +13,12 @@ const T = window.MadoT;
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const IN_APP = params.get('app') === '1';
+const MAC_CAMERA = IN_APP && params.get('mac') === '1';
 const OVERLAY = params.get('overlay') === '1';
 T.apply();
 
-const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', info: {} };
+const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', info: {},
+  vcam: { state: params.get('vcam') || 'unknown', busy: false, errorSeq: 0 } };
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
 function setConfig(patch) { send({ type: 'setConfig', patch }); }
 let toastTimer = null;
@@ -23,7 +28,16 @@ function toast(msg, kind) {
 }
 
 // PC アプリから状態を伝えてもらう口
-window.MadoApp = { set(v) { if (v && 'login' in v) S.login = !!v.login; render(); } };
+window.MadoApp = {
+  set(v) {
+    if (v && 'login' in v) S.login = !!v.login;
+    if (v && v.vcam) {
+      if (v.vcam.error && v.vcam.errorSeq !== S.vcam.errorSeq) toast(T('vcam.error', { err: v.vcam.error }), 'err');
+      S.vcam = v.vcam;
+    }
+    render();
+  },
+};
 
 function connect() {
   const ws = new WebSocket(C.wsUrl('/ws'));
@@ -113,7 +127,38 @@ function render() {
     $('changeDir').disabled = busy;
     $('dirNote').classList.toggle('hidden', !busy);
     $('loginSw').setAttribute('aria-checked', String(S.login));
+    if (MAC_CAMERA) renderVcam();
   }
+}
+
+// ---- Mac のカメラ (SPEC 6.3)。「使用中」はサーバーの vcam.active (ほかのアプリが映している)
+function renderVcam() {
+  const v = S.vcam || {};
+  const active = !!(S.server.vcam && S.server.vcam.active);
+  const rows = {
+    none: ['', 'vcam.none', 'vcam.noneSub', 'vcam.install', '/app/vcam-install', 'dark'],
+    waiting: ['wait', 'vcam.waiting', 'vcam.waitingSub', 'vcam.openSettings', '/app/vcam-settings', ''],
+    enabled: ['ok', active ? 'vcam.inUse' : 'vcam.enabled', 'vcam.listed', 'vcam.uninstall', '/app/vcam-uninstall', ''],
+    outside: ['', 'vcam.outside', 'vcam.outsideSub', '', '', ''],
+  };
+  const [dot, title, sub, btn, link, look] = rows[v.state] || rows.none;
+  $('vcamDot').className = 'dot' + (dot ? ' ' + dot : '');
+  $('vcamTitle').textContent = T(title);
+  $('vcamSub').textContent = T(sub);
+  const b = $('vcamBtn');
+  b.classList.toggle('hidden', !btn);
+  if (btn) b.textContent = T(btn);
+  b.classList.toggle('dark', look === 'dark');
+  b.disabled = !!v.busy || (v.state === 'enabled' && active);
+  b.dataset.link = link;
+}
+if (MAC_CAMERA) {
+  $('vcamBlock').classList.remove('hidden');
+  $('vcamBtn').onclick = e => { const l = e.currentTarget.dataset.link; if (l) location.href = l; };
+  // 許可を待っているあいだは、システム設定から戻ったとき・3 秒ごとに確かめ直す (アプリを開き直したあとは結果が届かないため)
+  const recheck = () => { if (S.vcam.state === 'waiting' && !S.vcam.busy) location.href = '/app/vcam-refresh'; };
+  window.addEventListener('focus', recheck);
+  setInterval(recheck, 3000);
 }
 
 $('codecSel').onchange = e => setConfig({ codec: e.target.value });

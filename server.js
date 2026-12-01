@@ -372,10 +372,15 @@ async function handleHttp(req, res) {
 
 // ---------------------------------------------------------------- ビューアー (/ws: 制御・状態・プレビューの中継)
 // role: 'viewer' (映像を出す画面) / 'settings' (設定の画面。状態と設定だけ受け取り、映像は送らない・ビューアーの数に入れない)
+//       'vcam' (Mac のカメラ = Camera Extension。同じ PC からだけ。映像の中継・キーフレーム・プレビューを止めるかの数え方はビューアーと同じ)
 const clients = new Map(); // id -> { ws, role }
+const STREAM_ROLES = ['viewer', 'vcam'];
 
 function sendTo(ws, obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
 function viewerIds() { return [...clients].filter(([, c]) => c.role === 'viewer').map(([id]) => id); }
+// 映像を受け取る相手 (ビューアーと Mac のカメラ)。1 つも無ければ iPhone にエンコードを止めてもらう
+function streamCount() { let n = 0; for (const c of clients.values()) if (STREAM_ROLES.includes(c.role)) n++; return n; }
+function vcamActive() { for (const c of clients.values()) if (c.role === 'vcam') return true; return false; }
 function broadcastViewers(obj) {
   const s = JSON.stringify(obj);
   for (const c of clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
@@ -385,6 +390,7 @@ function serverState() {
     type: 'server', cameraConnected: native.connected, viewers: viewerIds().length, ffmpeg: !!FFMPEG, recDir: REC_DIR,
     recording: appStatus().recording,
     native: native.info(),
+    vcam: { active: vcamActive() },
   };
 }
 // PC アプリのメニューバーに出す状態。recording は「終了すると録画が途切れる」か (iPhone で録画中、または書きかけのファイルがある)
@@ -395,6 +401,7 @@ function appStatus() {
   return {
     connected: native.connected, device: i.device, transport: i.transport,
     recording: !!st || writing, startedAt: st ? st.startedAt || null : null, focusSeq: appFocusSeq,
+    vcam: { active: vcamActive() },
   };
 }
 function notifyViewerList() {
@@ -415,12 +422,18 @@ wssMain.on('connection', (ws, req) => {
 
     if (msg.type === 'hello') {
       if (me) return;
-      const role = msg.role === 'settings' ? 'settings' : 'viewer';
+      const role = msg.role === 'settings' || msg.role === 'vcam' ? msg.role : 'viewer';
+      // Mac のカメラは同じ PC (ループバック) からだけ。ほかの PC から映像を抜き出す口にしない
+      if (role === 'vcam' && !isLoopback(req)) {
+        sendTo(ws, { type: 'error', message: 'vcam は同じ PC からだけ使えます' });
+        return ws.close(4003, 'loopback only');
+      }
       clients.set(id, { ws, role, ip: req.socket.remoteAddress });
       sendTo(ws, { type: 'welcome', id, role, config });
       sendTo(ws, serverState());
       if (native.status) sendTo(ws, { type: 'native-status', status: native.status, rec: native.recInfo() });
-      if (role === 'viewer') {
+      if (role === 'vcam') console.log('Mac のカメラ: ほかのアプリが映し始めました');
+      if (STREAM_ROLES.includes(role)) {
         native.requestKeyframe(); // 途中から来たビューアーは次のキーフレームから表示する
         notifyViewerList();
       }
@@ -483,7 +496,7 @@ wssMain.on('connection', (ws, req) => {
       case 'stats': { // ビューアーの遅れの内訳 (調査用。MADO_LOG_LATENCY=1 のときだけ書く)
         if (process.env.MADO_LOG_LATENCY === '1' && msg.latency && typeof msg.latency === 'object') {
           const q = native.status && native.status.preview;
-          console.log(`[遅れ] ${JSON.stringify(msg.latency).slice(0, 300)} 経路=${native.route} ライブ=${q ? `${q.quality} ${q.fps}fps ${q.kbps}kbps rtt${q.rttMs}ms` : '-'}`);
+          console.log(`[遅れ${me.role === 'vcam' ? ' Mac のカメラ' : ''}] ${JSON.stringify(msg.latency).slice(0, 300)} 経路=${native.route} ライブ=${q ? `${q.quality} ${q.fps}fps ${q.kbps}kbps rtt${q.rttMs}ms` : '-'}`);
         }
         break;
       }
@@ -495,6 +508,8 @@ wssMain.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    const c = clients.get(id);
+    if (c && c.role === 'vcam') console.log('Mac のカメラ: 止めました');
     if (clients.delete(id)) notifyViewerList();
   });
 });
@@ -1034,7 +1049,7 @@ const native = {
   // iPhone へは config.deviceId でカメラを渡す (サーバーでは nativeDeviceId として持つ)
   sendConfig() { this.send({ type: 'config', config: { ...config, deviceId: config.nativeDeviceId } }); },
   // ビューアーが 1 つも無いときはプレビューを止めてもらう (電池・発熱)
-  sendPreviewEnabled() { this.send({ type: 'preview', enabled: viewerIds().length > 0 }); },
+  sendPreviewEnabled() { this.send({ type: 'preview', enabled: streamCount() > 0 }); },
   requestKeyframe() {
     const now = Date.now();
     if (now - this.lastKeyReq < 500) return;
@@ -1100,7 +1115,7 @@ const native = {
     const out = Buffer.concat([head, hb, f.payload]);
     const key = !!h.key;
     for (const c of clients.values()) {
-      if (c.role !== 'viewer' || c.ws.readyState !== WebSocket.OPEN) continue;
+      if (!STREAM_ROLES.includes(c.role) || c.ws.readyState !== WebSocket.OPEN) continue;
       if (c.needKey === undefined) c.needKey = true;
       if (!key && c.needKey) continue;
       if (c.ws.bufferedAmount > VIEWER_MAX_BUFFER) { c.needKey = true; this.requestKeyframe(); continue; }

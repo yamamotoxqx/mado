@@ -10,6 +10,18 @@ body.settings { background: var(--surface); min-height: 100vh; }
 .spane .toggle-row { margin-top: 20px; align-items: center; }
 .spane .toggle-row + .toggle-row { margin-top: 16px; }
 .dirrow { align-items: center; }
+/* Mac のカメラ (この PC。Mac のアプリだけ) */
+.vcam { margin-top: 22px; padding-top: 4px; border-top: 1px solid var(--surface-2); }
+.vcamrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface-2); border-radius: var(--r18); padding: 14px 14px 14px 18px; }
+.vcamrow .vtext { min-width: 0; }
+.vcamrow .vtext b { display: flex; align-items: center; gap: 8px; }
+.vcamrow .note.tight { margin-top: 4px; }
+.vcamrow .btn { flex: none; }
+.vcamrow .btn.dark { background: var(--accent); color: var(--on-accent); }
+.vcamrow .btn:disabled { opacity: .45; cursor: default; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--surface-3); flex: none; }
+.dot.ok { background: var(--ok); }
+.dot.wait { background: var(--info); }
 .dirrow .path { margin: 0; flex: 1; min-width: 0; font-family: var(--font-num), var(--font); }
 .settings .toast { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0; z-index: 5; }
 .settings .select select { height: 50px; font-size: 16px; }
