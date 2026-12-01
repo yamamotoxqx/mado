@@ -85,7 +85,6 @@ const DEFAULT_CONFIG = {
   liveBitrate: 0,        // ライブ映像のビットレート Mbps。0 は自動 (SPEC 3.4)
 };
 const WEBCAM_CHOICES = ['720p30', '720p60', '1080p30', '1080p60', '4k30'];
-const WEBCAM_WIFI = ['720p30', '720p60', '1080p30'];   // Wi-Fi でつながっているときに選べるライブ映像の画質
 const BITRATE_CHOICES = [0, 20, 35, 50, 70, 100];
 const LIVE_BITRATE_CHOICES = [0, 2, 4, 6, 10, 20];
 
@@ -442,11 +441,15 @@ wssMain.on('connection', (ws, req) => {
             sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
           }
         }
-        // Wi-Fi でつながっているあいだは、ライブ映像を 720p30 / 720p60 / 1080p30 にだけ変えられる (SPEC 3.4)
-        if (native.connected && native.route === 'wifi' && 'webcam' in patch && patch.webcam !== config.webcam && !WEBCAM_WIFI.includes(patch.webcam)) {
-          delete patch.webcam;
-          sendTo(ws, { type: 'error', message: 'Wi-Fi では 1080p60・4K30 にできません' });
-          sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
+        // Wi-Fi でつながっているあいだは、ライブ映像を 4K30 にできない。録画中は 1080p60 にもできない (SPEC 3.4)
+        if (native.connected && native.route === 'wifi' && 'webcam' in patch && patch.webcam !== config.webcam) {
+          const no = patch.webcam === '4k30' ? 'Wi-Fi では 4K30 にできません'
+            : patch.webcam === '1080p60' && native.isRecording() ? 'Wi-Fi で録画中は 1080p60 にできません' : '';
+          if (no) {
+            delete patch.webcam;
+            sendTo(ws, { type: 'error', message: no });
+            sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
+          }
         }
         const changed = applyConfigPatch(patch);
         if (Object.keys(changed).length) {

@@ -67,9 +67,23 @@ window.CamCommon = (() => {
   // ライブ映像の自動ビットレート (Mbps)。iPhone の PreviewQuality.bitrate と同じ (SPEC 3.4)
   const LIVE_AUTO = { '720p30': 3, '720p60': 4, '1080p30': 6, '1080p60': 10, '4k30': 20 };
   function autoLiveMbps(q) { return LIVE_AUTO[q] || 10; }
-  // 実際のライブ映像の画質。Wi-Fi のあいだは 720p30 / 720p60 / 1080p30 以外を 1080p30 に下げる (iPhone の PreviewQuality.capped と同じ。SPEC 3.4)
-  const WEBCAM_WIFI = ['720p30', '720p60', '1080p30'];
-  function liveQuality(q, wifi) { return wifi && !WEBCAM_WIFI.includes(q) ? '1080p30' : q; }
+  // ライブ映像の画質の規則 (SPEC 3.4。iPhone の PreviewQuality.allowed / live と同じ)。s = {wifi, recording, hot}
+  //   4K30 は有線で録画していないときだけ。1080p60 は Wi-Fi で録画中は使えない。高温 (serious 以上) は 1080p30 まで
+  function liveAllowed(q, s) {
+    if (q === '4k30') return !s.wifi && !s.recording && !s.hot;
+    if (q === '1080p60') return !(s.wifi && s.recording) && !s.hot;
+    return true;
+  }
+  // 実際に流す画質と、下げているときの注意書きの種類 (wired / recEnd / wiredIdle / cool)。使えなければ 1080p30 (fps はなるべく保つ)
+  function liveState(q, s) {
+    if (liveAllowed(q, s)) return { quality: q, note: null };
+    if (liveAllowed(q, { ...s, hot: false })) return { quality: '1080p30', note: 'cool' };
+    if (q === '4k30' && s.wifi) return { quality: '1080p30', note: s.recording ? 'wiredIdle' : 'wired' };
+    return { quality: '1080p30', note: 'recEnd' };
+  }
+  const LIVE_NOTE_KEY = { wired: 'live.backWired', recEnd: 'live.backRecEnd', wiredIdle: 'live.backWiredIdle', cool: 'live.backCool' };
+  // 注意書き (いつ元に戻るか)。q は選んでいた画質
+  function liveNote(q, s) { const st = liveState(q, s); return st.note ? T(LIVE_NOTE_KEY[st.note], { q: webcamLabel(q) }) : ''; }
 
   // 要求した録画の形式と実際の違い・このカメラで使えない組み合わせ (SPEC 9)
   function modeWarnings(cfg, st, cams) {
@@ -98,5 +112,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveQuality, modeWarnings, copyText };
+  return { fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, modeWarnings, copyText };
 })();

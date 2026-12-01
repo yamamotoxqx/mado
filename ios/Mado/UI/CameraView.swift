@@ -116,7 +116,7 @@ struct CameraView: View {
             HStack {
                 Text(footerLeft).monospacedDigit()
                 Spacer()
-                Text(!model.previewActive ? "ライブ映像なし" : model.liveCappedByWifi ? "Wi-Fi のため \(model.liveQuality.label)" : "ライブ映像 \(model.liveQuality.label)")
+                Text(!model.previewActive ? "ライブ映像なし" : model.liveNote ?? "ライブ映像 \(model.liveQuality.label)")
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.muted)

@@ -70,7 +70,11 @@ window.MadoStrings = {
     'q.live': 'ライブ映像',
     'q.lockedNote': '録画中は録画の画質を変えられません。',
     'q.liveNow': 'いまは {q}',
-    'q.wifiCap': 'Wi-Fi のため {q}',
+    // ライブ映像を自動で下げているとき: いつ元に戻るかだけ (q は選んでいた画質。iPhone の Str.liveBack と同じ文言)
+    'live.backWired': '有線にすると {q} に戻ります',
+    'live.backRecEnd': '録画が終わると {q} に戻ります',
+    'live.backWiredIdle': '有線で録画していないときに {q} に戻ります',
+    'live.backCool': 'iPhone が冷えると {q} に戻ります',
 
     // 設定
     'tab.rec': '録画',
@@ -97,8 +101,6 @@ window.MadoStrings = {
     's.audioSub': 'iPhone のマイクで録音',
     's.recNote': 'iPhone と共有。録画中は変えられません。',
     's.liveNote': 'Wi-Fi で途切れるときは 720p に。',
-    's.liveWifi': 'Wi-Fi では 720p30・720p60・1080p30 だけ選べます。',
-    's.liveRec': '録画中は 4K にできません。',
     's.obsUrl': 'OBS に入れる URL',
     's.obsNote': 'OBS のブラウザソースに入れて「仮想カメラ開始」。',
     's.copy': 'コピー',

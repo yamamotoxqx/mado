@@ -225,6 +225,64 @@ async function waitFile(pred, ms = 15000) {
   ws.send(JSON.stringify({ type: 'status', recording: null, pendingBytes: 0 }));
   await sleep(100);
 
+  console.log('\n[1c] Wi-Fi のときのライブ映像 (この偽 iPhone は Wi-Fi でつながっている。SPEC 3.4)');
+  {
+    const cfgFile = () => JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
+    const setWebcam = async v => { vmsgs.length = 0; viewer.send(JSON.stringify({ type: 'setConfig', patch: { webcam: v } })); await sleep(300); };
+    await setWebcam('720p30');
+    await setWebcam('1080p60');
+    ok(cfgFile().webcam === '1080p60' && !vmsgs.some(m => m.type === 'error'), 'Wi-Fi で録画していないときは 1080p60 を選べる');
+    await setWebcam('4k30');
+    ok(cfgFile().webcam === '1080p60' && vmsgs.some(m => m.type === 'error' && /4K30/.test(m.message)), 'Wi-Fi では 4K30 は選べない (今まで通り)');
+    ws.send(JSON.stringify({ type: 'status', recording: { recId: 'y', startedAt: Date.now() }, pendingBytes: 0 }));
+    await sleep(200);
+    await setWebcam('1080p30');
+    await setWebcam('1080p60');
+    ok(vmsgs.some(m => m.type === 'error' && /1080p60/.test(m.message)), 'Wi-Fi で録画中は 1080p60 を選べない');
+    ws.send(JSON.stringify({ type: 'status', recording: null, pendingBytes: 0 }));
+    await sleep(200);
+    await setWebcam('1080p60');
+    ok(cfgFile().webcam === '1080p60', '録画を止めたあとは 1080p60 に戻せる (config.webcam は選んだ画質)');
+    // 録画の開始・停止だけでは config.webcam は変わらない (自動で下げるのは iPhone の中だけ)
+    ws.send(JSON.stringify({ type: 'status', recording: { recId: 'z', startedAt: Date.now() }, pendingBytes: 0 }));
+    await sleep(200);
+    const during = cfgFile().webcam;
+    ws.send(JSON.stringify({ type: 'status', recording: null, pendingBytes: 0 }));
+    await sleep(200);
+    ok(during === '1080p60' && cfgFile().webcam === '1080p60', `録画の開始・停止で config.webcam は 1080p60 のまま (${during} → ${cfgFile().webcam})`);
+
+    // 下げる規則と注意書き: iPhone (Swift) とビューアー (JS) が全部の組み合わせで同じ答えか
+    const vm = require('vm');
+    const ctx = { window: {} };
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'public/strings.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'public/common.js'), 'utf8'), ctx);
+    const Cj = ctx.window.CamCommon;
+    const js = s => ({ live: Cj.liveState(s.q, { wifi: s.wifi, recording: s.rec, hot: s.hot }).quality, note: Cj.liveNote(s.q, { wifi: s.wifi, recording: s.rec, hot: s.hot }) });
+    const w = js({ q: '1080p60', wifi: true, rec: false, hot: false });
+    const wr = js({ q: '1080p60', wifi: true, rec: true, hot: false });
+    ok(w.live === '1080p60' && !w.note, 'ビューアー: Wi-Fi・録画していない 1080p60 はそのまま');
+    ok(wr.live === '1080p30' && wr.note === '録画が終わると 1080p60 に戻ります', `ビューアー: Wi-Fi で録画を始めると 1080p30、注意書き「${wr.note}」`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-live-'));
+    fs.copyFileSync(path.join(__dirname, 'live-rule.swift'), path.join(dir, 'main.swift'));
+    const bin = path.join(dir, 'live-rule');
+    const cc = spawnSync('swiftc', ['-o', bin, path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift'), path.join(ROOT, 'ios/Mado/UI/Strings.swift'), path.join(dir, 'main.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+    if (cc.status !== 0) ok(false, `iPhone の規則をコンパイルできない: ${String(cc.stderr).slice(0, 300)}`);
+    else {
+      const rows = JSON.parse(spawnSync(bin).stdout.toString());
+      const diff = rows.filter(r => { const j = js(r); return j.live !== r.live || j.note !== r.note; });
+      ok(rows.length === 40 && !diff.length, `iPhone とビューアーの規則・文言が全 ${rows.length} 通りで一致${diff.length ? ` (違い: ${JSON.stringify(diff[0])} / JS ${JSON.stringify(js(diff[0]))})` : ''}`);
+      const swr = rows.find(r => r.q === '1080p60' && r.wifi && r.rec && !r.hot);
+      const sw = rows.find(r => r.q === '1080p60' && r.wifi && !r.rec && !r.hot);
+      ok(sw.live === '1080p60' && swr.live === '1080p30', 'iPhone: Wi-Fi で 1080p60、録画中は 1080p30、止めると 1080p60');
+      const s4 = rows.find(r => r.q === '4k30' && !r.wifi && r.rec && !r.hot), sh = rows.find(r => r.q === '1080p60' && !r.wifi && !r.rec && r.hot);
+      const s4w = rows.find(r => r.q === '4k30' && r.wifi && !r.rec && !r.hot), s4wr = rows.find(r => r.q === '4k30' && r.wifi && r.rec && !r.hot);
+      ok(s4.note === '録画が終わると 4K30 に戻ります' && s4w.note === '有線にすると 4K30 に戻ります' && s4wr.note === '有線で録画していないときに 4K30 に戻ります' && sh.note === 'iPhone が冷えると 1080p60 に戻ります',
+        '注意書き: 有線で録画中の 4K30 / Wi-Fi の 4K30 / Wi-Fi で録画中の 4K30 / 高温');
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    // ここで iPhone に届いた config は、あとの確認 ([7] の経路の切り替え) で拾わないように捨てる
+    for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === 'config') inbox.splice(i, 1);
+  }
+
   console.log('\n[2] init とセグメントの ack、重複、欠け');
   const R = 'rec-test-1';
   const INFO = { make: 'Apple', model: 'iPhone 11', app: 'Mado', version: 'test', createdAt: '2026-11-29T10:00:00+09:00',

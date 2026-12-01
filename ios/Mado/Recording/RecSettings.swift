@@ -19,9 +19,28 @@ enum VideoCodec: String, CaseIterable, Codable {
 enum PreviewQuality: String, CaseIterable, Codable {
     case p720x30 = "720p30", p720x60 = "720p60", p1080x30 = "1080p30", p1080x60 = "1080p60", k4x30 = "4k30"
     static let iPhoneChoices: [PreviewQuality] = [.p1080x30, .p1080x60, .k4x30]
-    /// Wi-Fi で使える画質。ほかを選んでいても Wi-Fi のあいだは 1080p30 に下げる (USB に戻れば選んだ画質に戻る。SPEC 3.4)
-    static let wifiChoices: Set<PreviewQuality> = [.p720x30, .p720x60, .p1080x30]
-    func capped(wifi: Bool) -> PreviewQuality { wifi && !Self.wifiChoices.contains(self) ? .p1080x30 : self }
+
+    /// 今の状態で使えるか (SPEC 3.4)。4K30 は有線で録画していないときだけ。1080p60 は Wi-Fi で録画中は使えない。
+    /// 高温 (serious 以上) のときは 1080p30 まで。PC の common.js の liveAllowed と同じ規則
+    func allowed(wifi: Bool, recording: Bool, hot: Bool) -> Bool {
+        switch self {
+        case .k4x30: return !wifi && !recording && !hot
+        case .p1080x60: return !(wifi && recording) && !hot
+        default: return true
+        }
+    }
+
+    /// 実際に流す画質と、下げているときの注意書きの種類。使えなければ 1080p30 に下げる (fps はなるべく保つ)。
+    /// 下げた値は config.webcam (選んだ画質) には保存しない
+    func live(wifi: Bool, recording: Bool, hot: Bool) -> (quality: PreviewQuality, note: LiveNote?) {
+        if allowed(wifi: wifi, recording: recording, hot: hot) { return (self, nil) }
+        if allowed(wifi: wifi, recording: recording, hot: false) { return (.p1080x30, .cool) }
+        if self == .k4x30 {
+            if wifi && recording { return (.p1080x30, .wiredIdle) }
+            if wifi { return (.p1080x30, .wired) }
+        }
+        return (.p1080x30, .recordingEnds)
+    }
     /// 短い辺
     var shortSide: Int { switch self { case .p720x30, .p720x60: return 720; case .k4x30: return 2160; default: return 1080 } }
     var fps: Int { self == .p1080x60 || self == .p720x60 ? 60 : 30 }
@@ -33,6 +52,14 @@ enum PreviewQuality: String, CaseIterable, Codable {
         }
     }
     var label: String { self == .k4x30 ? "4K30" : rawValue }
+}
+
+/// ライブ映像を自動で下げている理由 = いつ元に戻るか (文言は Str.liveBack)
+enum LiveNote: String {
+    case wired           // Wi-Fi・録画していない・4K30 → 有線にすると戻る
+    case recordingEnds   // 録画中で下げている (Wi-Fi で 1080p60、有線で 4K30) → 録画が終わると戻る
+    case wiredIdle       // Wi-Fi・録画中・4K30 → 有線で録画していないときに戻る
+    case cool            // 高温で下げている → 冷えると戻る
 }
 
 /// 録画の設定。PC と共有する (SPEC 4 config)。録画中は解像度・fps・形式・手ぶれ補正・向き・音声を変えない。
@@ -68,8 +95,8 @@ struct RecSettings: Codable, Equatable {
     }
     /// 録画に使うビットレート (bps)
     var bitrate: Int { bitrateMbps > 0 ? bitrateMbps * 1_000_000 : autoBitrate }
-    /// ライブ映像に使うビットレート (bps)。自動は実際の画質 (Wi-Fi で下げたあと) から
-    func liveBitrate(wifi: Bool) -> Int { liveBitrateMbps > 0 ? liveBitrateMbps * 1_000_000 : webcam.capped(wifi: wifi).bitrate }
+    /// ライブ映像に使うビットレート (bps)。自動は実際に流す画質 (自動で下げたあと) から
+    func liveBitrate(for q: PreviewQuality) -> Int { liveBitrateMbps > 0 ? liveBitrateMbps * 1_000_000 : q.bitrate }
 
     /// 録画中に変えられない項目が違うか
     func recordingKeysDiffer(from o: RecSettings) -> Bool {

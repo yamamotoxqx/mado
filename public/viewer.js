@@ -404,19 +404,15 @@ function renderQuality(src, cfg, st) {
   const crit = src === 'native' && st.thermal === 'critical';   // 高温 (critical) のあいだは 4K・60fps に上げられない
   C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), locked);
   C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), locked);
-  // ライブ映像 (録画中も変えられる)。録画中は 4K30 にできない。Wi-Fi では 720p30 / 720p60 / 1080p30 だけ
+  // ライブ映像 (録画中も変えられる)。選択は選んでいた画質のまま、自動で下げているときは下に「いつ元に戻るか」(SPEC 3.4)
   const wifi = src === 'native' && (S.server.native || {}).transport !== 'usb';
-  // Wi-Fi のあいだは自動で 1080p30 まで下がる (選んだ画質は残り、USB に戻れば戻る)。表示は実際の画質
-  const chosen = cfg.webcam || '1080p60';
-  const q = C.liveQuality(chosen, wifi);
-  C.segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60', wifi], ['4k30', '4K30', locked || wifi]], q, v => {
-    // Wi-Fi で自動で下げた値 (選択中に見えている) を押しても、選んだ画質を書き換えない (USB に戻ったときに戻せるように)
-    if (v === q && q !== chosen) return;
-    setConfig({ webcam: v });
-  }, false);
-  // 設定の窓で 720p にしているときは、3 つとも選ばれていない表示にして「いまは 720p60」
+  const ls = { wifi, recording: locked, hot: src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical') };
+  const q = cfg.webcam || '1080p60';
+  // 4K30 は有線で録画していないときだけ選べる。1080p60 は Wi-Fi で録画中は選べない
+  C.segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60', wifi && locked], ['4k30', '4K30', locked || wifi]], q, v => setConfig({ webcam: v }), false);
+  // 設定ウィンドウで 720p にしているときは、3 つとも選ばれていない表示にして「いまは 720p60」
   const other = !['1080p30', '1080p60', '4k30'].includes(q);
-  $('liveNow').textContent = q !== chosen ? T('q.wifiCap', { q: C.webcamLabel(q) }) : other ? T('q.liveNow', { q: C.webcamLabel(q) }) : '';
+  $('liveNow').textContent = C.liveNote(q, ls) || (other ? T('q.liveNow', { q: C.webcamLabel(q) }) : '');
   $('liveNow').classList.toggle('hidden', !$('liveNow').textContent);
   const warn = src === 'native' ? C.modeWarnings(cfg, st, (S.server.native || {}).cameras) : [];
   $('modeWarn').textContent = warn.join(' ');

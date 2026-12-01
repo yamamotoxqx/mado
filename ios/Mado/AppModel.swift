@@ -82,7 +82,7 @@ final class AppModel: ObservableObject {
         server.onTransport = { [weak self] usb in
             guard let self, self.viaUSB != usb || !self.transportKnown else { return }
             self.viaUSB = usb; self.transportKnown = true
-            self.updatePreview()   // Wi-Fi なら 1080p30 まで、USB に戻れば選んだ画質 (SPEC 3.4)
+            self.updatePreview()   // 経路が変わったら使える画質を決め直す (SPEC 3.4)
         }
         server.onPeer = { [weak self] host in
             self?.pcHost = host
@@ -197,6 +197,7 @@ final class AppModel: ObservableObject {
         recId = id
         recStartedAt = Date()
         camera.startRecording(recId: id)
+        updatePreview()   // Wi-Fi で 1080p60 なら録画の開始と同時に 1080p30 に (録画の送信を優先)
         if connected { server.sendJSON(statusJSON()) }
     }
 
@@ -205,6 +206,7 @@ final class AppModel: ObservableObject {
         camera.stopRecording()
         recStartedAt = nil
         recId = nil
+        updatePreview()   // 録画を止めたら選んでいた画質に戻す
         if connected { server.sendJSON(statusJSON()) }
     }
 
@@ -219,8 +221,8 @@ final class AppModel: ObservableObject {
         if !force { limitForThermal(&s) }
         guard s != settings else { return }
         if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
-        // ライブ映像の 4K30 は録画中は選べない (ほかの画質には変えられる)
-        if isRecording, !force, s.webcam == .k4x30, settings.webcam != .k4x30 { return }
+        // ライブ映像: 録画中・Wi-Fi は 4K30 を選べない。Wi-Fi で録画中は 1080p60 も (SPEC 3.4)
+        if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
         settings = s
         s.save()
         camera.apply(s)
@@ -295,13 +297,25 @@ final class AppModel: ObservableObject {
     // MARK: プレビュー (SPEC 3.4)
 
     private func updatePreview() {
-        camera.setPreview(enabled: previewChannel && previewWanted, quality: liveQuality, bitrate: settings.liveBitrate(wifi: !viaUSB))
+        let q = liveQuality
+        camera.setPreview(enabled: previewChannel && previewWanted, quality: q, bitrate: settings.liveBitrate(for: q))
     }
 
-    /// 実際のライブ映像の画質。Wi-Fi では 720p30 / 720p60 / 1080p30 以外を 1080p30 に下げる (選んだ画質 settings.webcam はそのまま)
-    var liveQuality: PreviewQuality { settings.webcam.capped(wifi: !viaUSB) }
-    /// 「Wi-Fi のため 1080p30」を出すか
-    var liveCappedByWifi: Bool { liveQuality != settings.webcam
+    /// Wi-Fi でつながっているか (つながっていないときは制限しない)
+    var onWifi: Bool { connected && !viaUSB }
+    private var liveState: (quality: PreviewQuality, note: LiveNote?) {
+        settings.webcam.live(wifi: onWifi, recording: isRecording, hot: isHot)
+    }
+    /// 実際に流すライブ映像の画質 (選んだ画質 settings.webcam は変えない。SPEC 3.4)
+    var liveQuality: PreviewQuality { liveState.quality }
+    /// 自動で下げているときの注意書き (いつ元に戻るか)。下げていなければ nil
+    var liveNote: String? { liveState.note.map { Str.liveBack($0, settings.webcam.label) } }
+    /// 今は選べないライブ映像の画質 (iPhone の設定のセグメント)
+    var liveDisabled: Set<PreviewQuality> {
+        var s: Set<PreviewQuality> = []
+        if isRecording || onWifi { s.insert(.k4x30) }
+        if isRecording && onWifi { s.insert(.p1080x60) }
+        return s
     }
 
     // MARK: 発熱 (SPEC 3.1)
@@ -341,6 +355,7 @@ final class AppModel: ObservableObject {
         camera.logEvent(["type": "thermal", "state": Self.thermalName(t)])
         let was = thermal
         thermal = t
+        updatePreview()   // 高温 (serious 以上) のあいだライブ映像は 1080p30 まで
         if t == .nominal || t == .fair { thermalCardDismissed = false }
         if t == .serious || t == .critical {
             if was != .serious && was != .critical { thermalCardDismissed = false }

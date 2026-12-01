@@ -85,31 +85,26 @@ function render() {
   $('modeWarn').textContent = warn.join(' ');
   $('modeWarn').classList.toggle('hidden', !warn.length);
 
-  // ---- ライブ映像 (録画中も変えられる)。4K60 は無い。録画中は 4K にできない。Wi-Fi では 720p30 / 720p60 / 1080p30 だけ
-  const chosen = cfg.webcam || '1080p60';
-  const q = C.liveQuality(chosen, wifi);   // Wi-Fi のあいだは 1080p30 まで (USB に戻れば選んだ画質)
+  // ---- ライブ映像 (録画中も変えられる)。4K60 は無い。4K は有線で録画していないときだけ、1080p60 は Wi-Fi で録画中は選べない。
+  //      選択は選んでいた画質のまま、自動で下げているときは下に「いつ元に戻るか」(SPEC 3.4)
+  const q = cfg.webcam || '1080p60';
   const m = /^(720p|1080p|4k)(\d+)$/.exec(q) || [, '1080p', '60'];
   const lres = m[1], lfps = +m[2];
-  const valid = (r, f) => !(r === '4k' && (f !== 30 || recording || wifi)) && !(wifi && r === '1080p' && f === 60);
+  const valid = (r, f) => !(r === '4k' && (f !== 30 || recording || wifi)) && !(wifi && recording && r === '1080p' && f === 60);
   const pickLive = (r, f) => {
     if (!valid(r, f)) f = 30;
-    if (!valid(r, f)) return;
-    // Wi-Fi で自動で下げた値 (選択中に見えている) を押しても、選んだ画質を書き換えない
-    if (`${r}${f}` === q && q !== chosen) return;
-    setConfig({ webcam: `${r}${f}` });
+    if (valid(r, f)) setConfig({ webcam: `${r}${f}` });
   };
   C.segment($('liveResSeg'), [['720p', '720p'], ['1080p', '1080p', !valid('1080p', 30)], ['4k', '4K', !valid('4k', 30)]], lres, r => pickLive(r, lfps), false);
   C.segment($('liveFpsSeg'), [[30, '30fps'], [60, '60fps', !valid(lres, 60)]], lfps, f => pickLive(lres, f), false);
-  const lauto = C.autoLiveMbps(q);
+  const lstate = { wifi, recording, hot: connected && (st.thermal === 'serious' || st.thermal === 'critical') };
+  const lauto = C.autoLiveMbps(C.liveState(q, lstate).quality);
   const lrates = [[0, T('s.auto', { n: lauto })], ...[2, 4, 6, 10, 20].map(v => [v, T('s.mbps', { n: v })])];
   const ls = $('liveBitrateSel');
   if (ls._auto !== lauto) { ls._auto = lauto; C.fillSelect(ls, lrates, cfg.liveBitrate || 0); }
   if (document.activeElement !== ls) ls.value = String(cfg.liveBitrate || 0);
-  const notes = [T('s.liveNote')];
-  if (q !== chosen) notes.unshift(T('q.wifiCap', { q: C.webcamLabel(q) }) + '。');
-  if (wifi) notes.push(T('s.liveWifi'));
-  else if (recording) notes.push(T('s.liveRec'));
-  $('liveNote').textContent = notes.join(' ');
+  const back = C.liveNote(q, lstate);
+  $('liveNote').textContent = (back ? back + '。' : '') + T('s.liveNote');
 
   // ---- この PC (アプリのときだけ)
   if (IN_APP) {

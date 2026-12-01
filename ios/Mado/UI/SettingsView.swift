@@ -77,10 +77,11 @@ struct SettingsSheet: View {
                 heading("ライブ映像の画質").padding(.top, 12)
                 Segmented(items: PreviewQuality.iPhoneChoices.map { ($0, $0.label) },
                           selection: Binding(get: { model.settings.webcam }, set: { v in model.update { $0.webcam = v } }),
-                          disabledItems: model.isRecording ? [.k4x30] : [])
+                          disabledItems: model.liveDisabled)
                 // PC の設定で 720p にしているときは、3 つとも選ばれていない表示にして今の画質を出す
-                if model.connected && model.liveCappedByWifi {
-                    Text("Wi-Fi のため \(model.liveQuality.label)").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
+                // 自動で下げているときは、いつ元に戻るかだけを出す (選択は選んでいた画質のまま)
+                if let note = model.liveNote {
+                    Text(note).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
                 } else if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) {
                     Text("いまは \(model.settings.webcam.label)").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
                 }
