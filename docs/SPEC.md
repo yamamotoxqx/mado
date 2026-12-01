@@ -317,7 +317,9 @@ JSON メッセージ:
 - 中身: `desktop/camera-extension/`（Swift、XcodeGen の `project.yml`）。CoreMediaIO Camera Extension（System Extension）。識別子 `im.yam.mado.desktop.camera`、カメラの名前「Mado」（デバイス・ストリームの ID は固定の UUID。アプリが選んだカメラを覚えられるように）。使うのは Apple 標準だけ（CoreMediaIO / VideoToolbox / CoreImage / Network、マークを描く CoreGraphics）。対象は macOS 12.3 以上。
   - ほかのアプリがカメラを使い始めたとき（`startStream`）だけ `ws://127.0.0.1:8080/ws` に `hello {role:'vcam'}` でつなぎ、ビューアーと同じライブ映像（0x03、H.264）と `server` メッセージを受け取る。`stopStream` で切る。つながらなければ 1 秒ごとにつなぎ直す。Mado の画面の中でデコードした映像を渡す作りにはしない（Mado の画面を閉じていても使えるように）。
   - `VTDecompressionSession`（同期・RealTime）でデコードし、`VTPixelTransferSession`（Letterbox）で出力の大きさの BGRA にする。デコードに失敗したら `keyframe` を送り、次のキーフレームまで捨てる。
-  - 出力の形式: 16:9 の **1920×1080 30fps（既定）**、1280×720 30fps、1920×1080 60fps（アプリが選ぶ）。新しいフレームはすぐ送り（前に送ってから半フレーム以上たっていれば）、来なくても fps の間隔で最後の画像を出し続ける（止まると映らなくなるアプリがあるため）。左右反転はしない（反転はアプリ側）。
+  - 出力の形式: 16:9 の **1920×1080（既定）** と 1280×720 の 2 つ。どちらも 1 つの形式で **30fps と 60fps** を選べる（`minFrameDuration` = 1/60、`maxFrameDuration` = 1/30、`validFrameDurations` = [1/60, 1/30]）。既定は 1080p・30fps（ビデオ通話のアプリは 30 で受けるため）。アプリが `activeFormatIndex`（大きさ）や `frameDuration`（fps。45fps より速ければ 60、それ以外は 30）を変えてきたら、出す大きさと間隔を切り替える。ライブ映像が 30fps のときに 60 を選ばれたら、同じフレームを 2 回ずつ出す。
+    - 以前（2026-12-01 まで）は大きさと fps の組み合わせごとに形式を 3 つ並べていたが、同じ大きさで fps だけ違う形式は AVFoundation から両方 30fps に見え（`videoSupportedFrameRateRanges` が 30〜30）、OBS で 60 を選べなかった。
+  - 出す枠（送るたびに 1 フレーム先へ進む。枠の 1/3 フレーム前から送ってよい。遅れは 1/3 フレームまでしか取り戻さない）が空いていれば新しいフレームをすぐ送り、来なくても半フレームごとに見て fps の間隔で最後の画像を出し続ける（ライブ映像 60fps・出力 30fps でも 30 枚に収まる。以前の「前に送ってから半フレーム以上」では 40fps 前後出ていた。止まると映らなくなるアプリがあるため出し続ける）。左右反転はしない（反転はアプリ側）。
   - 映すもの（**文字は出さない**。会議の相手にも見えるため）:
 
     | 状態 | 映すもの |
@@ -328,7 +330,7 @@ JSON メッセージ:
 
   - 画質はライブ映像の設定（`config.webcam`）のまま。拡張から画質は変えない。音声（Mac のマイクとして使う）は今はやらない。
   - 遅れの目安: 5 秒ごとに `lat + net + (送った時刻 − st)` と内訳（サーバー→拡張・デコード・送るまで）を、拡張のログ（`log stream --predicate 'subsystem == "im.yam.mado.desktop.camera"'`）と、サーバーへの `stats`（`where:"vcam"`。`MADO_LOG_LATENCY=1` のときサーバーのログに `[遅れ Mac のカメラ]`）に出す。
-- 同梱: `npm run build`（`desktop/scripts/build-app.mjs`）が `scripts/build-camera.mjs` で拡張をビルドし（`xcodebuild -allowProvisioningUpdates -allowProvisioningDeviceRegistration`）、`tauri build --bundles app` のあと `Mado.app/Contents/Library/SystemExtensions/im.yam.mado.desktop.camera.systemextension` に入れる。拡張の `CFBundleVersion` はビルドごとに増やす（2026-01-01 からの分。増えないと入れ直しても置き換わらない）。署名は内側から: 拡張（Xcode が署名）→ sidecar（JIT のエンタイトルメントだけ。Tauri はアプリと同じものを付けるので署名し直す）→ アプリ。`.dmg` は署名し直したアプリから `hdiutil` で作る。チーム ID と証明書が無いビルド（ad-hoc・CI）には入れない（設定にも行を出さない）。
+- 同梱: `npm run build`（`desktop/scripts/build-app.mjs`）が `scripts/build-camera.mjs` で拡張をビルドし（`xcodebuild -allowProvisioningUpdates -allowProvisioningDeviceRegistration`）、`tauri build --bundles app` のあと `Mado.app/Contents/Library/SystemExtensions/im.yam.mado.desktop.camera.systemextension` に入れる。拡張の `CFBundleVersion` はビルドごとに増やす（2026-01-01 からの分。増えないと入れ直しても置き換わらない）。PC アプリは起動時（状態の確認のとき）に、入っている拡張の版がアプリの中のものと違えば、自動で activation を出して置き換える（1 回の起動につき 1 回。同じチームの置き換えは macOS の許可が要らない）。署名は内側から: 拡張（Xcode が署名）→ sidecar（JIT のエンタイトルメントだけ。Tauri はアプリと同じものを付けるので署名し直す）→ アプリ。`.dmg` は署名し直したアプリから `hdiutil` で作る。チーム ID と証明書が無いビルド（ad-hoc・CI）には入れない（設定にも行を出さない）。
 - 入れる・外す（PC アプリ。`desktop/src-tauri/sysext/SystemExtension.swift` を build.rs が静的ライブラリにしてリンク）: `OSSystemExtensionRequest` の activation / deactivation。置き換えの確認（`actionForReplacingExtension`）は常に置き換える。状態は `propertiesRequest` で起動時・設定ウィンドウを開いたとき・許可待ちのあいだ（設定ウィンドウに戻ったときと 3 秒ごと）に確かめる。
 - 設定ウィンドウ「この PC」の「Mac のカメラ」（ログイン時に起動の下に線を引く。Mac のアプリで拡張が入っているときだけ `&mac=1&vcam=<状態>` で出す。ブラウザー・Windows・Linux では出さない）:
 

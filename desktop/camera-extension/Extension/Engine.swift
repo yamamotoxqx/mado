@@ -27,6 +27,7 @@ final class Engine {
     private var blurredFrame: CVPixelBuffer?
     private var markFrame: CVPixelBuffer?
     private var lastSendNs: UInt64 = 0
+    private var nextSlotNs: UInt64 = 0
     private var stats = Stats()
 
     private static let serverPort = 8080
@@ -34,7 +35,14 @@ final class Engine {
     func setMode(_ m: OutputMode) {
         queue.async {
             guard m != self.renderer.mode || self.markFrame == nil else { return }
+            let old = self.renderer.mode
             self.renderer.setMode(m)
+            // fps だけ変わったとき: 出す間隔だけ変える (いまの画像はそのまま使える)
+            if old.width == m.width && old.height == m.height && self.markFrame != nil {
+                if self.running { self.startTimer() }
+                log.info("形式: \(m.width)x\(m.height) \(m.fps)fps (fps だけ変更)")
+                return
+            }
             // 大きさが変わったら作り直す (ライブ映像は次のフレームで)
             self.lastLive = nil
             self.blurredFrame = nil
@@ -126,10 +134,8 @@ final class Engine {
         blurredFrame = nil
         setPhase(.live, send: false)
 
-        // 新しいフレームはすぐ送る (前に送ってから半フレーム以上たっていれば)。それ以外はタイマーで
-        let interval = UInt64(1_000_000_000 / Int(renderer.mode.fps))
-        let now = DispatchTime.now().uptimeNanoseconds
-        if now - lastSendNs >= interval / 2 { sendNow() }
+        // 新しいフレームは、出す枠が空いていればすぐ送る。空いていなければタイマーが次の枠で送る (canSend)
+        if canSend(DispatchTime.now().uptimeNanoseconds) { sendNow() }
 
         // 遅れの目安 = lat (iPhone の撮影→送信) + net (iPhone→サーバー) + サーバー→ここ (st との差) + デコードと縮小 + 送るまで
         let st = (h["st"] as? Double) ?? recvAt
@@ -153,16 +159,25 @@ final class Engine {
 
     // MARK: - ほかのアプリへ
 
+    private var intervalNs: UInt64 { UInt64(1_000_000_000 / Int(renderer.mode.fps)) }
+
+    /// 出す枠: 送るたびに次の枠を 1 フレーム先へ進める。枠の 1/3 フレーム前から送ってよい。
+    /// 長い目で見て fps を超えない (ライブ映像 60fps・出力 30fps でも 30 枚) まま、届いたフレームはなるべくすぐ出す
+    private func canSend(_ now: UInt64) -> Bool {
+        nextSlotNs == 0 || now + intervalNs / 3 >= nextSlotNs
+    }
+
     private func startTimer() {
         timer?.cancel()
-        let interval = DispatchTimeInterval.nanoseconds(1_000_000_000 / Int(renderer.mode.fps))
+        nextSlotNs = 0
+        // 半フレームごとに見て、1 フレーム近く何も出していなければ最後の画像を出す (新しいフレームが来ないとき・出力の fps の方が高いとき)
+        let tick = DispatchTimeInterval.nanoseconds(Int(intervalNs / 2))
         let t = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(1))
+        t.schedule(deadline: .now() + tick, repeating: tick, leeway: .milliseconds(1))
         t.setEventHandler { [weak self] in
             guard let self else { return }
-            let interval = UInt64(1_000_000_000 / Int(self.renderer.mode.fps))
-            // ライブ映像を送ったばかりなら、このタイマーは見送る (二重に送らない)
-            if DispatchTime.now().uptimeNanoseconds - self.lastSendNs >= interval * 3 / 4 { self.sendNow() }
+            let now = DispatchTime.now().uptimeNanoseconds
+            if now - self.lastSendNs >= self.intervalNs * 9 / 10 && self.canSend(now) { self.sendNow() }
         }
         t.resume()
         timer = t
@@ -195,7 +210,11 @@ final class Engine {
                                                  sampleTiming: &timing, sampleBufferOut: &sb) == noErr,
               let sb else { return }
         stream.send(sb, discontinuity: [], hostTimeInNanoseconds: UInt64(now.seconds * 1_000_000_000))
-        lastSendNs = DispatchTime.now().uptimeNanoseconds
+        let sentNs = DispatchTime.now().uptimeNanoseconds
+        lastSendNs = sentNs
+        // 次の枠。遅れていた分は 1/3 フレームまでしか取り戻さない (まとめて出さない)
+        let floor = sentNs > intervalNs / 3 ? sentNs - intervalNs / 3 : 0
+        nextSlotNs = max(nextSlotNs, floor) + intervalNs
         stats.sent += 1
     }
 }
