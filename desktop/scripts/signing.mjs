@@ -8,15 +8,18 @@ import { fileURLToPath } from 'node:url';
 const DESKTOP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function signingIdentity() {
-  if (process.env.APPLE_SIGNING_IDENTITY) return process.env.APPLE_SIGNING_IDENTITY;
+  return process.env.APPLE_SIGNING_IDENTITY || localEnv('APPLE_SIGNING_IDENTITY') || '-';
+}
+
+/** desktop/Local.env (Git 管理しない) の値。KEY="value" の形。無ければ '' */
+export function localEnv(key) {
   const file = path.join(DESKTOP, 'Local.env');
-  if (fs.existsSync(file)) {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      const m = /^\s*APPLE_SIGNING_IDENTITY\s*=\s*"?([^"#]*?)"?\s*(#.*)?$/.exec(line);
-      if (m && m[1].trim()) return m[1].trim();
-    }
+  if (!fs.existsSync(file)) return '';
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = new RegExp(`^\\s*${key}\\s*=\\s*"?([^"#]*?)"?\\s*(#.*)?$`).exec(line);
+    if (m && m[1].trim()) return m[1].trim();
   }
-  return '-';
+  return '';
 }
 
 export const ENTITLEMENTS = path.join(DESKTOP, 'src-tauri', 'entitlements.plist');

@@ -5,7 +5,8 @@
 //       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (cont)、ビューアーへの状態配信、
 //       (フェーズ 2) main / preview の 2 本の接続、プレビューの中継と preview-ack、設定の共有 (deviceId ↔ nativeDeviceId)、
 //       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)、
-//       録画中に Wi-Fi → USB へ切り替わっても 1 本の mp4 になる (偽 usbmuxd)。
+//       録画中に Wi-Fi → USB へ切り替わっても 1 本の mp4 になる (偽 usbmuxd)、
+//       Mac のカメラ (role: vcam) だけでもプレビューが流れる・ほかの PC からの vcam は断る・状態の vcam.active。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -22,6 +23,8 @@ const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-test-'));
 const REC_DIR = path.join(WORK, 'rec');
 const DATA_DIR = path.join(WORK, 'data');
 const FX = path.join(WORK, 'fx');
+// この PC の IPv4 (ループバック以外)。「ほかの PC から」の vcam をまねる
+const lan = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 
 let failures = 0;
 function ok(cond, msg) { console.log(`${cond ? '  ✓' : '  ✗'} ${msg}`); if (!cond) failures++; }
@@ -280,6 +283,40 @@ async function waitFile(pred, ms = 15000) {
     }
     fs.rmSync(dir, { recursive: true, force: true });
     // ここで iPhone に届いた config は、あとの確認 ([7] の経路の切り替え) で拾わないように捨てる
+    for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === 'config') inbox.splice(i, 1);
+  }
+
+  console.log('\n[1d] Mac のカメラ (role: vcam) だけでもライブ映像が流れる');
+  {
+    viewer.close();
+    ok(await waitMsg(m => m.type === 'preview' && m.enabled === false).then(() => true, () => false), 'ビューアーがいなくなると preview {enabled:false}');
+    inbox.length = 0;
+    const vcam = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    const cmsgs = [], cbins = [];
+    vcam.on('message', (d, bin) => { if (bin) cbins.push(Buffer.from(d)); else cmsgs.push(JSON.parse(d)); });
+    await new Promise(r => vcam.on('open', r));
+    vcam.send(JSON.stringify({ type: 'hello', role: 'vcam' }));
+    ok(await waitMsg(m => m.type === 'preview' && m.enabled === true).then(() => true, () => false), 'vcam だけでも preview {enabled:true} (エンコードを続ける)');
+    ok(await waitMsg(m => m.type === 'keyframe').then(() => true, () => false), 'vcam が来たらキーフレームを要求する');
+    await sleep(200);
+    const srv = [...cmsgs].reverse().find(m => m.type === 'server');
+    ok(srv && srv.vcam && srv.vcam.active === true && srv.viewers === 0, `状態に vcam.active が出る (viewers は ${srv && srv.viewers} のまま)`);
+    pvSock.send(frame(3, { pts: 3000, key: false, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+    pvSock.send(frame(3, { pts: 4000, key: true, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+    pvSock.send(frame(3, { pts: 5000, key: false, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+    await sleep(300);
+    const ch = cbins.filter(b => b[0] === 3).map(b => JSON.parse(b.subarray(5, 5 + b.readUInt32BE(1)).toString()));
+    ok(ch.length === 2 && ch[0].pts === 4000 && ch[0].key && ch[1].pts === 5000 && typeof ch[0].st === 'number', `vcam にもキーフレームから中継される (${ch.map(h => h.pts).join(', ')})`);
+    if (lan.length) {
+      const far = new WebSocket(`ws://${lan[0]}:${HTTP_PORT}/ws`);
+      const closed = new Promise(r => far.on('close', code => r(code)));
+      far.on('open', () => far.send(JSON.stringify({ type: 'hello', role: 'vcam' })));
+      far.on('error', () => {});
+      const code = await Promise.race([closed, sleep(3000).then(() => 'timeout')]);
+      ok(code === 4003, `ほかのアドレス (${lan[0]}) からの vcam は断る (${code})`);
+    } else ok(true, '(LAN のアドレスが無いので、ほかの PC からの vcam の確認は省略)');
+    vcam.close();
+    ok(await waitMsg(m => m.type === 'preview' && m.enabled === false).then(() => true, () => false), 'vcam が切れると preview {enabled:false}');
     for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === 'config') inbox.splice(i, 1);
   }
 

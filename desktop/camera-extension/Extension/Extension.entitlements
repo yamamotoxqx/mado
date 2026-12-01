@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)im.yam.mado.desktop</string>
+	</array>
+	<!-- ws://127.0.0.1:8080/ws (同じ PC の Mado のサーバー) からライブ映像を受け取る -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

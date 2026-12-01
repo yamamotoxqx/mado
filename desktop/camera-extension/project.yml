@@ -1,0 +1,57 @@
+# Mac のカメラ「Mado」(CoreMediaIO Camera Extension。SPEC 6.3)。XcodeGen で .xcodeproj を作る (生成物は Git 管理しない)。
+#   ふつうは desktop/scripts/build-camera.mjs (npm run build の中) から使う。手で作るなら:
+#     cd desktop/camera-extension && xcodegen generate
+#     xcodebuild -project MadoCamera.xcodeproj -scheme MadoCameraHost -configuration Release \
+#       -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=<Team ID> build
+# MadoCamera     … 拡張そのもの (im.yam.mado.desktop.camera.systemextension)。Tauri のアプリに入れる
+# MadoCameraHost … 中身のない入れ物のアプリ (Bundle ID は PC アプリと同じ im.yam.mado.desktop)。
+#                  Xcode の自動署名に、PC アプリ用のプロビジョニングプロファイル (System Extension・App Groups) を作らせるためだけにある
+name: MadoCamera
+options:
+  deploymentTarget:
+    macOS: "12.3"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    MACOSX_DEPLOYMENT_TARGET: "12.3"
+    DEAD_CODE_STRIPPING: YES
+targets:
+  MadoCamera:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: Extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: im.yam.mado.desktop.camera
+        # .systemextension の名前は Bundle ID と同じにする決まり
+        PRODUCT_NAME: im.yam.mado.desktop.camera
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extension/Extension.entitlements
+        SKIP_INSTALL: YES
+  MadoCameraHost:
+    type: application
+    platform: macOS
+    sources:
+      - path: Host
+    dependencies:
+      - target: MadoCamera
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: im.yam.mado.desktop
+        PRODUCT_NAME: MadoCameraHost
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        CODE_SIGN_ENTITLEMENTS: Host/Host.entitlements
+schemes:
+  MadoCameraHost:
+    build:
+      targets:
+        MadoCameraHost: all
+        MadoCamera: all

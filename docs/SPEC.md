@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-12-01（ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
+最終更新: 2026-12-01（Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
 
 ## 1. 目的
 
@@ -38,7 +38,10 @@ iPhone のカメラを、次の 2 つに同時に使う。
 └────────────────────────────┬────────────────────┘
         ビューアー (http://localhost:8080/) ─ Mado の画面の中 / 同じ LAN のブラウザ
           ├─ WebCodecs で H.264 をデコードして表示
-          └─ OBS 用の画面 (現 /viewer?clean=1) → OBS ブラウザソース → 仮想カメラ
+          └─ OBS 用の画面 (現 /viewer?clean=1) → OBS ブラウザソース → 仮想カメラ (Windows・Linux)
+        Mac のカメラ「Mado」(desktop/camera-extension/。CoreMediaIO Camera Extension。6.3)
+          └─ ほかのアプリが使い始めたら /ws に role:'vcam' でつなぎ、ライブ映像を VideoToolbox で
+             デコードして Zoom / Meet / FaceTime などへ (Mado の画面を閉じていても使える)
 ```
 
 **iPhone アプリを常に WebSocket サーバーにする**のが要点。Wi-Fi でも USB でも、サーバーから見た違いは「どこに TCP 接続するか」だけになり、プロトコルが 1 つで済む。
@@ -100,7 +103,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 ### 3.4 プレビュー系（ライブ映像）
 - `VTCompressionSession` で H.264 をリアルタイムエンコードする（RealTime=true、AllowFrameReordering=false、キーフレーム間隔 1〜2 秒）。
-- 呼び名は「ライブ映像」（PC の画面と OBS に出す映像）。解像度・fps・ビットレートは録画と別に設定する。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `720p30`（3Mbps）/ `720p60`（4Mbps）/ `1080p30`（6Mbps）/ `1080p60`（10Mbps、既定。USB の標準）/ `4k30`（20Mbps）。括弧は自動のビットレート。ビットレートは `config.liveBitrate`（Mbps。`0` = 自動、`2` / `4` / `6` / `10` / `20`。録画中も変えられる）。縦横比はカメラのまま、短い辺（720 / 1080 / 2160）を合わせる。fps はカメラのフレームを間引いて合わせる。**カメラの映像より大きくはしない・fps を増やさない**（例: 録画が 1080p30 のときライブ映像を 4K30 にしても 1080p30 のまま）。4K60 は無い。録画中も変えられるが、`4k30` にすることだけは録画中は選べない（iPhone・ビューアーとも 4K30 を無効表示、サーバーも断る）。使える画質は下の「自動で下げる」の表のとおり。
+- 呼び名は「ライブ映像」（PC の画面・Mac のカメラ「Mado」（6.3）・OBS に出す映像）。行き先は 3 つとも同じ映像（同じ画質）で、Mac のカメラから画質は変えない。解像度・fps・ビットレートは録画と別に設定する。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `720p30`（3Mbps）/ `720p60`（4Mbps）/ `1080p30`（6Mbps）/ `1080p60`（10Mbps、既定。USB の標準）/ `4k30`（20Mbps）。括弧は自動のビットレート。ビットレートは `config.liveBitrate`（Mbps。`0` = 自動、`2` / `4` / `6` / `10` / `20`。録画中も変えられる）。縦横比はカメラのまま、短い辺（720 / 1080 / 2160）を合わせる。fps はカメラのフレームを間引いて合わせる。**カメラの映像より大きくはしない・fps を増やさない**（例: 録画が 1080p30 のときライブ映像を 4K30 にしても 1080p30 のまま）。4K60 は無い。録画中も変えられるが、`4k30` にすることだけは録画中は選べない（iPhone・ビューアーとも 4K30 を無効表示、サーバーも断る）。使える画質は下の「自動で下げる」の表のとおり。
   - 選ぶ場所: PC の設定ウィンドウ（解像度 720p / 1080p / 4K と fps 30 / 60）では 5 つ全部。iPhone の設定とメイン画面の「画質」は `1080p30` / `1080p60` / `4k30` の 3 つのセグメント。720p にしているときは 3 つとも選ばれていない表示にし、「いまは 720p60」を出す。iPhone の設定には新しい項目を足さない（ビットレートは PC だけ）。
   - **自動で下げる**（2026-12-01 決定。ライブ映像だけを使う人のため、録画していなければ Wi-Fi でも 1080p60 を使える）:
 
@@ -132,7 +135,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
   - サーバーは受け取ったフレームごとに `preview-ack {pts}` を返す。iPhone は ack 待ちが 3 フレームを超えたら新しいフレームを捨て、次のキーフレームまで送らない（キーフレームを要求する）。1 秒返事が無いものは失われたとみなす。往復時間は遅延の目安にも使う。
   - エンコーダーが 2 フレーム以上処理中のときもそのフレームは捨てる。
   - サーバーはビューアーごとに、送信バッファが 1MB を超えたら次のキーフレームまで送らない。ビューアーはデコード待ちが 2 を超えたら捨ててキーフレームを要求する。
-- ビューアーが 1 つも無いときは、サーバーの `preview {enabled:false}` でエンコードを止める（電池・発熱）。
+- ビューアーが 1 つも無いときは、サーバーの `preview {enabled:false}` でエンコードを止める（電池・発熱）。Mac のカメラ（`role:'vcam'`）はビューアーと同じに数える（vcam だけがつながっていてもエンコードを続ける）。
 
 ### 3.5 端末名
 - iOS 16 以降、`UIDevice.current.name` では端末名を読めない（`com.apple.developer.device-information.user-assigned-device-name` は Apple の承認が要る）。
@@ -199,7 +202,7 @@ JSON メッセージ:
   - `config.lensSwitch`: 背面レンズの切り替え `smooth` / `instant`（3.1。既定 `smooth`。録画中も変更可）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる。
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte が `0x03` の H.264 フレーム（上の形式 + `st`）だけ）。各ビューアーにはキーフレームから送る。
-- ビューアー → サーバー（`/ws`）: 最初に `hello {role}`（`viewer` = 映像を出す画面、`settings` = 設定の画面。`settings` は状態と設定だけを受け取り、映像は送られず、ビューアーの数（プレビューを止めるかの判断）にも入らない）、`setConfig {patch}`、`record {action}`（iPhone アプリへ。つながっていなければ `error`）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
+- ビューアー → サーバー（`/ws`）: 最初に `hello {role}`（`viewer` = 映像を出す画面、`settings` = 設定の画面、`vcam` = Mac のカメラ（6.3）。`settings` は状態と設定だけを受け取り、映像は送られず、ビューアーの数（プレビューを止めるかの判断）にも入らない。`vcam` は**同じ PC（ループバック）からだけ**受け付け（ほかからは `error` を送って close コード 4003 で閉じる）、映像の中継（キーフレームから）・キーフレームの要求・プレビューを止めるかの数え方はビューアーと同じ。`server` メッセージの `viewers` には数えず、`vcam: {active}` で出す）、`setConfig {patch}`、`record {action}`（iPhone アプリへ。つながっていなければ `error`）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
 
 ## 5. サーバー（server.js）
 
@@ -228,7 +231,7 @@ JSON メッセージ:
 - `POST /api/reveal {name}`: その録画ファイルを選んだ状態でファイルマネージャーを開く（Mac は `open -R`、Windows は `explorer /select,`、Linux はフォルダを開く）。この PC から開いたビューアーだけ。保存先の外のファイルは開かない。
 - `/settings`: 設定の画面（`public/settings.*`）。`/app/*` は Mado の画面の中のリンク用（アプリが横取りする。ブラウザーで開かれても 204 を返すだけ）。
 - 保存先: `REC_DIR` が既定。PC アプリの設定から `POST /api/app/rec-dir {dir}`（合言葉つき）で変えると `data/app.json` に覚え、次の起動からも（`REC_DIR` より優先して）使う。録画中・書きかけのファイルがあるときは断る（409 と `{error}`）。変えたら `server` メッセージの `recDir` で画面に知らせる。`server` メッセージには `recording`（`/api/app/status` と同じ）も入る。
-- PC アプリ用（6 章）: `GET /api/app/status` → `{connected, device, transport, recording, startedAt, focusSeq}`（`recording` は iPhone で録画中か、書きかけの録画ファイルがあるか。iPhone と切れても、受信中のファイルが確定するまでは true）、`POST /api/app/shutdown`（録画中のファイルを確定して終了）。localhost からで、PC アプリが起動時に渡す合言葉（環境変数 `MADO_APP_TOKEN`）を `X-Mado-Token` ヘッダーで送ったときだけ使える（ブラウザーのページからは送れない）。
+- PC アプリ用（6 章）: `GET /api/app/status` → `{connected, device, transport, recording, startedAt, focusSeq, vcam: {active}}`（`vcam.active` = Mac のカメラにほかのアプリが映している = `role:'vcam'` の接続がある。`server` メッセージにも同じ `vcam`）（`recording` は iPhone で録画中か、書きかけの録画ファイルがあるか。iPhone と切れても、受信中のファイルが確定するまでは true）、`POST /api/app/shutdown`（録画中のファイルを確定して終了）。localhost からで、PC アプリが起動時に渡す合言葉（環境変数 `MADO_APP_TOKEN`）を `X-Mado-Token` ヘッダーで送ったときだけ使える（ブラウザーのページからは送れない）。
 - 環境変数 `PUBLIC_DIR` でビューアーのファイルの場所を変えられる（PC アプリは同梱した `public/` を指す）。`MADO_EXIT_ON_STDIN_END=1` なら stdin が閉じたら終了する（PC アプリが落ちたときに 8080 を握ったまま残らないように）。
 - 旧トップと旧ビューアー（`/viewer-web`）、Web 版（`/camera`）は廃止。`/` は端末によらず常に `/viewer` へ 302（クエリはそのまま）。`/viewer-web` と `/camera` も `/viewer` へ（古いブックマーク用）。
 - USB:
@@ -253,7 +256,7 @@ JSON メッセージ:
 - Mado の画面を閉じてもサーバーは止めない。Mac はメニューバー、Windows・Linux は通知領域（トレイ）にアイコンを残す。メニューの並びは「状態 / 端末名、Mado を開く、設定…、ブラウザーで開く、ログイン時に起動、終了」。録画中に「終了」を選んだら確認を出す。
 - **設定ウィンドウ**: ビューアーの「設定」ボタン、⌘,、アプリのメニュー「Mado」の「Mado について」の下の「設定…」、メニューバーのメニューの「設定…」のどれからでも、別の小さなウィンドウ（幅 500・高さ 820、大きさ固定）で `http://localhost:8080/settings?app=1&login=0|1` を開く。開いていれば新しく開かずに前に出す。閉じたとき、メイン画面も隠れていれば Dock から消す。
   - アプリかどうかは URL の印（メイン画面は `/?app=1`、設定は `?app=1`）で見分ける。ページから Tauri の機能は呼ばない。ページの中のリンク `/app/open-settings`・`/app/pick-rec-dir`・`/app/login?on=0|1` をウィンドウの `on_navigation` で横取りする。
-  - 「この PC」タブ（アプリのときだけ）: 保存先と「変更」（`tauri-plugin-dialog` のフォルダを選ぶダイアログ → 合言葉つきの `/api/app/rec-dir`。断られたら理由をダイアログで出す。録画中は「変更」を押せない）、ログイン時に起動（メニューバーの項目と同じ設定。どちらで変えても両方を合わせる。設定ウィンドウへは `window.MadoApp.set({login})` を eval で伝える）。ブラウザーで `?app=1` を付けても、保存先は合言葉が無いので変えられない。
+  - 「この PC」タブ（アプリのときだけ）: 保存先と「変更」（`tauri-plugin-dialog` のフォルダを選ぶダイアログ → 合言葉つきの `/api/app/rec-dir`。断られたら理由をダイアログで出す。録画中は「変更」を押せない）、ログイン時に起動（メニューバーの項目と同じ設定。どちらで変えても両方を合わせる。設定ウィンドウへは `window.MadoApp.set({login})` を eval で伝える）、線を引いて「Mac のカメラ」（Mac のアプリで拡張が入っているビルドだけ。6.3）。ブラウザーで `?app=1` を付けても、保存先は合言葉が無いので変えられない。
 - ログイン時に自動で起動するか選べる（既定はオフ）。
 - タイトルバーは OS 標準のものを使う（自前で描かない）。
 - コードは 3 OS 共通。OS ごとに違うのはパッケージする工程だけ。
@@ -301,6 +304,44 @@ JSON メッセージ:
   - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。
   - Linux: 警告なし（AppImage は実行権限を付ける）。
 - 警告をなくすには、Mac は公証、Windows はコード署名証明書が要る。どちらも着手前に相談する。
+- **Mac のカメラ（6.3）のプロファイルとエンタイトルメント**:
+  - アプリ（`im.yam.mado.desktop`）: `com.apple.developer.system-extension.install`、App Group `<Team ID>.im.yam.mado.desktop`、`com.apple.application-identifier` / `com.apple.developer.team-identifier`（いつもの JIT の 2 つに足す。チーム ID は Git に入れないので `build-app.mjs` が `desktop/build/entitlements.app.plist` を作る）。System Extension のエンタイトルメントにはプロビジョニングプロファイル（`Contents/embedded.provisionprofile`）が要る。
+  - 拡張（`im.yam.mado.desktop.camera`）: App Sandbox、同じ App Group、`com.apple.security.network.client`。`CMIOExtensionMachServiceName` は App Group を頭に付けた `<Team ID>.im.yam.mado.desktop.camera`。
+  - プロファイルは Xcode の自動署名に作らせる: `desktop/camera-extension/` の入れ物のアプリ `MadoCameraHost`（Bundle ID は PC アプリと同じ `im.yam.mado.desktop`、同じエンタイトルメント。配らない）をいっしょにビルドすると、App ID の System Extension・App Groups と、この Mac を登録した開発プロファイル（約 1 年有効）ができる。それを Tauri のアプリに入れる。Apple Developer のサイトで手で作ったものを使うときは `desktop/Local.env` の `MAC_PROVISION_PROFILE` に場所を書く（Git に入れない）。チーム ID は `APPLE_TEAM_ID`（無ければ `ios/Local.xcconfig` の `DEVELOPMENT_TEAM`）。プロファイルにアプリを署名する証明書が入っていなければ、ビルドを止める。
+  - 今は Apple Development 証明書と開発プロファイル（登録した Mac でだけ動く）。ほかの Mac に配るには Developer ID と公証が要る（着手前に相談）。
+  - System Extension は、アプリが `/Applications` にあるときだけ入れられる（macOS の決まり）。
+
+### 6.3 Mac のカメラ「Mado」（Camera Extension。フェーズ 4b）
+- 画像: `MadoMacCamera.png`（設定ウィンドウ「この PC」の行と状態、ほかのアプリに映るもの、カメラの一覧）。
+- **ゴール**: OBS なしで、Zoom・Google Meet（Chrome / Safari）・FaceTime・Photo Booth・QuickTime のカメラの一覧に「Mado」が出て、選ぶとライブ映像が映る。Windows・Linux は今まで通り OBS（4a）。
+- 中身: `desktop/camera-extension/`（Swift、XcodeGen の `project.yml`）。CoreMediaIO Camera Extension（System Extension）。識別子 `im.yam.mado.desktop.camera`、カメラの名前「Mado」（デバイス・ストリームの ID は固定の UUID。アプリが選んだカメラを覚えられるように）。使うのは Apple 標準だけ（CoreMediaIO / VideoToolbox / CoreImage / Network、マークを描く CoreGraphics）。対象は macOS 12.3 以上。
+  - ほかのアプリがカメラを使い始めたとき（`startStream`）だけ `ws://127.0.0.1:8080/ws` に `hello {role:'vcam'}` でつなぎ、ビューアーと同じライブ映像（0x03、H.264）と `server` メッセージを受け取る。`stopStream` で切る。つながらなければ 1 秒ごとにつなぎ直す。Mado の画面の中でデコードした映像を渡す作りにはしない（Mado の画面を閉じていても使えるように）。
+  - `VTDecompressionSession`（同期・RealTime）でデコードし、`VTPixelTransferSession`（Letterbox）で出力の大きさの BGRA にする。デコードに失敗したら `keyframe` を送り、次のキーフレームまで捨てる。
+  - 出力の形式: 16:9 の **1920×1080 30fps（既定）**、1280×720 30fps、1920×1080 60fps（アプリが選ぶ）。新しいフレームはすぐ送り（前に送ってから半フレーム以上たっていれば）、来なくても fps の間隔で最後の画像を出し続ける（止まると映らなくなるアプリがあるため）。左右反転はしない（反転はアプリ側）。
+  - 映すもの（**文字は出さない**。会議の相手にも見えるため）:
+
+    | 状態 | 映すもの |
+    | --- | --- |
+    | つながっている | ライブ映像をそのまま。縦向きのときは左右を黒で埋める |
+    | 切断中（この開始のあとに一度でも映像が出て、`cameraConnected` が false になった） | 最後のフレームをぼかして（1080p で 18px。CIGaussianBlur）暗く（×0.78）。ビューアーの `?clean=1` と同じ。つながり直しても最初の映像が届くまではこのまま |
+    | iPhone を待っている / サーバーにつながらない | すみ色 `#171717` の真ん中に Mado のマーク（7.3 の形、`#5c5b59`、高さの 15%） |
+
+  - 画質はライブ映像の設定（`config.webcam`）のまま。拡張から画質は変えない。音声（Mac のマイクとして使う）は今はやらない。
+  - 遅れの目安: 5 秒ごとに `lat + net + (送った時刻 − st)` と内訳（サーバー→拡張・デコード・送るまで）を、拡張のログ（`log stream --predicate 'subsystem == "im.yam.mado.desktop.camera"'`）と、サーバーへの `stats`（`where:"vcam"`。`MADO_LOG_LATENCY=1` のときサーバーのログに `[遅れ Mac のカメラ]`）に出す。
+- 同梱: `npm run build`（`desktop/scripts/build-app.mjs`）が `scripts/build-camera.mjs` で拡張をビルドし（`xcodebuild -allowProvisioningUpdates -allowProvisioningDeviceRegistration`）、`tauri build --bundles app` のあと `Mado.app/Contents/Library/SystemExtensions/im.yam.mado.desktop.camera.systemextension` に入れる。拡張の `CFBundleVersion` はビルドごとに増やす（2026-01-01 からの分。増えないと入れ直しても置き換わらない）。署名は内側から: 拡張（Xcode が署名）→ sidecar（JIT のエンタイトルメントだけ。Tauri はアプリと同じものを付けるので署名し直す）→ アプリ。`.dmg` は署名し直したアプリから `hdiutil` で作る。チーム ID と証明書が無いビルド（ad-hoc・CI）には入れない（設定にも行を出さない）。
+- 入れる・外す（PC アプリ。`desktop/src-tauri/sysext/SystemExtension.swift` を build.rs が静的ライブラリにしてリンク）: `OSSystemExtensionRequest` の activation / deactivation。置き換えの確認（`actionForReplacingExtension`）は常に置き換える。状態は `propertiesRequest` で起動時・設定ウィンドウを開いたとき・許可待ちのあいだ（設定ウィンドウに戻ったときと 3 秒ごと）に確かめる。
+- 設定ウィンドウ「この PC」の「Mac のカメラ」（ログイン時に起動の下に線を引く。Mac のアプリで拡張が入っているときだけ `&mac=1&vcam=<状態>` で出す。ブラウザー・Windows・Linux では出さない）:
+
+  | 状態 | 表示 | ボタン |
+  | --- | --- | --- |
+  | 入っていない（`none`） | ● 入っていません / 入れると OBS なしで使えます | 入れる（`/app/vcam-install`） |
+  | macOS の許可待ち（`waiting`） | ● 許可を待っています / システム設定で「許可」を押してください | システム設定を開く（`/app/vcam-settings`。macOS 15 以降は「一般 → ログイン項目と機能拡張」、14 は「プライバシーとセキュリティ」） |
+  | 使える（`enabled`） | ● 使えます / カメラの一覧に「Mado」 | 外す（`/app/vcam-uninstall`） |
+  | ほかのアプリが映している（`enabled` かつサーバーの `vcam.active`） | ● 使用中 / カメラの一覧に「Mado」 | 外す（押せない） |
+  | アプリケーションフォルダの外から開いた（`outside`） | ● 使えません / Mado を「アプリケーション」に入れてください | なし |
+
+  - 下に「Zoom や FaceTime で「Mado」を選ぶと、ライブ映像が映ります。」。入れる・外すの最中はボタンを押せない。失敗したらトースト「Mac のカメラ: <理由>」。
+  - アプリからページへは `window.MadoApp.set({vcam: {state, busy, error, errorSeq}})`、ページからアプリへは `/app/vcam-*` のリンクを `on_navigation` で横取り（6 章のやり方と同じ）。文言は `public/strings.js` の `vcam.*`。
 
 ## 7. デザイン
 
@@ -377,7 +418,7 @@ JSON メッセージ:
 - 上で PC の種類（Mac / Windows / Linux）を選ぶと手順の文言が変わる。初期値は前回選んだもの。
 - PC の準備: ① PC に Mado を入れる ② 開く（初回の警告の越え方を OS 別に。6.2）③ iPhone とつなぐ（Windows は Apple Devices、Linux は usbmuxd が要る）。
 - 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。**URL は `Links.download`（`ios/Mado/UI/GuideViews.swift`）の仮の値**。配布ページができたら差し替える（TODO）。
-- Webカメラにする: OBS のブラウザソースに PC の Mado の URL → 仮想カメラ開始。
+- Webカメラにする: Mac なら、Zoom などのカメラで「Mado」を選ぶだけ（PC の Mado の設定 →「この PC」で入れる。6.3）。Windows・Linux は OBS のブラウザソースに PC の Mado の URL → 仮想カメラ開始。
 
 ## 9. PC ビューアー（public/viewer.*）
 
@@ -426,7 +467,7 @@ JSON メッセージ:
 | 4a | Web カメラ化（OBS） | OBS 仮想カメラ経由で Zoom/Discord に映る手順が README と使い方画面にある |
 | 5a | PC アプリ化（Tauri、Mac） | `.dmg` を開くだけで入り、起動でサーバーも立ち上がる。Mado の画面を閉じてもメニューバーに残る |
 | 5b | 3 OS の自動ビルド | タグで Mac / Windows / Linux の配布物が Releases に置かれる |
-| 4b | Mac 用の仮想カメラ（CoreMediaIO Camera Extension） | OBS なしで Mac のカメラ一覧に出る（有料の Apple Developer Program は登録済み。着手前に相談） |
+| 4b | Mac のカメラ「Mado」（CoreMediaIO Camera Extension。6.3） | OBS なしで、Zoom・Google Meet（Chrome / Safari）・FaceTime・Photo Booth・QuickTime のカメラの一覧に「Mado」が出て、選ぶとライブ映像が映る。設定ウィンドウ「この PC」で入れる・外すができ、状態（入っていない・許可待ち・使える・使用中・使えない）が出る（2026-12-01 着手。System Extension と App Groups は了承済み） |
 
 ## 11. やらないこと（今は）
 
@@ -436,7 +477,8 @@ JSON メッセージ:
 
 - 2026-11 に有料の Apple Developer Program に登録済み（チーム ID は `ios/Local.xcconfig` に書く。Git 管理しない）。実機に入れたアプリの署名（プロビジョニングプロファイル）は約 1 年有効。**7 日ごとの入れ直しは不要**。
 - 無料時代の制限（自作アプリ 3 つまで、App ID は 7 日に 10 個まで）はなくなった。それでも Bundle ID は一度決めたら変えない。
-- Mado の機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）は Capabilities なしで動く。Push、iCloud、App Groups、Network Extension などのエンタイトルメントは今は使わない。足すときは着手前に相談する。
+- iPhone アプリの機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）は Capabilities なしで動く。
+- **使っているエンタイトルメント**（2026-12-01 から。Mac アプリだけ。6.2・6.3）: System Extension（`com.apple.developer.system-extension.install`、PC アプリ）と App Groups（`<Team ID>.im.yam.mado.desktop`、PC アプリと Mac のカメラ）、拡張の App Sandbox・`network.client`。Push、iCloud、Network Extension などはほかには使わない。新しく足すときは着手前に相談する。
 - 初回だけ: iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオン、Xcode に Apple ID でサインインして Team を選ぶ、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼する。
-- 有料登録で可能になること: Mac 用仮想カメラ（4b）、PC アプリの公証（6.2）、TestFlight / App Store 配布。どれも着手前に相談する。
+- 有料登録で可能になること: Mac のカメラ（4b。着手済み）、PC アプリの公証（6.2）、TestFlight / App Store 配布。公証と配布は着手前に相談する。
 - プロファイルが無料時代のまま残って有効期限が 7 日のときは、`~/Library/Developer/Xcode/UserData/Provisioning Profiles/` の該当ファイルを退避してから `-allowProvisioningUpdates` でビルドし直すと作り直される。

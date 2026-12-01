@@ -72,6 +72,18 @@
     <b class="small" data-t="s.login">ログイン時に起動</b>
     <button class="switch" id="loginSw" role="switch" aria-checked="false" data-t-aria="s.login"><i></i></button>
   </div>
+  <!-- Mac のアプリだけ (&mac=1)。Mac のカメラ = Camera Extension (SPEC 6.3) -->
+  <section class="vcam hidden" id="vcamBlock">
+    <label class="lbl" data-t="s.vcam">Mac のカメラ</label>
+    <div class="vcamrow">
+      <div class="vtext">
+        <b class="small"><i class="dot" id="vcamDot"></i><span id="vcamTitle"></span></b>
+        <p class="note tight" id="vcamSub"></p>
+      </div>
+      <button class="btn pill" id="vcamBtn" type="button"></button>
+    </div>
+    <p class="note" data-t="s.vcamNote">Zoom や FaceTime で「Mado」を選ぶと、ライブ映像が映ります。</p>
+  </section>
 </main>
 
 <div class="toast hidden" id="toast"></div>

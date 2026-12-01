@@ -157,7 +157,10 @@ struct GuideView: View {
 
                     Card {
                         Text("Webカメラにする").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink)
-                        Text("OBSのブラウザソースにPCのMadoのURLを入れて、仮想カメラを開始")
+                        // Mac は Mado のカメラ (PC の Mado の設定 → この PC → Mac のカメラ)。Windows・Linux は OBS (SPEC 8.4)
+                        Text(model.guideOS == .mac
+                             ? "Macなら、ZoomなどのカメラでMadoを選ぶだけ（PCのMadoの設定 →「この PC」で入れる）。Windows・LinuxはOBS"
+                             : "OBSのブラウザソースにPCのMadoのURLを入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ")
                             .font(.system(size: 16)).foregroundStyle(Theme.muted)
                     }
 

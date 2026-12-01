@@ -11,7 +11,7 @@
 ## Mado でできること
 
 - **録画**: 最大 4K / 60fps のフル画質を PC に保存する。iPhone には送り終えた録画を残さない。
-- **Web カメラ**: 低遅延の映像を PC に表示し、OBS などを通して Zoom / Discord のカメラとして使う。
+- **Web カメラ**: 低遅延の映像を PC に表示し、Zoom / Discord のカメラとして使う。Mac なら、Zoom などのカメラで「Mado」を選ぶだけ。Windows・Linux は OBS を通す。
 - **どちらからでも操作**: カメラ切替・解像度・fps・録画開始/停止・ライトを iPhone と PC のブラウザーのどちらからでも操作できる。設定は 1 つを共有する。
 - **つなぎ方を選べる**: Wi-Fi・有線 LAN・USB 直結。
 - **ローカルだけで動く**: 同じ LAN と USB の中だけ。クラウドやアカウントは使わない。
@@ -29,7 +29,8 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
   録画系: AVAssetWriter → fMP4 断片  ──録画──▶  順番に書き込み・ack → recordings/*.mp4
   プレビュー系: H.264 低遅延          ──映像──▶  ビューアーへ中継
   WebSocket サーバー (8765, _mado._tcp) ◀─操作──  ビューアー (http://localhost:8080/)
-                                                 └ OBS 用の画面 → OBS → 仮想カメラ
+                                                 ├ Mac のカメラ「Mado」(Camera Extension) → Zoom / FaceTime など
+                                                 └ OBS 用の画面 → OBS → 仮想カメラ (Windows・Linux)
 ```
 
 - iPhone アプリが常に WebSocket サーバーになり、PC 側から接続しにいきます。Wi-Fi でも USB でも、違いは「どこに TCP 接続するか」だけです。
@@ -49,7 +50,7 @@ iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバ
 | 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | 3a 済み / 3b 作業中 |
 | 4a | OBS で Web カメラ化 (手順は下の「Web カメラとして使う」) | 手順を書いた (OBS での実機確認は未) |
 | 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | 5a 作業中 (Mac 用の .dmg ができる。Developer ID 署名・公証なし) / 5b これから |
-| 4b | Mac 用の仮想カメラ (有料の Apple Developer Program が要る見込み) | 未定 |
+| 4b | Mac のカメラ「Mado」(CoreMediaIO Camera Extension。OBS なしで Zoom などのカメラの一覧に出る) | 作業中 (.dmg に入る。実機の Zoom・Meet・FaceTime での確認は未) |
 
 完了条件は SPEC.md の 10 章、各フェーズで Claude Code に渡す指示文は [docs/PROMPTS.md](docs/PROMPTS.md) にあります。
 
@@ -120,18 +121,36 @@ USB でつなぐときは、Mado を開いた iPhone をケーブルで PC に�
 - Windows: Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください。
 - Linux: `usbmuxd` のパッケージを入れてください (例 `sudo apt install usbmuxd`)。
 
-## Web カメラとして使う (OBS)
+## Web カメラとして使う
+
+**Mac なら、Zoom などのカメラで「Mado」を選ぶだけです。Windows・Linux は OBS を使います (下の「OBS で使う」)。**
+
+### Mac: カメラ「Mado」
+
+1. PC アプリ Mado を「アプリケーション」フォルダに入れて開く (ほかの場所から開くと入れられません)。
+2. 設定 (⌘,) →「この PC」→「Mac のカメラ」の **入れる** を押す。
+3. 「許可を待っています」になったら **システム設定を開く** → 「一般 → ログイン項目と機能拡張」の「カメラ機能拡張」(macOS 14 までは「プライバシーとセキュリティ」) で Mado を許可する。
+4. Zoom・Google Meet (Chrome / Safari)・FaceTime・Photo Booth・QuickTime などのカメラで **Mado** を選ぶ。ライブ映像 (設定の「ライブ映像」の画質のまま) が映ります。
+
+- iPhone を待っているあいだは、すみ色に Mado のマークが映ります。iPhone と切れたら、最後のフレームをぼかして映します。文字は出しません (会議の相手にも見えるため)。
+- 出す形式は 1920×1080 30fps (既定)・1280×720 30fps・1920×1080 60fps。左右反転はしません (反転は Zoom などの側で)。縦向きの映像は左右を黒で埋めます。
+- 音声 (Mac のマイクとして使う) はまだありません。マイクは Mac のもの (またはヘッドセット) を選んでください。
+- 外すときは同じ行の「外す」。ほかのアプリが映しているあいだ (「使用中」) は外せません。
+
+> 実機の Zoom・Meet・FaceTime・Photo Booth での確認はまだです (未確認)。
+
+### OBS で使う (Windows・Linux。Mac でも可)
 
 iPhone の映像を Zoom / Discord のカメラとして使うには、OBS Studio を間に入れます。流れは「Mado のサーバー → OBS 用の画面 → OBS のブラウザソース → OBS の仮想カメラ → Zoom / Discord」です。
 
 > この手順は OBS を実際に動かした確認はまだしていません (未確認)。OBS の項目名は版によって少し違うことがあります。
 
-### 1. 映像を出す
+#### 1. 映像を出す
 
 1. サーバーを起動し、iPhone をつなぐ (上の「つなぐ」)。ビューアーに映像が出ていることを確かめる。
 2. ビューアーの「ライブ映像」で画質を選ぶ。USB なら **1080p60** (既定)、Wi-Fi で不安定なら 1080p30。ライブ映像は録画とは別の設定で、録画には影響しません。
 
-### 2. OBS に入れる
+#### 2. OBS に入れる
 
 1. [OBS Studio](https://obsproject.com/) を入れて起動する (macOS は 28 以降を推奨)。
 2. 「ソース」の + → **ブラウザ** → 新規作成。
@@ -144,7 +163,7 @@ iPhone の映像を Zoom / Discord のカメラとして使うには、OBS Studi
 
 映像が出ないときは、ブラウザソースを右クリック →「更新」。ビューアーを開いたブラウザで映像が出ているのに OBS だけ出ないときは、OBS の内蔵ブラウザが WebCodecs (H.264) に対応していない古い版の可能性があります。OBS を新しくしてください。
 
-### 3. 仮想カメラで Zoom / Discord に映す
+#### 3. 仮想カメラで Zoom / Discord に映す
 
 1. OBS の右下「コントロール」の **仮想カメラ開始** を押す。
 2. Zoom / Discord などの「ビデオ」設定で、カメラに **OBS Virtual Camera** を選ぶ。
@@ -152,7 +171,7 @@ iPhone の映像を Zoom / Discord のカメラとして使うには、OBS Studi
 
 macOS で初めて仮想カメラを使うとき、「システム設定 → プライバシーとセキュリティ」で OBS の拡張機能の許可を求められることがあります。許可したあと OBS と Zoom を開き直してください。Windows は OBS に最初から入っています。
 
-### 4. 音声を渡す
+#### 4. 音声を渡す
 
 Mado のライブ映像には、いまのところ**音声は入っていません** (iPhone のマイクの音は録画ファイルにだけ入ります)。そのため、Zoom / Discord で話すときのマイクは次のどちらかにします。
 
@@ -172,7 +191,7 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 
 音が出ない・二重に聞こえるときは、OBS のモニタリングが「モニターと出力」のまま、Zoom 側でもマイクに OBS 自身のマイクを重ねて選んでいないか確認してください。
 
-### 遅延を小さくするコツ
+#### 遅延を小さくするコツ
 
 - iPhone と PC は **USB でつなぐ** (Wi-Fi より遅れが小さく安定します)。
 - ライブ映像は 1080p60。4K は遅れと負荷が増えるので、Web カメラには使わないのがおすすめです。
@@ -207,6 +226,8 @@ rustup default stable   # 初回だけ
 cd desktop && npm install
 npm run build    # → src-tauri/target/release/bundle/dmg/Mado_1.0.0_aarch64.dmg
 ```
+
+Mac のカメラ (Camera Extension、`desktop/camera-extension/`) も `npm run build` の中で作って `Mado.app/Contents/Library/SystemExtensions/` に入れます (XcodeGen と、Xcode に Apple ID のチームが入っていることが要る)。チーム ID (`desktop/Local.env` の `APPLE_TEAM_ID`、無ければ `ios/Local.xcconfig` の `DEVELOPMENT_TEAM`) と証明書が無いビルド (ad-hoc 署名) には入りません。System Extension のエンタイトルメントに要るプロビジョニングプロファイルは、Xcode の自動署名 (`-allowProvisioningUpdates`) が作ったものを使います (詳しくは SPEC 6.2 / 6.3)。
 
 署名: `desktop/Local.env.example` を `desktop/Local.env` にコピーし、`APPLE_SIGNING_IDENTITY` に Developer ID Application 証明書の名前を書くと、その証明書で署名します (公証はしない)。`Local.env` は Git 管理しません。無ければ ad-hoc 署名でビルドします (その場合、ビルドし直すたびに macOS のローカルネットワークの許可が出直すことがあります)。
 
@@ -247,7 +268,8 @@ server.js      PC のサーバー (録画受信・iPhone への接続・ビュ�
 usbmux.js      usbmuxd に直接つなぐ (USB の iPhone への TCP・端末名)
 public/        ブラウザー側 (PC のビューアー)
 ios/           iPhone アプリ (Swift / SwiftUI、XcodeGen)。詳しくは ios/README.md
-desktop/       PC アプリ (Tauri)。src-tauri/ が Rust 側、scripts/ がサーバーの単体実行化とアイコン
+desktop/       PC アプリ (Tauri)。src-tauri/ が Rust 側、scripts/ がサーバーの単体実行化とアイコン、
+               camera-extension/ が Mac のカメラ「Mado」(Camera Extension、Swift、XcodeGen)
 docs/SPEC.md   設計書 (仕様の正)
 docs/PROMPTS.md フェーズごとの Claude Code への指示文
 docs/design/   デザインの書き出し画像 (一覧は docs/design/README.md)
