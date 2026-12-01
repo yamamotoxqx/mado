@@ -148,7 +148,10 @@ fn start_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .env("HTTP_PORT", PORT.to_string())
         .env("MADO_APP_TOKEN", &state.token)
         .env("MADO_EXIT_ON_STDIN_END", "1")
-        .env("MADO_OS_LANG", i18n::os_lang().unwrap_or(""));
+        .env("MADO_OS_LANG", i18n::os_lang().unwrap_or(""))
+        // バージョンの出どころは tauri.conf.json だけ (SPEC 9.2)
+        .env("MADO_VERSION", app.package_info().version.to_string())
+        .env("MADO_BUILD", app.config().bundle.macos.bundle_version.clone().unwrap_or_default());
     // Finder から開いたアプリには Homebrew などの PATH が通っていないので、ffmpeg (任意。再mux 用) を探して渡す
     if let Some(ff) = find_ffmpeg() {
         cmd = cmd.env("FFMPEG_PATH", ff);

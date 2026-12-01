@@ -173,6 +173,16 @@ window.MadoStrings = {
     'usb.helpLinux': 'sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください',
 
     'err.iphone': 'iPhone: {err}',
+
+    // Mado について (設定の一番下) とフィードバック
+    'about.tagline': 'iPhone を PC の録画機と Web カメラに',
+    'about.server': 'Mado サーバー',
+    'about.client': 'Mado クライアント',
+    'about.site': 'サイト',
+    'about.github': 'GitHub',
+    'about.privacy': 'プライバシー',
+    'about.feedback': 'フィードバック',
+    'about.notConnected': '未接続',
   },
   en: {
     'settings': 'Settings',
@@ -328,6 +338,15 @@ window.MadoStrings = {
     'usb.helpLinux': 'Install usbmuxd, e.g. sudo apt install usbmuxd (Debian / Ubuntu) or sudo dnf install usbmuxd (Fedora).',
 
     'err.iphone': 'iPhone: {err}',
+
+    'about.tagline': 'Turn your iPhone into a recorder and webcam for your computer',
+    'about.server': 'Mado Server',
+    'about.client': 'Mado Client',
+    'about.site': 'Website',
+    'about.github': 'GitHub',
+    'about.privacy': 'Privacy',
+    'about.feedback': 'Feedback',
+    'about.notConnected': 'Not connected',
   },
 };
 

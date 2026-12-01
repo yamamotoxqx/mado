@@ -20,7 +20,7 @@
       "dmg"
     ],
     "category": "Video",
-    "copyright": "",
+    "copyright": "Copyright (c) 2026 yamamotoxqx",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -42,7 +42,8 @@
       "files": {
         "Resources/en.lproj/InfoPlist.strings": "./locales/en.lproj/InfoPlist.strings",
         "Resources/ja.lproj/InfoPlist.strings": "./locales/ja.lproj/InfoPlist.strings"
-      }
+      },
+      "bundleVersion": "1"
     }
   }
 }

@@ -25,3 +25,13 @@ body.settings { background: var(--surface); min-height: 100vh; }
 .dirrow .path { margin: 0; flex: 1; min-width: 0; font-family: var(--font-num), var(--font); }
 .settings .toast { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0; z-index: 5; }
 .settings .select select { height: 50px; font-size: 16px; }
+/* Mado について (設定の一番下。小さめ・薄い色。区切りの線のあと。SPEC 9.2) */
+.about { margin: 4px 26px 0; padding: 18px 0 32px; border-top: 1px solid var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.7; }
+.about p { margin: 0; }
+.about .aname { display: block; color: var(--ink); font: 700 14px/1.6 var(--font-head); }
+.about .num { font-family: var(--font-num), var(--font); }
+.about .alinks { margin-top: 6px; }
+.about a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.about a:hover { color: var(--ink); }
+.about .sep { padding: 0 6px; }
+.about .aby { margin-top: 6px; font-size: 11px; }

@@ -147,6 +147,14 @@
 | `usb.helpWin` | Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください | Install the "Apple Devices" app from the Microsoft Store (or iTunes). |
 | `usb.helpLinux` | sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください | Install usbmuxd, e.g. sudo apt install usbmuxd (Debian / Ubuntu) or sudo dnf install usbmuxd (Fedora). |
 | `err.iphone` | iPhone: {err} | iPhone: {err} |
+| `about.tagline` | iPhone を PC の録画機と Web カメラに | Turn your iPhone into a recorder and webcam for your computer |
+| `about.server` | Mado サーバー | Mado Server |
+| `about.client` | Mado クライアント | Mado Client |
+| `about.site` | サイト | Website |
+| `about.github` | GitHub | GitHub |
+| `about.privacy` | プライバシー | Privacy |
+| `about.feedback` | フィードバック | Feedback |
+| `about.notConnected` | 未接続 | Not connected |
 
 ## Mac アプリのメニュー・ダイアログ (desktop/src-tauri/src/main.rs の i18n)
 
@@ -199,7 +207,8 @@
 | HEVC（小さい） | HEVC (smaller) |
 | Macなら、ZoomなどのカメラでMadoを選ぶだけ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS | On a Mac, just choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS. |
 | Mado | (訳さない) |
-| Mado %@ | (訳さない) |
+| Mado クライアント %@ | Mado Client %@ |
+| Mado サーバー %@ | Mado Server %@ |
 | Mado サーバーが受け取る | Mado Server receives it |
 | Mado サーバーは無料。ネットには送りません | Mado Server is free. Nothing is sent to the internet. |
 | Mado サーバーを開く | Open Mado Server |
@@ -227,6 +236,7 @@
 | iPhone SE (第2世代) | iPhone SE (2nd generation) |
 | iPhone SE (第3世代) | iPhone SE (3rd generation) |
 | iPhone が冷えると %@ に戻ります | Back to %@ when iPhone cools down |
+| iPhone を PC の録画機と Web カメラに | Turn your iPhone into a recorder and webcam for your computer |
 | iPhoneで撮る | Shoot with iPhone |
 | iPhoneとつなぐ | Connect your iPhone |
 | iPhoneをPCのカメラに | Your iPhone as a camera for your computer |
@@ -251,12 +261,15 @@
 | カメラの設定に失敗: %@ | Couldn't set up the camera: %@ |
 | カメラをオン | Turn on Camera |
 | カメラを開けません: %@ | Can't open the camera: %@ |
+| サイト | Website |
 | シネマ | Cinematic |
 | ズームで自動選択 | Chosen by zoom |
 | タップで戻る | Tap to return |
 | ダウンロードリンクを送る | Send Download Link |
+| フィードバック | Feedback |
 | フィードバックを送る | Send Feedback |
 | フレームレート | Frame rate |
+| プライバシー | Privacy |
 | マイク | Microphone |
 | ライト | Light |
 | ライブ映像 %@ | Live video %@ |

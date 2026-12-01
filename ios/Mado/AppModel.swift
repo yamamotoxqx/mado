@@ -65,6 +65,8 @@ final class AppModel: ObservableObject {
     var showsCamera: Bool { connected || isRecording || pendingBytes > 0 || debugCamera }
     /// DEBUG ビルドの -madoScreen camera / settings: つながっていなくても撮影画面を出す (スクリーンショット用)
     @Published var debugCamera = false
+    /// つながっている Mado サーバーのバージョン「1.0.0 (12)」(channel で届く。設定の足元に出す)
+    @Published var serverVersion: String?
 
     init() {
         outbox = Outbox()
@@ -77,6 +79,7 @@ final class AppModel: ObservableObject {
         server.onConnectedChange = { [weak self] c in
             guard let self else { return }
             self.connected = c
+            if !c { self.serverVersion = nil }
             if c { self.lastError = nil; self.previewWanted = true }
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
             self.undimIfWaiting()
@@ -445,6 +448,14 @@ final class AppModel: ObservableObject {
     // MARK: 通信
 
     private func handle(_ m: [String: Any]) {
+        if m["type"] as? String == "channel" {
+            // Mado サーバーのバージョン (設定の足元。SPEC 4・9.2)
+            if let v = m["version"] as? String, !v.isEmpty {
+                let b = m["build"] as? String ?? ""
+                serverVersion = b.isEmpty ? v : "\(v) (\(b))"
+            }
+            return
+        }
         switch m["type"] as? String {
         case "config":
             if let c = m["config"] as? [String: Any] { applyRemoteConfig(c) }
@@ -471,7 +482,7 @@ final class AppModel: ObservableObject {
              "hasTorch": $0.hasTorch, "modes": $0.modes]
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "model": DeviceInfo.machine, "cameras": cams,
+        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "build": DeviceInfo.appBuild, "model": DeviceInfo.machine, "cameras": cams,
                                     "id": DeviceInfo.installId]
         if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
         return hello

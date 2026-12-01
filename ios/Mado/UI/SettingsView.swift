@@ -111,17 +111,69 @@ struct SettingsSheet: View {
                     linkRow(icon: "bubble.left", title: String(localized: "フィードバックを送る")) { safariURL = IdentifiedURL(url: url) }
                 }
 
-                Text("Mado \(DeviceInfo.appVersion)").font(.system(size: 12)).foregroundStyle(Theme.muted).padding(.top, 4)
+                aboutFooter.padding(.top, 20)
             }
             .foregroundStyle(Theme.ink)
             .padding(24)
         }
         .scrollDismissesKeyboard(.interactively)
+        .defaultScrollAnchor(Self.debugBottom ? .bottom : .top)
         .background(Theme.surface)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(Self.debugBottom ? [.large] : [.medium, .large])
         .presentationCornerRadius(Theme.r28)
         .sheet(isPresented: $showGuide) { GuideView().environmentObject(model) }
         .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    /// DEBUG の起動引数 -madoScrollBottom: 設定を大きく開いて一番下を出す (スクリーンショット用)
+    #if DEBUG
+    static let debugBottom = ProcessInfo.processInfo.arguments.contains("-madoScrollBottom")
+    #else
+    static let debugBottom = false
+    #endif
+
+    /// Mado について (設定の一番下。小さめ・薄い色、区切りの線のあと。SPEC 9.2)
+    private var aboutFooter: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle().fill(Theme.surface3).frame(height: 1).padding(.bottom, 12)
+            Text(verbatim: "Mado").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
+            Text("iPhone を PC の録画機と Web カメラに")
+            Text(versionLine).monospacedDigit()
+            HStack(spacing: 6) {
+                ForEach(Array(aboutLinks.enumerated()), id: \.offset) { i, l in
+                    if i > 0 { Text(verbatim: "·") }
+                    Button { safariURL = IdentifiedURL(url: l.url) } label: { Text(l.title).underline() }
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 4)
+            if Links.repoPublic, let lic = URL(string: Links.license) {
+                Button { safariURL = IdentifiedURL(url: lic) } label: { Text(verbatim: "MIT License").underline() }.buttonStyle(.plain)
+            } else {
+                Text(verbatim: "MIT License")
+            }
+            Text(verbatim: "Built with care by yamamotoxqx, assisted by Claude").font(.system(size: 11)).padding(.top, 4)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 「Mado クライアント 1.0.0 (12)」と、つながっていれば「 · Mado サーバー 1.0.0 (12)」
+    private var versionLine: String {
+        var s = String(localized: "Mado クライアント \(DeviceInfo.versionLabel)")
+        if model.connected, let v = model.serverVersion { s += " · " + String(localized: "Mado サーバー \(v)") }
+        return s
+    }
+
+    /// サイト · GitHub (公開してから) · プライバシー · フィードバック (フォームを作ってから)
+    private var aboutLinks: [(title: String, url: URL)] {
+        var l: [(String, URL)] = []
+        if let u = URL(string: Links.site) { l.append((String(localized: "サイト"), u)) }
+        if Links.repoPublic, let u = URL(string: Links.github) { l.append(("GitHub", u)) }
+        if let u = URL(string: Links.privacy) { l.append((String(localized: "プライバシー"), u)) }
+        if let u = model.feedbackURL { l.append((String(localized: "フィードバック"), u)) }
+        return l
     }
 
     /// 今アプリが使っている言語の名前 (日本語 / English)

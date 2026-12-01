@@ -66,6 +66,7 @@ function pickTab(t) {
 
 function render() {
   C.segment($('tabs'), TABS, S.tab, pickTab, false);
+  renderAbout();
   const cfg = S.config;
   if (!cfg) return;
   const n = S.server.native || {};
@@ -133,6 +134,60 @@ function render() {
     C.segment($('langSeg'), [['auto', T('lang.auto')], ['ja', T('lang.ja')], ['en', T('lang.en')]], langNow, v => send({ type: 'setLang', lang: v }), false);
     if (MAC_CAMERA) renderVcam();
   }
+}
+
+// ---- Mado について (どのタブでも一番下。SPEC 9.2)。リンクはアプリの中ではいつものブラウザーで (/app/open-url・/app/feedback)
+function renderAbout() {
+  const L = window.MadoLinks;
+  const n = S.server.native || {};
+  const ver = (v, b) => (v ? `${v}${b ? ` (${b})` : ''}` : '');
+  const parts = [];
+  if (S.server.version) parts.push(`${T('about.server')} ${ver(S.server.version, S.server.build)}`);
+  if (n.connected && n.version) parts.push(`${T('about.client')} ${ver(n.version, n.build)}`);
+  $('aboutVer').textContent = parts.join(' · ');
+  const fb = feedbackUrl();
+  const links = [['about.site', L.site], ...(L.repoPublic ? [['about.github', L.github]] : []), ['about.privacy', L.privacy], ...(fb ? [['about.feedback', fb, true]] : [])];
+  const key = JSON.stringify(links.map(l => [l[0], l[2] ? 'fb' : l[1]]));
+  const box = $('aboutLinks');
+  if (box._key !== key) {
+    box._key = key;
+    box.textContent = '';
+    links.forEach(([k, href, isFb], i) => {
+      if (i) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '·'; box.appendChild(s); }
+      box.appendChild(aboutLink(T(k), href, isFb));
+    });
+    const lic = $('aboutLicense');
+    lic.textContent = '';
+    // MIT License の文字は今から出す。リンク (LICENSE) は GitHub を出すときから
+    if (L.repoPublic) lic.appendChild(aboutLink('MIT License', L.license)); else lic.textContent = 'MIT License';
+  }
+}
+function aboutLink(text, href, isFeedback) {
+  const a = document.createElement('a');
+  a.textContent = text;
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  if (IN_APP) {
+    // アプリが横取りして、いつものブラウザーで開く (フィードバックはアプリが事前入力し直す)
+    a.removeAttribute('target');
+    a.href = isFeedback ? '/app/feedback' : `/app/open-url?u=${encodeURIComponent(href)}`;
+  } else if (isFeedback) {
+    a.onclick = e => { e.preventDefault(); const u = feedbackUrl(); if (u) window.open(u, '_blank', 'noopener'); };
+  }
+  return a;
+}
+// ブラウザーの設定から開くフィードバック (SPEC 9.3): アプリ・端末 (OS と言語だけ)・つなぎ方 (相手の機種も)
+function feedbackUrl() {
+  const n = S.server.native || {};
+  const ua = navigator.userAgent;
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Mac/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /Linux/.test(ua) ? 'Linux' : 'Other';
+  const ver = S.server.version ? `${S.server.version}${S.server.build ? ` (${S.server.build})` : ''}` : '';
+  return window.MadoLinks.feedbackUrl({
+    app: `Browser · Mado Server ${ver}`.trim(),
+    device: `${os} · ${T.lang}`,
+    connection: n.connected ? `${n.transport === 'usb' ? 'USB' : 'Wi-Fi'}${n.model ? ` · ${n.model}` : ''}` : T('about.notConnected'),
+  });
 }
 
 // ---- Mac のカメラ (SPEC 6.3)。「使用中」はサーバーの vcam.active (ほかのアプリが映している)

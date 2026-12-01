@@ -20,6 +20,9 @@ ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の proj
 desktop/             PC アプリ (Tauri)。src-tauri/ (Rust。sysext/ は Mac のカメラを入れる・外す Swift)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
   camera-extension/  Mac のカメラ「Mado」(CoreMediaIO Camera Extension、Swift)。XcodeGen の project.yml。SPEC 6.3
 docs/SPEC.md         設計書 (仕様の正)
+docs/strings-en.md   英語の訳の一覧 (node tools/strings-en.js で作り直す)
+docs/PUBLISHING.md   リポジトリを公開する前に確かめること
+LICENSE              MIT License
 docs/PROMPTS.md      フェーズごとの指示文
 docs/design/         UI デザインの書き出し画像 (claude.ai のキャンバスから)。一覧は docs/design/README.md
 recordings/ data/ cert/  実行時に生成。Git 管理しない
@@ -38,6 +41,8 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
+- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
+- バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)
 - Mac のカメラ (拡張) だけビルド: `cd desktop && node scripts/build-camera.mjs` (XcodeGen → `xcodebuild -allowProvisioningUpdates`。`npm run build` の中でも作って Mado.app に入れる。チーム ID と証明書が無ければ作らない。SPEC 6.3)

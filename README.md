@@ -285,3 +285,7 @@ node --check server.js && for f in public/*.js; do node --check "$f"; done
 ```
 
 開発のルールは [CLAUDE.md](CLAUDE.md) にあります。
+
+## ライセンス
+
+[MIT License](LICENSE) (Copyright (c) 2026 yamamotoxqx)

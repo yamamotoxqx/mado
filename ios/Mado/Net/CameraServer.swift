@@ -229,7 +229,8 @@ final class CameraServer {
         if pending.removeValue(forKey: ObjectIdentifier(c)) != nil {
             if type == "channel", m["name"] as? String == "preview" { becomePreview(c); return }
             becomeMain(c)
-            if type == "channel" { return }
+            // main の channel には Mado サーバーのバージョンが付く (設定の足元に出す)
+            if type == "channel" { DispatchQueue.main.async { self.onMessage?(m) }; return }
         }
         switch type {
         case "ack":

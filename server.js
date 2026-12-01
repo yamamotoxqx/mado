@@ -58,9 +58,15 @@ function saveAppPrefs(patch) {
 }
 // PC アプリが渡す OS の言語 (ja / en)。無ければ (npm start) ja
 const OS_LANG = ['ja', 'en'].includes(process.env.MADO_OS_LANG) ? process.env.MADO_OS_LANG : '';
-// バージョン (SPEC 9.3)。PC アプリが tauri.conf.json の version と build を渡す
-const APP_VERSION = process.env.MADO_VERSION || require('./package.json').version;
-const APP_BUILD = process.env.MADO_BUILD || '';
+// バージョン (SPEC 9.2)。出どころは desktop/src-tauri/tauri.conf.json の version と bundle.macOS.bundleVersion だけ。
+// PC アプリは環境変数で渡す。npm start のときは tauri.conf.json を読む (無ければ package.json の version)
+const { version: APP_VERSION, build: APP_BUILD } = (() => {
+  if (process.env.MADO_VERSION) return { version: process.env.MADO_VERSION, build: process.env.MADO_BUILD || '' };
+  try {
+    const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'));
+    return { version: c.version, build: (c.bundle && c.bundle.macOS && c.bundle.macOS.bundleVersion) || '' };
+  } catch { return { version: require('./package.json').version, build: '' }; }
+})();
 /** PC アプリ (メニュー・ダイアログ・/api/app の文言) の言語 */
 function appLang() { return LANG_SETTING !== 'auto' ? LANG_SETTING : (OS_LANG || 'ja'); }
 /** ブラウザーへ返す HTML の言語: 設定が自動ならブラウザーの言語 (Accept-Language の先頭が ja なら ja、ほかは en) */
@@ -806,7 +812,7 @@ const native = {
     // 名前の優先順 (SPEC 3.5): アプリで付けた名前 (hello.device) > USB なら lockdown の端末名 > 'iPhone'
     const usbName = this.route === 'usb' && (u.devices.get(+String(this.target).slice(4)) || {}).name;
     return {
-      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, cameras: h.cameras || [],
+      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, build: h.build, cameras: h.cameras || [],
       transport: this.route || 'wifi', error: this.wifiErrorText() || undefined, errorKey: this.wifiErrorText() ? wifiErrorKey(this.wifiErr) : undefined,
       usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, helpKey: u.missing ? usbHelpKey() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
       // mDNS で見つかった iPhone。known = 一度つないだことがある (自動でつなぐ)。初めての iPhone は「つなぐ」を押すまでつながない
@@ -952,7 +958,7 @@ const native = {
     this.wifiErr = null;
     ws.isAlive = true;
     ws.removeAllListeners('close');
-    ws.send(JSON.stringify({ type: 'channel', name: 'main' }));
+    ws.send(JSON.stringify({ type: 'channel', name: 'main', version: APP_VERSION, build: APP_BUILD }));
     this.connected = true;
     console.log(`◎ ネイティブカメラに接続 ${this.label(route, target)} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
     for (const rec of this.parts.values()) {

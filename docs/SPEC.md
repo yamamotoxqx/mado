@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-12-01（Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
+最終更新: 2026-12-02（英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
 
 > **呼び名**: iPhone のアプリを「**Mado クライアント**」（英語 Mado Client）、PC のアプリ（サーバーを含む）を「**Mado サーバー**」（Mado Server）と呼ぶ。これは**使う人から見た役割で、通信の向きとは逆**（通信では iPhone 側が WebSocket の待ち受け = 技術的なサーバーで、PC 側がつなぎに行く。4 章のプロトコルとコードの名前 `CameraServer` などはこのまま）。この設計書の「iPhone アプリ」は Mado クライアント、「PC アプリ」「サーバー」は Mado サーバーのこと。
 
@@ -169,7 +169,7 @@ JSON メッセージ:
 
 | 方向 | type | 内容 |
 | --- | --- | --- |
-| iPhone → サーバー | `hello` | `{app:"mado-ios", version, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ）。サーバーはつながった iPhone の `id` を覚える（5 章） |
+| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ）。サーバーはつながった iPhone の `id` を覚える（5 章） |
 | iPhone → サーバー | `status` | iPhone の今の状態。`actual`, `camera`, `codec`, `recording`, `pendingBytes`, `transport`, `thermal`, `torch`, `dimmed`, `preview`, `freeBytes`, `error` など（下の「`status` の主な項目」） |
 | iPhone → サーバー | `rec-end` | `{recId, part, lastSeq, log?, duration?}` |
 | iPhone → サーバー | `config` | iPhone 側で設定を変えたとき（下と同じ形）。サーバーが保存し、ほかのビューアーに配る |
@@ -180,7 +180,7 @@ JSON メッセージ:
 | サーバー → iPhone | `preview` | `{enabled}`。ビューアーが 1 つ以上あれば true |
 | サーバー → iPhone | `dim` | `{on}`。iPhone の画面を暗くする（黒画面）/ 戻す |
 | サーバー → iPhone | `preview-ack` | `{pts}`（preview チャンネル）。受け取ったプレビューのフレーム |
-| サーバー → iPhone | `channel` | `{name:"main"|"preview"}`。接続の最初に 1 回 |
+| サーバー → iPhone | `channel` | `{name:"main"|"preview"}`。接続の最初に 1 回。main には `version` と `build`（Mado サーバーのバージョン。iPhone の設定の足元に出す）も付く |
 
 録画の送信と ack（フェーズ 1 で決定）:
 - `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
@@ -473,6 +473,27 @@ JSON メッセージ:
   - String Catalog: `ios/Mado/Localizable.xcstrings`（元の言語は日本語。日本語の文字をそのままキーにする）と `ios/Mado/InfoPlist.xcstrings`（カメラ・マイク・ローカルネットワークの説明）。`Text` に変数で渡す文字は `String(localized:)`。`project.yml` は `developmentLanguage: ja`（knownRegions に en が入る）。
   - DEBUG ビルドの起動引数 `-madoScreen welcome|permission|denied|connect|guide|camera|settings` でその画面を直接出せる（`-AppleLanguages "(en)"` と合わせてスクリーンショット用）。
 - 訳さないもの: Mado、iPhone、USB、Wi-Fi、OBS、解像度と fps の表記（1080p60 など）、ファイル名、コードのコメント、ログ、撮影情報の .json のキー。Mac のカメラの名前「Mado」もそのまま。
+
+### 9.2 Mado について（設定の一番下）とバージョン（2026-12-02）
+- PC の設定ウィンドウ（アプリでもブラウザーでも、どのタブでも）と iPhone の設定画面の一番下に、区切りの線のあと、小さめの文字・薄い色で出す（Kasane の足元の書き方）:
+
+  ```
+  Mado
+  iPhone を PC の録画機と Web カメラに            (Turn your iPhone into a recorder and webcam for your computer)
+  Mado サーバー 1.0.0 (12) · Mado クライアント 1.0.0 (12)
+  サイト · GitHub · プライバシー · フィードバック  (Website · GitHub · Privacy · Feedback)
+  MIT License
+  Built with care by yamamotoxqx, assisted by Claude   (英語でもこのまま)
+  ```
+
+  - バージョンの行: PC は「Mado サーバー …」と、つながっているときだけ「 · Mado クライアント …」（`hello` の `version` と `build`）。iPhone は「Mado クライアント …」と、つながっていれば「 · Mado サーバー …」（main の `channel` の `version` と `build`）。
+  - リンク: サイト `https://mado.yam.im/`、プライバシー `https://mado.yam.im/#privacy`、フィードバックは 9.3 の URL（フォームが未設定なら出さない）。GitHub（`https://github.com/yamamotoxqx/mado`）は**リポジトリを公開するまで出さない**（`links.js` などの `repoPublic` / `REPO_PUBLIC`。今は false）。「MIT License」の文字は今から出し、GitHub を出すときから LICENSE へのリンクにする。
+  - 開き方: PC アプリの中ではいつものブラウザー（`/app/open-url?u=…` をアプリが横取り。開けるのは足元のリンクだけ。フィードバックは `/app/feedback`）。ブラウザーでは新しいタブ。iPhone は `SFSafariViewController`。
+- ライセンス: リポジトリの一番上に `LICENSE`（MIT、`Copyright (c) 2026 yamamotoxqx`）。公開の前に確かめることは `docs/PUBLISHING.md`。
+- **バージョンの出どころは 1 つ**:
+  - Mac アプリ（Mado サーバー）: `desktop/src-tauri/tauri.conf.json` の `version`（CFBundleShortVersionString）と `bundle.macOS.bundleVersion`（CFBundleVersion）。サーバーは PC アプリから `MADO_VERSION` / `MADO_BUILD` で受け取る（`npm start` のときは tauri.conf.json を読む）。`/api/info` と `server` メッセージの `version` / `build`。
+  - iPhone（Mado クライアント）: `CFBundleShortVersionString` と `CFBundleVersion`（`ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`）。
+  - 今の値はどちらも 1.0.0 (1)。
 
 ### 9.3 フィードバック（2026-12-02）
 - iPhone・Mac アプリ・ブラウザーの設定から「フィードバックを送る」で Google フォームを開く。フォームの ID と項目の番号は 3 か所に同じ値で置く: `public/links.js`（`feedbackForm`・`feedbackEntries`）、`ios/Mado/Util/Links.swift`、`desktop/src-tauri/src/main.rs` の `mod links`（`npm run test:strings` が同じか確かめる）。**空のあいだは「フィードバックを送る」を出さない**（今は空。値を入れるだけで出る）。
