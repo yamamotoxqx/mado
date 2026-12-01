@@ -29,10 +29,15 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 
 | ファイル | 画面 | フェーズ |
 | --- | --- | --- |
-| MadoViewer.png / MadoViewerDark.png | ビューアー・録画中 | 2 |
+| MadoViewer.png / MadoViewerDark.png | ビューアー・録画中 (旧。右に 4 枚のカード) | 2 |
 | MadoViewerWaiting.png | ビューアー・接続待ち | 2 |
-| MadoServerApp.png | PC アプリの窓とメニューバー / トレイ | 5a |
+| MadoServerApp.png | Mado の画面とメニューバー / トレイ | 5a |
 | MadoRecIndicator.png (上段) | メニューバーの録画表示 (未接続・接続中・録画中・切断中) | 5a |
+| MadoViewerSimple.png / MadoViewerSimpleDark.png | ビューアー・録画中 (右は録画と画質の 2 枚。今のメイン画面) | 5a のあと |
+| MadoRecCard.png | 録画カードの録画中・待機中 | 5a のあと |
+| MadoViewerLost.png | 切断したとき (最後のフレームをぼかして「再接続中…」) | 5a のあと |
+| MadoSettingsWindow.png | 設定ウィンドウ (録画 / ライブ映像 / この PC) | 5a のあと |
+| MadoViewerSimpleEn.png | ビューアーの英語版 (参考。英語対応は次の作業) | — |
 
 ## アイコン
 

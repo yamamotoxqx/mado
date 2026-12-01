@@ -213,13 +213,13 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     /// 設定を当ててセッションを動かす (録画中のカメラ切替もここ。part を分けるかはフレームの寸法・fps で決める)
     func apply(_ s: RecSettings) {
         outputQueue.async { self.recSettings = s }
-        preview.configure(enabled: preview.isEnabled, quality: s.webcam)
+        // ライブ映像の画質は AppModel.updatePreview が経路 (Wi-Fi なら 1080p30 まで) を見て決める
         sessionQueue.async { self.configure(s) }
     }
 
-    /// プレビュー (ライブ映像) の有効/無効
-    func setPreview(enabled: Bool, quality: PreviewQuality) {
-        preview.configure(enabled: enabled, quality: quality)
+    /// プレビュー (ライブ映像) の有効/無効と画質・ビットレート (bps)
+    func setPreview(enabled: Bool, quality: PreviewQuality, bitrate: Int) {
+        preview.configure(enabled: enabled, quality: quality, bitrate: bitrate)
     }
 
     func stop() {

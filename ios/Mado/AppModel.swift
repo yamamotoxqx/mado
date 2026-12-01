@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(deviceName, forKey: "deviceName")
             updateHello()
+            updateService()
             if connected { server.sendJSON(helloJSON()) }
         }
     }
@@ -51,6 +52,7 @@ final class AppModel: ObservableObject {
     private var recId: String?
     private var timer: Timer?
     private var previewChannel = false
+    private var transportKnown = false
     private var previewWanted = true   // サーバーの {type:"preview", enabled}。ビューアーが 1 つも無ければ false
     private var started = false
     private var savedBrightness: CGFloat = 0.5
@@ -77,7 +79,11 @@ final class AppModel: ObservableObject {
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
             self.undimIfWaiting()
         }
-        server.onTransport = { [weak self] usb in self?.viaUSB = usb }
+        server.onTransport = { [weak self] usb in
+            guard let self, self.viaUSB != usb || !self.transportKnown else { return }
+            self.viaUSB = usb; self.transportKnown = true
+            self.updatePreview()   // 経路が変わったら使える画質を決め直す (SPEC 3.4)
+        }
         server.onPeer = { [weak self] host in
             self?.pcHost = host
             UserDefaults.standard.set(host, forKey: "pcHost")
@@ -93,6 +99,13 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.thermalChanged() }
         }
         updateHello()
+        updateService()
+    }
+
+    /// Bonjour の TXT に載せる表示名 (PC の「見つかった iPhone」に出る)。名前を付けていなければ機種名
+    private func updateService() {
+        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        server.setServiceInfo(id: DeviceInfo.installId, name: name.isEmpty ? DeviceInfo.modelName : name)
     }
 
     // MARK: 起動と許可 (SPEC 8)
@@ -184,6 +197,7 @@ final class AppModel: ObservableObject {
         recId = id
         recStartedAt = Date()
         camera.startRecording(recId: id)
+        updatePreview()   // Wi-Fi で 1080p60 なら録画の開始と同時に 1080p30 に (録画の送信を優先)
         if connected { server.sendJSON(statusJSON()) }
     }
 
@@ -192,6 +206,7 @@ final class AppModel: ObservableObject {
         camera.stopRecording()
         recStartedAt = nil
         recId = nil
+        updatePreview()   // 録画を止めたら選んでいた画質に戻す
         if connected { server.sendJSON(statusJSON()) }
     }
 
@@ -206,8 +221,8 @@ final class AppModel: ObservableObject {
         if !force { limitForThermal(&s) }
         guard s != settings else { return }
         if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
-        // ライブ映像の 4K30 は録画中は選べない (ほかの画質には変えられる)
-        if isRecording, !force, s.webcam == .k4x30, settings.webcam != .k4x30 { return }
+        // ライブ映像: 録画中・Wi-Fi は 4K30 を選べない。Wi-Fi で録画中は 1080p60 も (SPEC 3.4)
+        if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
         settings = s
         s.save()
         camera.apply(s)
@@ -266,6 +281,7 @@ final class AppModel: ObservableObject {
         if isRecording {
             s.resolution = settings.resolution; s.fps = settings.fps; s.codec = settings.codec
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
+            s.bitrateMbps = settings.bitrateMbps
         }
         fixTorch(&s)
         limitForThermal(&s)
@@ -281,7 +297,25 @@ final class AppModel: ObservableObject {
     // MARK: プレビュー (SPEC 3.4)
 
     private func updatePreview() {
-        camera.setPreview(enabled: previewChannel && previewWanted, quality: settings.webcam)
+        let q = liveQuality
+        camera.setPreview(enabled: previewChannel && previewWanted, quality: q, bitrate: settings.liveBitrate(for: q))
+    }
+
+    /// Wi-Fi でつながっているか (つながっていないときは制限しない)
+    var onWifi: Bool { connected && !viaUSB }
+    private var liveState: (quality: PreviewQuality, note: LiveNote?) {
+        settings.webcam.live(wifi: onWifi, recording: isRecording, hot: isHot)
+    }
+    /// 実際に流すライブ映像の画質 (選んだ画質 settings.webcam は変えない。SPEC 3.4)
+    var liveQuality: PreviewQuality { liveState.quality }
+    /// 自動で下げているときの注意書き (いつ元に戻るか)。下げていなければ nil
+    var liveNote: String? { liveState.note.map { Str.liveBack($0, settings.webcam.label) } }
+    /// 今は選べないライブ映像の画質 (iPhone の設定のセグメント)
+    var liveDisabled: Set<PreviewQuality> {
+        var s: Set<PreviewQuality> = []
+        if isRecording || onWifi { s.insert(.k4x30) }
+        if isRecording && onWifi { s.insert(.p1080x60) }
+        return s
     }
 
     // MARK: 発熱 (SPEC 3.1)
@@ -321,6 +355,7 @@ final class AppModel: ObservableObject {
         camera.logEvent(["type": "thermal", "state": Self.thermalName(t)])
         let was = thermal
         thermal = t
+        updatePreview()   // 高温 (serious 以上) のあいだライブ映像は 1080p30 まで
         if t == .nominal || t == .fair { thermalCardDismissed = false }
         if t == .serious || t == .critical {
             if was != .serious && was != .critical { thermalCardDismissed = false }
@@ -405,7 +440,8 @@ final class AppModel: ObservableObject {
              "hasTorch": $0.hasTorch, "modes": $0.modes]
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "model": DeviceInfo.machine, "cameras": cams]
+        var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "model": DeviceInfo.machine, "cameras": cams,
+                                    "id": DeviceInfo.installId]
         if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
         return hello
     }
@@ -437,7 +473,7 @@ final class AppModel: ObservableObject {
             "torch": actual.torch,
             "dimmed": dimmed,
             "preview": ["width": p.width, "height": p.height, "fps": (p.fps * 10).rounded() / 10, "kbps": Int(p.kbps),
-                        "dropped": p.dropped, "rttMs": Int(p.rttMs.rounded()), "quality": settings.webcam.rawValue],
+                        "dropped": p.dropped, "rttMs": Int(p.rttMs.rounded()), "quality": liveQuality.rawValue],
             "freeBytes": DeviceInfo.freeBytes,
             "error": lastError ?? NSNull(),
         ]

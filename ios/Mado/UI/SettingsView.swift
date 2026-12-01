@@ -75,9 +75,16 @@ struct SettingsSheet: View {
 
                 // ライブ映像の画質 (録画中も変えられる)
                 heading("ライブ映像の画質").padding(.top, 12)
-                Segmented(items: PreviewQuality.allCases.map { ($0, $0.label) },
+                Segmented(items: PreviewQuality.iPhoneChoices.map { ($0, $0.label) },
                           selection: Binding(get: { model.settings.webcam }, set: { v in model.update { $0.webcam = v } }),
-                          disabledItems: model.isRecording ? [.k4x30] : [])
+                          disabledItems: model.liveDisabled)
+                // PC の設定で 720p にしているときは、3 つとも選ばれていない表示にして今の画質を出す
+                // 自動で下げているときは、いつ元に戻るかだけを出す (選択は選んでいた画質のまま)
+                if let note = model.liveNote {
+                    Text(note).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
+                } else if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) {
+                    Text("いまは \(model.settings.webcam.label)").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
+                }
                 Text("PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません")
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
 

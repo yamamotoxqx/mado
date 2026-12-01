@@ -27,15 +27,16 @@ if (!new URLSearchParams(location.search).has('clean')) {
   <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="13" height="13" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
   <symbol id="i-cable" viewBox="0 0 24 24"><path d="M4 9a2 2 0 0 1-2-2V5h6v2a2 2 0 0 1-2 2ZM3 5V3M7 5V3M19 15V6.5a3.5 3.5 0 0 0-7 0v11a3.5 3.5 0 0 1-7 0V9M17 21v-2M21 21v-2M22 19h-6v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2Z"/></symbol>
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0"/></symbol>
-  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
 </svg>
 
 <header class="top">
   <div class="brand"><svg class="logo"><use href="#i-logo"/></svg><span>Mado</span></div>
   <span class="chip" id="connChip"></span>
+  <span class="grow"></span>
+  <a class="btn gear" id="settingsBtn" href="/app/open-settings"><svg class="ic"><use href="#i-gear"/></svg><span data-t="settings">設定</span></a>
 </header>
 
 <main class="layout">
@@ -44,29 +45,34 @@ if (!new URLSearchParams(location.search).has('clean')) {
     <div class="stage" id="stage">
       <canvas id="pv" class="media"></canvas>
       <div class="ov" id="ov">
-        <span class="chip danger hidden" id="thermChip"><svg class="ic"><use href="#i-info"/></svg><span>高温です</span></span>
-        <span class="chip danger hidden" id="recChip"><svg class="ic"><use href="#i-rec"/></svg><span id="recChipText">録画中</span></span>
+        <span class="chip danger hidden" id="thermChip"><svg class="ic"><use href="#i-info"/></svg><span data-t="stage.hot">高温です</span></span>
+        <span class="chip danger hidden" id="recChip"><svg class="ic"><use href="#i-rec"/></svg><span id="recChipText"></span></span>
         <span class="chip plain hidden" id="fmtChip"></span>
         <span class="chip plain hidden" id="pendChip"></span>
       </div>
+      <div class="lostchip hidden" id="lostChip"><i class="spin" aria-hidden="true"></i><span id="lostText"></span></div>
       <div class="msg hidden" id="msg"></div>
       <div class="wait hidden" id="wait">
-        <h2 id="waitTitle">iPhone の Mado を開いてください</h2>
-        <p class="sub" id="waitSub">開くと、ここに映像が出ます。</p>
+        <h2 id="waitTitle"></h2>
+        <p class="sub" id="waitSub"></p>
         <div class="way" id="usbWay">
           <svg class="ic"><use href="#i-cable" id="usbIc"/></svg>
           <div class="grow">
-            <b>USBケーブルでつなぐ</b><span id="usbSub">ケーブルを挿すと始まります</span>
+            <b data-t="wait.usb">USBケーブルでつなぐ</b><span id="usbSub"></span>
             <p class="small muted" id="usbHelp"></p>
           </div>
         </div>
         <div class="way" id="wifiWay">
           <svg class="ic"><use href="#i-wifi"/></svg>
           <div class="grow">
-            <b>同じWi-Fiでつなぐ</b><span id="wifiSub">iPhone に出ている番号を入れます。</span>
+            <b data-t="wait.wifi">同じWi-Fiでつなぐ</b><span id="wifiSub"></span>
+            <div class="found hidden" id="foundBox">
+              <p class="lbl2" data-t="wait.found">見つかった iPhone</p>
+              <div id="foundList"></div>
+            </div>
             <form class="ipform" id="ipForm">
-              <input id="ip" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.23" aria-label="iPhone の番号">
-              <button class="btn primary" type="submit">つなぐ</button>
+              <input id="ip" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.23" data-t-aria="wait.ipLabel">
+              <button class="btn primary" type="submit" data-t="wait.connect">つなぐ</button>
             </form>
             <p class="small muted" id="ipState"></p>
           </div>
@@ -77,67 +83,61 @@ if (!new URLSearchParams(location.search).has('clean')) {
     <div class="bar">
       <div class="seg" id="lensSeg"></div>
       <span class="grow"></span>
-      <button class="icon" id="torchBtn" title="ライト" aria-label="ライト"><svg class="ic"><use href="#i-bolt"/></svg></button>
-      <button class="icon" id="dimBtn" title="iPhone の画面を暗くする" aria-label="iPhone の画面を暗くする"><svg class="ic"><use href="#i-moon"/></svg></button>
-      <button class="icon" id="rotBtn" title="表示を回転（録画には影響しません）" aria-label="表示を回転"><svg class="ic"><use href="#i-rotate"/></svg></button>
-      <button class="icon" id="fsBtn" title="全画面 (F)" aria-label="全画面"><svg class="ic"><use id="fsIcon" href="#i-full"/></svg></button>
-      <button class="recbtn" id="recBtn" title="録画開始 / 停止 (R)"><svg class="ic"><use id="recIcon" href="#i-circle"/></svg><span id="recLabel">録画開始</span></button>
+      <button class="icon" id="torchBtn" data-t-aria="bar.torch"><svg class="ic"><use href="#i-bolt"/></svg></button>
+      <button class="icon" id="dimBtn" data-t-title="bar.dim" data-t-aria="bar.dim"><svg class="ic"><use href="#i-moon"/></svg></button>
+      <button class="icon" id="rotBtn" data-t-title="bar.rotate" data-t-aria="bar.rotate"><svg class="ic"><use href="#i-rotate"/></svg></button>
+      <button class="icon" id="fsBtn" data-t-aria="bar.full"><svg class="ic"><use id="fsIcon" href="#i-full"/></svg></button>
+      <button class="recbtn" id="recBtn" data-t-title="bar.recTitle"><svg class="ic"><use id="recIcon" href="#i-circle"/></svg><span id="recLabel"></span></button>
     </div>
-    <div class="confirm hidden" id="stopConfirm" role="alertdialog" aria-label="録画を止めますか">
-      <b>録画を止めますか？</b>
-      <button class="btn danger" id="stopYes" type="button">止める (R)</button>
-      <button class="btn" id="stopNo" type="button">続ける (Esc)</button>
+    <div class="confirm hidden" id="stopConfirm" role="alertdialog" data-t-aria="confirm.stop">
+      <b data-t="confirm.stop">録画を止めますか？</b>
+      <button class="btn danger" id="stopYes" type="button" data-t="confirm.yes">止める (R)</button>
+      <button class="btn" id="stopNo" type="button" data-t="confirm.no">続ける (Esc)</button>
     </div>
     </div>
-    <div class="foot"><span id="pvInfo"></span><span>この画面の画質は録画に影響しません。</span></div>
+    <div class="foot"><span id="pvInfo"></span></div>
     <div class="toast hidden" id="toast"></div>
   </section>
 
   <aside class="right">
-    <section class="card">
-      <div class="row"><h3>録画</h3><span class="time" id="recTime">00:00:00</span></div>
-      <p class="file" id="recFile">—</p>
-      <div class="row tight"><b class="small">PCに届いた分</b><b class="small num" id="recAmount">—</b></div>
-      <div class="meter"><i id="recMeter"></i></div>
-      <p class="note">録画はこのPCに保存され、iPhoneには残りません。</p>
-    </section>
-
-    <section class="card">
-      <h3>録画の設定</h3>
-      <label class="lbl">解像度</label>
-      <div class="seg wide" id="resSeg"></div>
-      <label class="lbl">フレームレート</label>
-      <div class="seg wide" id="fpsSeg"></div>
-      <label class="lbl" for="codecSel">保存の形式</label>
-      <div class="select"><select id="codecSel"></select><svg class="ic"><use href="#i-chev"/></svg></div>
-      <div class="row toggle-row" id="stabRow">
-        <div><b class="small">手ぶれ補正</b><p class="note tight">オフにすると画角が広くなります。</p></div>
-        <button class="switch" id="stabSw" role="switch" aria-checked="false" aria-label="手ぶれ補正"><i></i></button>
+    <section class="card" id="recCard">
+      <div class="row"><h3 data-t="rec.title">録画</h3><span class="time" id="recTime">00:00:00</span></div>
+      <div class="filerow hidden" id="fileRow">
+        <div class="grow"><b id="fileName"></b><span id="fileSub"></span></div>
+        <button class="btn pill" id="revealBtn" type="button" data-t="rec.reveal">表示</button>
       </div>
-      <p class="warn hidden" id="modeWarn"></p>
-      <p class="note">iPhone の設定と同じものです。どちらで変えても両方に反映されます。録画中は止めてから変えます。</p>
+      <p class="note none hidden" id="noFile" data-t="rec.none">まだありません。</p>
+      <div class="amount hidden" id="amountBox">
+        <div class="row tight"><b class="small" data-t="rec.got">PCに届いた分</b><b class="small num" id="recAmount"></b></div>
+        <div class="meter"><i id="recMeter"></i></div>
+      </div>
+      <button class="btn" id="openDir" type="button" data-t="rec.openFolder">フォルダを開く</button>
+    </section>
+
+    <section class="card hidden" id="filesCard">
+      <h3 data-t="rec.files">録画したファイル</h3>
+      <div class="files" id="files"></div>
     </section>
 
     <section class="card">
-      <h3>ライブ映像</h3>
-      <label class="lbl">ライブ映像の画質</label>
+      <h3 data-t="q.title">画質</h3>
+      <label class="lbl" data-t="q.rec">録画</label>
+      <div class="seg wide" id="resSeg"></div>
+      <div class="seg wide stack" id="fpsSeg"></div>
+      <label class="lbl" data-t="q.live">ライブ映像</label>
       <div class="seg wide" id="liveSeg"></div>
-      <p class="note">PCの画面とOBSに出す映像です。USBなら1080p60が標準。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません（ほかの画質には変えられます）。</p>
-      <label class="lbl" for="obsUrl">OBS に入れる URL</label>
-      <div class="row tight copyrow"><input id="obsUrl" type="text" readonly><button class="icon" id="copyBtn" title="コピー" aria-label="コピー"><svg class="ic"><use href="#i-copy"/></svg></button></div>
-      <p class="note">OBS のブラウザソースに入れて「仮想カメラ開始」を押すと、Zoom などでカメラとして選べます。</p>
-    </section>
-
-    <section class="card">
-      <h3>録画したファイル</h3>
-      <div class="files" id="files"><p class="note">まだありません。</p></div>
-      <label class="lbl">保存先</label>
-      <p class="path" id="recDir">—</p>
-      <button class="btn" id="openDir">フォルダを開く</button>
+      <p class="note" id="liveNow"></p>
+      <p class="warn hidden" id="modeWarn"></p>
+      <p class="note hidden" id="qualNote" data-t="q.lockedNote">録画中は録画の画質を変えられません。</p>
     </section>
   </aside>
 </main>
 
+<div class="sheet hidden" id="sheet" role="dialog" aria-modal="true" data-t-aria="settings">
+  <div class="sheet-box"><iframe id="sheetFrame" data-t-title="settings"></iframe></div>
+</div>
+
+<script src="/strings.js"></script>
 <script src="/common.js"></script>
 <script src="/viewer.js"></script>
 </body>

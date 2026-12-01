@@ -1,0 +1,15 @@
+/* 設定 (/settings)。PC アプリでは別の小さな窓 (幅 500)、ブラウザーではメイン画面の上に重ねる */
+body.settings { background: var(--surface); min-height: 100vh; }
+.shead { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 0 26px; }
+.shead h1 { font: 700 19px/1.4 var(--font-head); margin: 0; }
+.shead .icon { width: 40px; height: 40px; }
+.stabs { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 16px 22px 6px; }
+.stabs .seg button { padding: 10px 12px; }
+.spane { padding: 4px 26px 28px; }
+.spane .lbl { margin-top: 18px; }
+.spane .toggle-row { margin-top: 20px; align-items: center; }
+.spane .toggle-row + .toggle-row { margin-top: 16px; }
+.dirrow { align-items: center; }
+.dirrow .path { margin: 0; flex: 1; min-width: 0; font-family: var(--font-num), var(--font); }
+.settings .toast { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0; z-index: 5; }
+.settings .select select { height: 50px; font-size: 16px; }
