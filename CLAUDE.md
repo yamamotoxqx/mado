@@ -10,8 +10,8 @@ server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone �
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
 mdns.js              mDNS (dgram だけ) で同じネットワークの iPhone (_mado._tcp) を見つける
 public/              ブラウザ側
-  viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用、?app=1 は PC アプリの窓
-  settings.html/js/css  設定 (/settings)。PC アプリでは別の窓、ブラウザーではメイン画面に重ねる
+  viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用、?app=1 は PC アプリ (Mado の画面)
+  settings.html/js/css  設定 (/settings)。PC アプリでは設定ウィンドウ、ブラウザーではメイン画面に重ねる
   strings.js         画面の文言 (1 か所にまとめる。英語対応の準備)
   viewer.css         ビューアーの見た目 (Kasane すみ)
   common.js          ビューアーと設定の小さな共通関数 (セグメント・ビットレートの目安など)

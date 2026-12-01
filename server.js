@@ -477,6 +477,13 @@ wssMain.on('connection', (ws, req) => {
         native.send({ type: 'dim', on: msg.on !== false });
         break;
       }
+      case 'stats': { // ビューアーの遅れの内訳 (調査用。MADO_LOG_LATENCY=1 のときだけ書く)
+        if (process.env.MADO_LOG_LATENCY === '1' && msg.latency && typeof msg.latency === 'object') {
+          const q = native.status && native.status.preview;
+          console.log(`[遅れ] ${JSON.stringify(msg.latency).slice(0, 300)} 経路=${native.route} ライブ=${q ? `${q.quality} ${q.fps}fps ${q.kbps}kbps rtt${q.rttMs}ms` : '-'}`);
+        }
+        break;
+      }
       case 'ping': { // 遅延の目安のための時計合わせ
         sendTo(ws, { type: 'pong', t: msg.t, st: Date.now() });
         break;

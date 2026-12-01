@@ -93,7 +93,10 @@ function render() {
   const valid = (r, f) => !(r === '4k' && (f !== 30 || recording || wifi)) && !(wifi && r === '1080p' && f === 60);
   const pickLive = (r, f) => {
     if (!valid(r, f)) f = 30;
-    if (valid(r, f)) setConfig({ webcam: `${r}${f}` });
+    if (!valid(r, f)) return;
+    // Wi-Fi で自動で下げた値 (選択中に見えている) を押しても、選んだ画質を書き換えない
+    if (`${r}${f}` === q && q !== chosen) return;
+    setConfig({ webcam: `${r}${f}` });
   };
   C.segment($('liveResSeg'), [['720p', '720p'], ['1080p', '1080p', !valid('1080p', 30)], ['4k', '4K', !valid('4k', 30)]], lres, r => pickLive(r, lfps), false);
   C.segment($('liveFpsSeg'), [[30, '30fps'], [60, '60fps', !valid(lres, 60)]], lfps, f => pickLive(lres, f), false);

@@ -160,7 +160,8 @@ function onH264(buf) {
   if (V.dec.decodeQueueSize > 2) { V.needKey = true; send({ type: 'keyframe' }); return; }
   V.needKey = false;
   if (!CLEAN) {   // 遅延の目安の計測 (OBS 用の画面では不要)
-    V.pending.set(h.pts, { recv: performance.now(), h });
+    // サーバー→この画面は受け取った時点で測る (デコードの時間を二重に数えないように)
+    V.pending.set(h.pts, { recv: performance.now(), transit: Math.max(0, Date.now() + S.offset - (h.st || Date.now())), h });
     if (V.pending.size > 60) V.pending.delete(V.pending.keys().next().value);
   }
   try {
@@ -184,12 +185,25 @@ function onFrame(frame) {
   if (first) render();
   if (p) {
     // 遅れの目安 = iPhone の撮影→送信 (lat) + iPhone→サーバー (net = 往復の半分) + サーバー→この画面 + デコード + 描画 (約 1 フレーム)
-    const transit = Math.max(0, Date.now() + S.offset - (p.h.st || Date.now()));
+    const transit = p.transit;
     const decode = performance.now() - p.recv;
     const total = (p.h.lat || 0) + (p.h.net || 0) + transit + decode + 8;
     V.lat = V.lat === null ? total : V.lat * 0.9 + total * 0.1;
+    // 内訳 (遅れの調査用。サーバーのログ MADO_LOG_LATENCY=1 と ?debug=1 のコンソールに出す)
+    const parts = { lat: p.h.lat || 0, net: p.h.net || 0, transit, decode };
+    for (const [k, v] of Object.entries(parts)) V.parts[k] = V.parts[k] === undefined ? v : V.parts[k] * 0.9 + v * 0.1;
   }
 }
+V.parts = {};
+// 5 秒ごとに遅れの内訳をサーバーへ (サーバーは MADO_LOG_LATENCY=1 のときだけログに書く)
+if (!CLEAN) setInterval(() => {
+  if (V.lat === null || !V.lastAt || performance.now() - V.lastAt > 3000) return;
+  const r = v => Math.round(v);
+  const st = { total: r(V.lat), lat: r(V.parts.lat), net: r(V.parts.net), transit: r(V.parts.transit), decode: r(V.parts.decode),
+    fps: V.fps, size: `${pv.width}x${pv.height}`, where: IN_APP ? 'app' : 'browser', clockRtt: r(S.offsetRtt) };
+  send({ type: 'stats', latency: st });
+  if (params.has('debug')) console.log('[Mado] 遅れの内訳', JSON.stringify(st));
+}, 5000);
 setInterval(() => { V.fps = V.frames; V.frames = 0; }, 1000);
 
 // ------------------------------------------------------------------ 表示
@@ -395,7 +409,11 @@ function renderQuality(src, cfg, st) {
   // Wi-Fi のあいだは自動で 1080p30 まで下がる (選んだ画質は残り、USB に戻れば戻る)。表示は実際の画質
   const chosen = cfg.webcam || '1080p60';
   const q = C.liveQuality(chosen, wifi);
-  C.segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60', wifi], ['4k30', '4K30', locked || wifi]], q, v => setConfig({ webcam: v }), false);
+  C.segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60', wifi], ['4k30', '4K30', locked || wifi]], q, v => {
+    // Wi-Fi で自動で下げた値 (選択中に見えている) を押しても、選んだ画質を書き換えない (USB に戻ったときに戻せるように)
+    if (v === q && q !== chosen) return;
+    setConfig({ webcam: v });
+  }, false);
   // 設定の窓で 720p にしているときは、3 つとも選ばれていない表示にして「いまは 720p60」
   const other = !['1080p30', '1080p60', '4k30'].includes(q);
   $('liveNow').textContent = q !== chosen ? T('q.wifiCap', { q: C.webcamLabel(q) }) : other ? T('q.liveNow', { q: C.webcamLabel(q) }) : '';

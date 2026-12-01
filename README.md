@@ -191,9 +191,9 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 
 ## PC アプリ (desktop/)
 
-Tauri のアプリで、Node のサーバーを単体実行ファイルにして同梱しています。窓にはビューアー (`http://localhost:8080/`) をそのまま出します。
+Tauri のアプリで、Node のサーバーを単体実行ファイルにして同梱しています。Mado の画面にはビューアー (`http://localhost:8080/`) をそのまま出します。
 
-- 窓を閉じてもサーバーは止まりません。メニューバーのアイコンから「窓を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を選べます。録画中に終了しようとすると確認が出ます。
+- Mado の画面を閉じてもサーバーは止まりません。メニューバーのアイコンから「Mado を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を選べます。録画中に終了しようとすると確認が出ます。
 - 保存先: 録画は `~/Movies/Mado`、設定は `~/Library/Application Support/Mado`、サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
 - ffmpeg は同梱していません。Homebrew などで入れてあれば (`/opt/homebrew/bin` / `/usr/local/bin`) 自動で使います。
 - 公証していないので、初回は「開発元を確認できません」と出ます。Finder で右クリック →「開く」か、システム設定 → プライバシーとセキュリティ →「このまま開く」。

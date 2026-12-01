@@ -398,7 +398,7 @@ fn open_settings(app: &AppHandle) {
             });
             let _ = w.set_focus();
         }
-        Err(e) => app.state::<AppState>().log(&format!("[app] 設定の窓を開けません: {e}")),
+        Err(e) => app.state::<AppState>().log(&format!("[app] 設定ウィンドウを開けません: {e}")),
     }
 }
 
@@ -501,7 +501,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "iPhone を待っています", false, None::<&str>)?;
     let device = MenuItem::with_id(app, "device", "", false, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "窓を開く", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Mado を開く", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "設定…", true, None::<&str>)?;
     let browser = MenuItem::with_id(app, "browser", "ブラウザーで開く", true, None::<&str>)?;
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
