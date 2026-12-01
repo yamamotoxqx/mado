@@ -1,4 +1,14 @@
 fn main() {
+    // ビルド番号 (tauri.conf.json の bundle.macOS.bundleVersion) を埋め込む。実行時の設定には残らないため (SPEC 9.2)
+    println!("cargo:rerun-if-changed=tauri.conf.json");
+    let conf = std::fs::read_to_string("tauri.conf.json").unwrap_or_default();
+    let build = conf
+        .split("\"bundleVersion\"")
+        .nth(1)
+        .and_then(|r| r.split('"').nth(1))
+        .unwrap_or("")
+        .to_string();
+    println!("cargo:rustc-env=MADO_BUILD={build}");
     #[cfg(target_os = "macos")]
     build_sysext();
     tauri_build::build()

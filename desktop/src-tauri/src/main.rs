@@ -151,7 +151,7 @@ fn start_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .env("MADO_OS_LANG", i18n::os_lang().unwrap_or(""))
         // バージョンの出どころは tauri.conf.json だけ (SPEC 9.2)
         .env("MADO_VERSION", app.package_info().version.to_string())
-        .env("MADO_BUILD", app.config().bundle.macos.bundle_version.clone().unwrap_or_default());
+        .env("MADO_BUILD", env!("MADO_BUILD"));
     // Finder から開いたアプリには Homebrew などの PATH が通っていないので、ffmpeg (任意。再mux 用) を探して渡す
     if let Some(ff) = find_ffmpeg() {
         cmd = cmd.env("FFMPEG_PATH", ff);
@@ -477,7 +477,9 @@ fn set_login(app: &AppHandle, on: bool) {
         app.state::<AppState>().log(&format!("[app] ログイン時に起動の切り替えに失敗: {e}"));
     }
     let now = al.is_enabled().unwrap_or(false);
-    if let Some(item) = app.state::<AppState>().login_item.lock().unwrap().as_ref() {
+    // ロックを持ったまま set_checked (メインスレッドを待つ) を呼ばない
+    let item = app.state::<AppState>().login_item.lock().unwrap().clone();
+    if let Some(item) = item {
         let _ = item.set_checked(now);
     }
     if let Some(w) = app.get_webview_window("settings") {
@@ -573,10 +575,10 @@ fn open_feedback(app: &AppHandle) {
     });
 }
 
-/// 「1.0.0 (12)」。tauri.conf.json の version と bundle.macOS.bundleVersion (SPEC 9.2)
+/// 「1.0.0 (12)」。tauri.conf.json の version と bundle.macOS.bundleVersion (build.rs が MADO_BUILD として埋め込む。SPEC 9.2)
 fn version_label(app: &AppHandle) -> String {
     let v = app.package_info().version.to_string();
-    let b = app.config().bundle.macos.bundle_version.clone().unwrap_or_else(|| "0".into());
+    let b = env!("MADO_BUILD");
     format!("{v} ({b})")
 }
 
@@ -611,16 +613,29 @@ fn apply_lang(app: &AppHandle, lang: &'static str) {
 
 // ---------------------------------------------------------------- メニューバー (トレイ)
 
-/// メニューバーのメニュー。並び: 状態 / 端末名、窓を開く、設定…、ブラウザーで開く、ログイン時に起動、終了
+/// メニューバーのメニュー。並び: 状態 / 端末名、窓を開く、設定…、ブラウザーで開く、ログイン時に起動、終了。
+/// 中身は Arc なので複製は安い。更新するスレッドは複製してから (ロックを持たずに) 文字を変える。
+/// ロックを持ったまま set_text (メインスレッドで動くのを待つ) を呼ぶと、言語を変えたときにメインスレッドの作り直しと
+/// 互いに待ち合って止まった (2026-12-02)
+#[derive(Clone)]
 struct TrayMenu {
+    /// 作り直すたびに増える (更新するスレッドが、端末名の行の出し入れの状態を初めからにする)
+    gen: u64,
     menu: Menu<tauri::Wry>,
     status: MenuItem<tauri::Wry>,
     device: MenuItem<tauri::Wry>,
     login: CheckMenuItem<tauri::Wry>,
+}
+
+/// 更新するスレッドが持つ、メニューに出した状態
+#[derive(Default)]
+struct TrayShown {
+    gen: u64,
     device_shown: bool,
-    /// 最後に出した (状態, 端末名)。作り直したら空にして書き直させる
     last: (String, String),
 }
+
+static TRAY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl TrayMenu {
     fn build(app: &AppHandle) -> tauri::Result<TrayMenu> {
@@ -638,21 +653,26 @@ impl TrayMenu {
         let menu = Menu::with_items(app, &[&status, &device, &sep1, &open, &settings, &browser, &login, &sep2, &quit])?;
         // 端末名は、つながっているときだけ出す
         menu.remove(&device)?;
-        Ok(TrayMenu { menu, status, device, login, device_shown: false, last: (String::new(), String::new()) })
+        let gen = TRAY_GEN.fetch_add(1, Ordering::SeqCst);
+        Ok(TrayMenu { gen, menu, status, device, login })
     }
 
-    fn update(&mut self, s: &str, d: &str) {
-        if (s, d) == (self.last.0.as_str(), self.last.1.as_str()) {
+    /// 状態の行と端末名の行を書き換える (ロックの外で呼ぶ)
+    fn update(&self, shown: &mut TrayShown, s: &str, d: &str) {
+        if shown.gen != self.gen {
+            *shown = TrayShown { gen: self.gen, ..Default::default() };
+        }
+        if (s, d) == (shown.last.0.as_str(), shown.last.1.as_str()) {
             return;
         }
         let _ = self.status.set_text(s);
         let _ = self.device.set_text(d);
-        if !d.is_empty() && !self.device_shown {
-            self.device_shown = self.menu.insert(&self.device, 1).is_ok();
-        } else if d.is_empty() && self.device_shown {
-            self.device_shown = self.menu.remove(&self.device).is_err();
+        if !d.is_empty() && !shown.device_shown {
+            shown.device_shown = self.menu.insert(&self.device, 1).is_ok();
+        } else if d.is_empty() && shown.device_shown {
+            shown.device_shown = self.menu.remove(&self.device).is_err();
         }
-        self.last = (s.to_string(), d.to_string());
+        shown.last = (s.to_string(), d.to_string());
     }
 }
 
@@ -687,6 +707,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         let mut look = TrayLook::Waiting;
         let mut title = String::new();
         let mut focus_seq: Option<u64> = None;
+        let mut shown = TrayShown::default();
         loop {
             let v = api(&app, "GET", "/api/app/status");
             // 言語 (設定の窓で変えたら、メニューを作り直す)
@@ -702,8 +723,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 focus_seq = Some(seq);
             }
             let (s, d) = status_lines(&app, v.as_ref());
-            if let Some(tm) = app.state::<AppState>().tray_menu.lock().unwrap().as_mut() {
-                tm.update(&s, &d);
+            // 複製してからロックを放し、それから書き換える
+            let tm = app.state::<AppState>().tray_menu.lock().unwrap().clone();
+            if let Some(tm) = tm {
+                tm.update(&mut shown, &s, &d);
             }
             let (new_look, new_title) = tray_look(&app, v.as_ref());
             if let Some(tray) = app.tray_by_id("mado") {
