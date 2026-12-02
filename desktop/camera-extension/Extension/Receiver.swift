@@ -17,6 +17,9 @@ final class Receiver {
     private let onEvent: (Event) -> Void
     private var conn: NWConnection?
     private var closed = false
+    /// 最後にサーバーから何か届いた時刻 (uptime ns)。黙って切れた接続を見つける
+    private var lastRecvNs: UInt64 = 0
+    private var watchdog: DispatchSourceTimer?
 
     init(port: Int, queue: DispatchQueue, onEvent: @escaping (Event) -> Void) {
         url = URL(string: "ws://127.0.0.1:\(port)/ws")!
@@ -37,9 +40,11 @@ final class Receiver {
             guard let self, let c, c === self.conn else { return }
             switch state {
             case .ready:
+                self.lastRecvNs = DispatchTime.now().uptimeNanoseconds
                 self.sendJSON(["type": "hello", "role": "vcam"])
                 self.onEvent(.open)
                 self.receive(on: c)
+                self.startWatchdog(c)
             case .waiting, .failed:
                 // サーバーが動いていない (Mado が起動していない) など。少し待ってつなぎ直す
                 self.drop(c)
@@ -54,8 +59,28 @@ final class Receiver {
 
     func close() {
         closed = true
+        watchdog?.cancel()
+        watchdog = nil
         conn?.cancel()
         conn = nil
+    }
+
+    /// 2 秒ごとに ping (サーバーは pong を返す。古い版のサーバーにもある) を送り、6 秒なにも届かなければ切ってつなぎ直す。
+    /// サーバーが落ちた・入れ替わったのに close が届かず、マークのまま止まるのを防ぐ
+    private func startWatchdog(_ c: NWConnection) {
+        watchdog?.cancel()
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 2, repeating: 2)
+        t.setEventHandler { [weak self, weak c] in
+            guard let self, let c, c === self.conn else { return }
+            if DispatchTime.now().uptimeNanoseconds - self.lastRecvNs > 6_000_000_000 {
+                log.info("サーバーから 6 秒なにも届きません。つなぎ直します")
+                return self.drop(c)
+            }
+            self.sendJSON(["type": "ping", "t": Date().timeIntervalSince1970 * 1000])
+        }
+        t.resume()
+        watchdog = t
     }
 
     func sendJSON(_ obj: [String: Any]) {
@@ -69,6 +94,8 @@ final class Receiver {
         c.cancel()
         guard conn === c else { return }
         conn = nil
+        watchdog?.cancel()
+        watchdog = nil
         onEvent(.closed)
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, !self.closed, self.conn == nil else { return }
@@ -80,6 +107,9 @@ final class Receiver {
         c.receiveMessage { [weak self, weak c] data, context, _, error in
             guard let self, let c, c === self.conn else { return }
             if error != nil { return self.drop(c) }
+            // 中身もエラーも無く終わった (相手が TCP を閉じた) ときも切れたとみなす。続けて receive すると空回りする
+            if data == nil, context?.isFinal ?? true { return self.drop(c) }
+            self.lastRecvNs = DispatchTime.now().uptimeNanoseconds
             let meta = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
             if let data, let meta {
                 switch meta.opcode {

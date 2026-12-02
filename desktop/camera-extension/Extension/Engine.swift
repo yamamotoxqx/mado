@@ -22,6 +22,7 @@ final class Engine {
     private var serverOpen = false
     private var cameraConnected = false
     private var needKey = true
+    private var lastKeyReqNs: UInt64 = 0
 
     private var lastLive: CVPixelBuffer?   // 出力の大きさにした最後のライブ映像
     private var blurredFrame: CVPixelBuffer?
@@ -97,6 +98,7 @@ final class Engine {
         case .open:
             serverOpen = true
             needKey = true
+            lastKeyReqNs = 0
             log.info("サーバーにつながりました")
         case .closed:
             if serverOpen { log.info("サーバーと切れました") }
@@ -108,7 +110,12 @@ final class Engine {
         case .server(let connected):
             if connected == cameraConnected { return }
             cameraConnected = connected
-            if !connected {
+            log.info("iPhone: \(connected ? "つながりました" : "切れました", privacy: .public)")
+            if connected {
+                // つながり直した iPhone の最初のキーフレームを取りこぼしても待ち続けないよう、こちらからも頼む
+                needKey = true
+                requestKey(force: true)
+            } else {
                 decoder.reset()
                 needKey = true
                 setPhase(lastLive != nil ? .lost : .waiting)
@@ -121,13 +128,22 @@ final class Engine {
 
     private func onFrame(_ h: [String: Any], _ payload: Data, _ recvAt: Double) {
         let key = (h["key"] as? Bool) ?? false
-        if needKey && !key { return }
+        if needKey && !key {
+            // キーフレームを待っているあいだは 1 秒ごとに頼む (サーバーの要求や iPhone の定期のキーフレームだけに頼らない)
+            requestKey()
+            return
+        }
         let t0 = DispatchTime.now().uptimeNanoseconds
         guard let image = decoder.decode(payload), let out = renderer.live(image) else {
             needKey = true
-            receiver?.sendJSON(["type": "keyframe"])
+            decodeFailures += 1
+            if decodeFailures == 1 || decodeFailures % 30 == 0 {
+                log.error("映像を出せません (\(self.decodeFailures) 回目。key=\(key) \(payload.count) B)")
+            }
+            requestKey()
             return
         }
+        decodeFailures = 0
         needKey = false
         let decodeMs = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
         lastLive = out
@@ -148,6 +164,16 @@ final class Engine {
             log.info("遅れ \(r.description, privacy: .public)")
             receiver?.sendJSON(["type": "stats", "latency": r.json])
         }
+    }
+
+    private var decodeFailures = 0
+
+    /// サーバーにキーフレームを頼む (1 秒に 1 回まで)
+    private func requestKey(force: Bool = false) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard force || now - lastKeyReqNs >= 1_000_000_000 else { return }
+        lastKeyReqNs = now
+        receiver?.sendJSON(["type": "keyframe"])
     }
 
     private func setPhase(_ p: Phase, send: Bool = true) {
