@@ -49,7 +49,7 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 | 2b | iPhone の残りの画面 (ようこそ・使い方・設定の全項目・発熱・ライト・共有) | これから |
 | 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | 3a 済み / 3b 作業中 |
 | 4a | OBS で Web カメラ化 (手順は下の「Web カメラとして使う」) | 手順を書いた (OBS での実機確認は未) |
-| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | 5a 作業中 (Mac 用の .dmg ができる。Developer ID 署名・公証なし) / 5b これから |
+| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | 5a 作業中 (Mac 用の .dmg ができる。Developer ID 署名・公証なし) / 5b 下ごしらえ (Windows・Linux のベータを GitHub Actions で作る。実機では未確認) |
 | 4b | Mac のカメラ「Mado」(CoreMediaIO Camera Extension。OBS なしで Zoom などのカメラの一覧に出る) | 作業中 (.dmg に入る。実機の Zoom・Meet・FaceTime での確認は未) |
 
 完了条件は SPEC.md の 10 章、各フェーズで Claude Code に渡す指示文は [docs/PROMPTS.md](docs/PROMPTS.md) にあります。
@@ -230,6 +230,14 @@ npm run build    # → src-tauri/target/release/bundle/dmg/Mado_1.0.0_aarch64.dm
 Mac のカメラ (Camera Extension、`desktop/camera-extension/`) も `npm run build` の中で作って `Mado.app/Contents/Library/SystemExtensions/` に入れます (XcodeGen と、Xcode に Apple ID のチームが入っていることが要る)。チーム ID (`desktop/Local.env` の `APPLE_TEAM_ID`、無ければ `ios/Local.xcconfig` の `DEVELOPMENT_TEAM`) と証明書が無いビルド (ad-hoc 署名) には入りません。System Extension のエンタイトルメントに要るプロビジョニングプロファイルは、Xcode の自動署名 (`-allowProvisioningUpdates`) が作ったものを使います (詳しくは SPEC 6.2 / 6.3)。
 
 署名: `desktop/Local.env.example` を `desktop/Local.env` にコピーし、`APPLE_SIGNING_IDENTITY` に Developer ID Application 証明書の名前を書くと、その証明書で署名します (公証はしない)。`Local.env` は Git 管理しません。無ければ ad-hoc 署名でビルドします (その場合、ビルドし直すたびに macOS のローカルネットワークの許可が出直すことがあります)。
+
+### Windows・Linux (ベータ)
+
+Mac が正式版で、Windows・Linux はベータです (実機ではまだ確かめていません)。GitHub Actions (`.github/workflows/desktop.yml`) が `ci/win-linux` への push と手動実行で作り、Actions の artifact に置きます。Mac のカメラは Mac だけです (Windows・Linux は OBS の仮想カメラを使います)。
+
+- Windows: 署名なしの `.exe` (NSIS のインストーラー)。初回は SmartScreen の「Windows によって PC が保護されました」が出るので、「詳細情報」→「実行」。USB でつなぐなら Microsoft Store の「Apple Devices」も入れます。Wi-Fi で使うときは、初回に出るファイアウォールの確認で「許可」を選びます。
+- Linux: `.AppImage` は実行権限を付けて開きます (`chmod +x Mado_*.AppImage && ./Mado_*.AppImage`)。`.deb` は `sudo apt install ./Mado_*.deb`。USB でつなぐなら `usbmuxd` も入れます。
+- 手元で作る場合も `cd desktop && npm install && npm run build` (Windows は `nsis`、Linux は `appimage,deb` を作ります。Linux は WebKitGTK などの開発パッケージが要ります。ワークフローの「Linux の依存を入れる」を参照)。
 
 `~/.zshrc` に書いておく場合は `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` を足します (このリポジトリのスクリプトは書き換えません)。
 

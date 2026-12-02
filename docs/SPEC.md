@@ -305,11 +305,20 @@ JSON メッセージ:
 | OS | 形式 | USB 直結に要るもの |
 | --- | --- | --- |
 | Mac (Apple シリコン / Intel) | `.dmg` | なし（usbmuxd は OS に入っている） |
-| Windows | `.msi` か `.exe` インストーラー | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内 |
-| Linux | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
+| Windows（**ベータ**） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内 |
+| Linux（**ベータ**） | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
 
+- **Mac が正式、Windows・Linux はベータ**（2026-12-02 から下ごしらえ。実機の Windows・Linux では動かしていない）。Mac のカメラ（6.3）は Mac だけ。
 - Wi-Fi・有線 LAN だけで使うなら、どの OS でも追加のソフトは要らない。
-- GitHub Actions で、タグを付けると 3 OS 分をビルドして Releases に置く。最初は Mac（自分の MacBook Pro）向けだけ作って確認し、そのあと Windows・Linux を足す。
+- ビルド: `desktop/` の `npm run build`（`scripts/build-app.mjs`）が OS を見て作り分ける。Mac は `.app`・`.dmg`、Windows は `--bundles nsis`、Linux は `--bundles appimage,deb`。サーバーの単体実行化（`scripts/build-server.mjs`）は Windows では公式の Node の `.zip` を取ってきて（Windows 標準の `System32\tar.exe` で開く）`mado-server-x86_64-pc-windows-msvc.exe` を作る。Mac のカメラ（`scripts/build-camera.mjs`）は Mac 以外では何もしない。`build.rs` の Mac のカメラの部分は、作る先の OS（`CARGO_CFG_TARGET_OS`）が Mac のときだけ。
+- GitHub Actions（`.github/workflows/desktop.yml`）: `ci/win-linux` への push と手動（workflow_dispatch）で、`windows-latest` と `ubuntu-22.04` でビルドし、配布物を artifact（`mado-windows` / `mado-linux`）に上げる。`v*` のタグのときは、下書き（prerelease）のリリースに置く（公開は手で）。Mac は署名と Mac のカメラが要るので、手元の Mac で作る。
+- OS ごとの違い（コードは共通。`#[cfg(target_os = "macos")]` で分ける）:
+  - アプリのメニュー（Mado・編集・ウインドウ）は Mac だけ。Windows・Linux は窓にメニューの帯を付けず、操作はトレイのメニューから。
+  - メニューバーの経過時間の等幅数字（`NSStatusItem`）と Mac のカメラは Mac だけ。Windows・Linux のトレイの横の文字は `set_title`（出ない環境もある）。
+  - 録画ファイルの「表示」: Mac は `open -R`（「Finder で表示」）、Windows は `explorer /select,`（"Show in Explorer"）、Linux はフォルダーを `xdg-open` で開く（"Show"）。サーバーの `/api/reveal`（5 章）。
+  - ログイン時に起動: Mac は LaunchAgent、Windows はレジストリの Run、Linux は `~/.config/autostart/` の `.desktop`（`tauri-plugin-autostart`。AppImage から動いているときは `APPIMAGE` の場所を登録する。プラグインがそうする）。
+- 初回の警告（署名していないため）: Windows は SmartScreen の「Windows によって PC が保護されました」→「詳細情報」→「実行」。Linux の AppImage は実行権限を付ける（`chmod +x Mado_*.AppImage`）。`.deb` は `sudo apt install ./Mado_*.deb`。
+- 未確認（実機が無い）: Windows・Linux での起動・トレイ・Wi-Fi の自動検出（Windows はファイアウォールの許可のダイアログ）・USB（Apple Devices / usbmuxd）・映像の表示・ログイン時に起動・アンインストール。
 
 ### 6.2 署名
 - Mac アプリは、開発者の Mac では有料チームの **Developer ID Application** 証明書で署名する（公証はまだしない）。ID は環境変数 `APPLE_SIGNING_IDENTITY` か `desktop/Local.env`（Git 管理しない。例は `desktop/Local.env.example`）から渡し、`tauri.conf.json` には書かない。証明書が無い環境（ほかの人・CI）では ad-hoc 署名（`-`）でビルドする（`desktop/scripts/signing.mjs`）。

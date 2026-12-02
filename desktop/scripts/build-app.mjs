@@ -1,4 +1,5 @@
-// Mac アプリ (.app / .dmg) を作る: サーバーの単体実行化 → Mac のカメラ (拡張) → tauri build → 拡張とプロファイルを入れて署名し直す → .dmg。
+// PC アプリを作る。Mac は .app / .dmg、Windows は .exe (NSIS)、Linux は .AppImage / .deb (Windows・Linux はベータ。SPEC 6.1)。
+// Mac の流れ: サーバーの単体実行化 → Mac のカメラ (拡張) → tauri build → 拡張とプロファイルを入れて署名し直す → .dmg。
 //   署名の ID は scripts/signing.mjs で決める (環境変数 APPLE_SIGNING_IDENTITY か desktop/Local.env。無ければ ad-hoc)。
 //   ad-hoc でも bundle 全体を署名する (識別子 = Bundle ID、Info.plist も署名に結び付く)。
 //   リンカーが付ける署名だけだと、macOS のローカルネットワークの許可が効かないため。公証はしない (SPEC 6.2)
@@ -27,9 +28,25 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit', cwd: DESK
 
 console.log(`ビルド番号: ${buildNumber} (git のコミット数)`);
 run(process.execPath, [path.join(DESKTOP, 'scripts', 'build-server.mjs')]);
-const camera = buildCamera();
-run(path.join(DESKTOP, 'node_modules', '.bin', 'tauri'), ['build', '--bundles', camera ? 'app' : 'app,dmg',
+const camera = buildCamera();   // Mac 以外では何もしない (null)
+// 作る配布物: Mac は .app と .dmg (Mac のカメラを入れるときの .dmg は下で作り直す)、Windows は署名なしの .exe (NSIS)、Linux は .AppImage と .deb (ベータ。SPEC 6.1)
+const bundles = { darwin: camera ? 'app' : 'app,dmg', win32: 'nsis', linux: 'appimage,deb' }[process.platform];
+if (!bundles) throw new Error(`この OS (${process.platform}) 向けの配布物はまだ用意していません`);
+// node_modules/.bin/tauri は Windows では .cmd になり、シェルなしでは起動できないので、CLI の JS を node で直接動かす
+// ビルド番号は Info.plist の CFBundleVersion に入れる (Windows・Linux では使われない)
+run(process.execPath, [path.join(DESKTOP, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), 'build', '--bundles', bundles,
   '--config', JSON.stringify({ bundle: { macOS: { bundleVersion: buildNumber } } })]);
+
+if (process.platform !== 'darwin') {
+  const BUNDLE = path.join(DESKTOP, 'src-tauri', 'target', 'release', 'bundle');
+  for (const sub of ['nsis', 'appimage', 'deb']) {
+    const dir = path.join(BUNDLE, sub);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).filter(n => /\.(exe|AppImage|deb)$/.test(n))) {
+      console.log(`配布物: ${path.join(dir, f)} (${(fs.statSync(path.join(dir, f)).size / 1048576).toFixed(0)} MB)`);
+    }
+  }
+}
 
 if (process.platform === 'darwin') {
   const BUNDLE = path.join(DESKTOP, 'src-tauri', 'target', 'release', 'bundle');
