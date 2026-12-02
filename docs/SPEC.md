@@ -169,7 +169,7 @@ JSON メッセージ:
 
 | 方向 | type | 内容 |
 | --- | --- | --- |
-| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ）。サーバーはつながった iPhone の `id` を覚える（5 章） |
+| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ。TXT の項目は `id`・`name`・`sim`（iOS シミュレーターで動いているときだけ `"1"`。実機では載せない））。サーバーはつながった iPhone の `id` を覚える（5 章） |
 | iPhone → サーバー | `status` | iPhone の今の状態。`actual`, `camera`, `codec`, `recording`, `pendingBytes`, `transport`, `thermal`, `torch`, `dimmed`, `preview`, `freeBytes`, `error` など（下の「`status` の主な項目」） |
 | iPhone → サーバー | `rec-end` | `{recId, part, lastSeq, log?, duration?}` |
 | iPhone → サーバー | `config` | iPhone 側で設定を変えたとき（下と同じ形）。サーバーが保存し、ほかのビューアーに配る |
@@ -189,7 +189,7 @@ JSON メッセージ:
 - セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。ヘッダーの `log` はそのセグメントの間の撮影記録（3.2、配列）。重複したセグメントの `log` は捨てる。
 - `rec-end {recId, part, lastSeq}`（セグメントが 0 個なら `lastSeq:-1`）。サーバーは lastSeq まで書き終えたら確定し `ack {recId, part, end:true}` を返す。iPhone はこの ack を受けるまで rec-end を再送する。
 - iPhone は part の全項目が ack されるまで init を保持し、（再）接続のたびに **init → 未 ack のセグメント（seq 順）→ rec-end** の順に送り直す。
-- サーバー: 開いている part への init は重複として ack だけ返す。知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後）新しいファイル（確定済みの続きなら名前に `cont`、サーバー再起動後なら `_2` など）を作り、最初に来た seq から受け付ける。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
+- サーバー: 開いている part への init は重複として ack だけ返す。知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後）、**同じ録画の前のファイルにつなげるなら後ろに足して 1 本にする**（5 章「切断後の続き」）。つなげないときは新しいファイル（前のファイルがあると分かっているなら名前に `cont`）を作り、最初に来た seq から受け付ける。メッセージの形は変えていない（2026-12-02）。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
 - アプリ起動時に tmp から戻した part は、init のヘッダーに `recovered:true` を付ける（落ちる前にメモリにあった分は失われているため）。サーバーはその part に限り seq の飛びを受け入れ、rec-end で確定する。
 - サーバーは 4 秒ごとに WebSocket の ping を送り、応答がなければ切断して 2 秒ごとにつなぎ直す。切断中の part は 6 時間届かなければ受信済み分で確定する。
 - ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
@@ -224,11 +224,18 @@ JSON メッセージ:
 - Wi-Fi で 10 秒つながらないあいだは、`server` メッセージの `native.error` に理由を入れる（「つながりません: 接続が拒否されました」「つながりません: 応答がありません」「つながりません: この PC から届きません (ローカルネットワークの許可を確認)」など）。ビューアーは IP 欄の下に危険色で出す。接続先を変えたとき・つながったときに消える。再試行は続ける。
 - **Wi-Fi の iPhone を見つける**（`mdns.js`。Node 標準の `dgram` だけ。依存なし）:
   - iPhone は `NWListener.service` の TXT レコードに `id`（インストールごとの ID）と `name`（表示名。設定の「この iPhone の名前」、無ければ機種名）を載せる。
+  - iOS シミュレーターの Mado クライアントは TXT に `sim=1` も載せる（`#if targetEnvironment(simulator)`）。サーバーは `sim=1` の端末を「見つかった iPhone」の一覧と自動接続から外す（開発中の Mac で「iPhone (シミュレーター)」が 169.254.x で出ないように）。`MADO_SHOW_SIMULATOR=1` のときだけ出す（開発・スクリーンショット用）。IP を手で入れればシミュレーターにもつなげる。`sim` の無い古い版のシミュレーターは区別できないので出る。
   - サーバーは 3 秒ごとに `224.0.0.251:5353` へ `PTR _mado._tcp.local`（と、知っているインスタンスの `SRV` / `TXT`、ホストの `A`）を問い合わせる。問い合わせは使い捨てのポートから送る（5353 以外からの問い合わせには相手がユニキャストで答える決まりなので、macOS の mDNSResponder と 5353 を取り合わない）。5353 にも共有で入り、告知・さよなら（TTL 0）も聞く。出口（IPv4 のインターフェース）ごとに送る。アドレスはリンクローカル（169.254）より普通のものを使う。
   - 約 10 秒応答が無ければ一覧から消す。`serverState().native.found` に `[{id, name, ip, port, target, known, current}]` を出す。
   - **一度つないだ iPhone**（`hello.id` を `data/native.json` の `known` に覚える。USB でつないだときも）が見つかり、どこにもつながっていなければ、自動でその IP を Wi-Fi の接続先にしてつなぐ。USB 優先のルールはそのまま。
   - **初めての iPhone は自動ではつながない**（合言葉なしでつながる作りなので、ほかの人の iPhone に勝手につながらないように）。ビューアーの接続待ちの Wi-Fi の欄に「見つかった iPhone」として名前・IP と「つなぐ」を出す（`native-connect` を送る）。IP を手で入れる欄も残す。
   - `MDNS=0` で無効。テストでは `MDNS_ADDRESS=127.0.0.1:<port>` で問い合わせ先を偽の応答に向ける（`npm run test:mdns`）。
+- **切断後の続き（サーバー再起動をまたぐ。2026-12-02）**: 録画中に Mado サーバーを終了して開き直しても、1 回の録画（同じ `recId`・`part`）は 1 本のファイルにする。
+  - サーバーは終了時に録画中のファイルを再 mux せず fMP4（init + moof/mdat）のまま閉じる。iPhone は（再）接続で同じ init のバイト列と ack の無いセグメントを送り直し、セグメントの tfdt・mfhd の番号は前の続き。
+  - `data/resume.json` に part ごとの `{file, initHash (init の SHA-256), nextSeq, size, at}` を覚える。init・セグメントを書き終えたら **ack を返す前に** 更新する（ack した分は必ず覚えている）。7 日たった項目は読み込み時に捨てる。録画が終わった（rec-end で確定）・再 mux した項目は消す。
+  - 知らない part に init が来たとき、覚え書きがあり、init のハッシュが同じ・前のファイルが今の保存先にあって覚えた長さ以上・先頭が同じ init（= 再 mux されていない fMP4）なら、前のファイルを覚えた長さに切り詰め（ack していない書きかけを捨てる。iPhone が送り直す）、その後ろに続きのセグメントを足す。seq は覚えた `nextSeq` から受け付け、それより前は重複として ack だけ返す。ファイル名・撮影の記録（`.json`。`resumed` に時刻、`events` に `{type:"connection", state:"resumed", by:"pc"}`）はそのまま使い、確定するときに全体を 1 回再 mux する。ビューアーの録画カードにはそのファイルが「いちばん新しいファイル」として出る（更新時刻が新しくなる）。
+  - つながないとき（init が違う = 画質・向きなどが変わった、前のファイルが無い・短い・再 mux 済み、保存先を変えた、切り詰められない）は前のファイルに触らず、今まで通り `cont` の別ファイルにして、理由をログに出す。
+  - 前のファイルを壊さないため: 足すのは覚えた長さの後ろだけで、それより前は書き換えない。足している途中で落ちても、次につなぐときに覚えた長さまで切り詰めるので、ack した分までの fMP4 として読める。
 - 録画ファイルと同じ名前の `.json`（撮影の記録、3.2）を保存する。`/api/recordings` は mp4 ごとに `json`（あれば）と `duration`（faststart 済みなら mvhd、無ければ json の値）を返し、json 単体は並べない。
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
 - `POST /api/reveal {name}`: その録画ファイルを選んだ状態でファイルマネージャーを開く（Mac は `open -R`、Windows は `explorer /select,`、Linux はフォルダを開く）。この PC から開いたビューアーだけ。保存先の外のファイルは開かない。

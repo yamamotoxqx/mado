@@ -140,6 +140,8 @@ class Browser extends EventEmitter {
     this.multicast = this.address === '224.0.0.251';
     this.interval = opts.interval || 3000;
     this.expire = opts.expire || 10000;
+    // iOS シミュレーターの Mado クライアント (TXT に sim=1) を一覧に出すか。開発・スクリーンショット用 (MADO_SHOW_SIMULATOR=1)
+    this.showSimulator = !!opts.showSimulator;
     this.instances = new Map();   // インスタンス名 (小文字) -> {name, srv, txt, seen, from}
     this.hosts = new Map();       // ホスト名 (小文字) -> Map(ip -> {first, seen})
     this.sock = null;
@@ -246,11 +248,12 @@ class Browser extends EventEmitter {
     this.changed();
   }
 
-  // 見つかっている iPhone: [{id, name, ip, port}] (id と IP が分かったものだけ)
+  // 見つかっている iPhone: [{id, name, ip, port}] (id と IP が分かったものだけ。シミュレーター (sim=1) は showSimulator のときだけ)
   devices() {
     const out = [];
     for (const i of this.instances.values()) {
       if (!i.srv || !i.txt || typeof i.txt.id !== 'string' || !i.txt.id) continue;
+      if (i.txt.sim === '1' && !this.showSimulator) continue; // シミュレーターは出さない (IP を手で入れればつなげる)
       const ip = this.pickIp(this.hosts.get(lower(i.srv.target)), i.from);
       if (!ip) continue;
       const fallback = i.name.slice(0, -(this.type.length + 1)) || 'iPhone';

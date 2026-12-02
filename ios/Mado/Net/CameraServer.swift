@@ -66,11 +66,15 @@ final class CameraServer {
         queue.async { self.hello = h }
     }
 
-    /// Bonjour の TXT レコード (id = インストールごとの ID、name = 表示名)。PC が mDNS で見つけるときに読む (SPEC 5)
+    /// Bonjour の TXT レコード (id = インストールごとの ID、name = 表示名、sim = シミュレーターのときだけ 1)。PC が mDNS で見つけるときに読む (SPEC 5)
     private var txt: [String: String] = [:]
     func setServiceInfo(id: String, name: String) {
         queue.async {
-            let t = ["id": id, "name": String(name.prefix(60))]
+            var t = ["id": id, "name": String(name.prefix(60))]
+            #if targetEnvironment(simulator)
+            // シミュレーターの印。PC の「見つかった iPhone」には出さない (MADO_SHOW_SIMULATOR=1 のときだけ出す。SPEC 5)
+            t["sim"] = "1"
+            #endif
             guard t != self.txt else { return }
             self.txt = t
             self.listener?.service = self.makeService()
