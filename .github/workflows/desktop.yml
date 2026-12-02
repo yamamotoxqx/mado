@@ -27,6 +27,8 @@ jobs:
             os: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # ビルド番号 = git のコミット数 (SPEC 9.2)。浅い取得だと 1 になる
 
       - uses: actions/setup-node@v4
         with:

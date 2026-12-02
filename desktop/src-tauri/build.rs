@@ -1,13 +1,28 @@
 fn main() {
-    // ビルド番号 (tauri.conf.json の bundle.macOS.bundleVersion) を埋め込む。実行時の設定には残らないため (SPEC 9.2)
+    // ビルド番号を埋め込む (SPEC 9.2)。git のコミット数で自動で増える。
+    // 順に: 環境変数 MADO_BUILD_NUMBER (build-app.mjs が Info.plist の CFBundleVersion と同じ値を渡す) → git → tauri.conf.json の bundleVersion
     println!("cargo:rerun-if-changed=tauri.conf.json");
+    println!("cargo:rerun-if-env-changed=MADO_BUILD_NUMBER");
+    println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
     let conf = std::fs::read_to_string("tauri.conf.json").unwrap_or_default();
-    let build = conf
+    let from_conf = conf
         .split("\"bundleVersion\"")
         .nth(1)
         .and_then(|r| r.split('"').nth(1))
         .unwrap_or("")
         .to_string();
+    let from_git = std::process::Command::new("git")
+        .args(["rev-list", "--count", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()));
+    let build = std::env::var("MADO_BUILD_NUMBER")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or(from_git)
+        .unwrap_or(from_conf);
     println!("cargo:rustc-env=MADO_BUILD={build}");
     // 作る先が Mac のときだけ (build.rs の cfg(target_os) はビルドする PC の OS なので、作る先は環境変数で見る)
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

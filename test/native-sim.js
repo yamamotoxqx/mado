@@ -3,6 +3,8 @@
 //   npm run test:native
 // 確認: hello/config、init・セグメントの ack、重複 seq、欠けの破棄、切断 → 再接続後の再送、
 //       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (前のファイルにつなぐ。init が違えば cont)、ビューアーへの状態配信、
+//       確定した part の送り直しは 1 本のまま、撮れていない時間のある次の part は -2 の別ファイルで記録に抜けた時間、
+//       切れたまま PC で「録画を止める」→ 開き直して届いた残りは前のファイルにつながる、
 //       (フェーズ 2) main / preview の 2 本の接続、プレビューの中継と preview-ack、設定の共有 (deviceId ↔ nativeDeviceId)、
 //       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)、
 //       録画中に Wi-Fi → USB へ切り替わっても 1 本の mp4 になる (偽 usbmuxd)、
@@ -46,13 +48,13 @@ function frame(kind, header, payload) {
 }
 
 // ---------------------------------------------------------------- 偽 iPhone
-const wss = new WebSocketServer({ port: PORT });
+let wss = null;
 let phone = null;               // 今の main 接続
 let pvSock = null;              // 今の preview 接続
 const inbox = [];               // main で受け取った JSON
 const pvInbox = [];             // preview で受け取った JSON
 let waiters = [];
-wss.on('connection', ws => {
+function onPhoneConnection(ws) {
   let role = null;              // 最初のメッセージ {type:'channel'} で決まる
   ws.on('message', (d, bin) => {
     if (bin) return;
@@ -66,7 +68,14 @@ wss.on('connection', ws => {
     inbox.push(m);
     waiters = waiters.filter(w => !(w.pred(m) && (w.resolve(m), true)));
   });
-});
+}
+// 偽 iPhone の待ち受けを開く・閉じる (閉じているあいだはサーバーからつながらない = iPhone のアプリを閉じた)
+function listenPhone() { wss = new WebSocketServer({ port: PORT }); wss.on('connection', onPhoneConnection); }
+function closePhone() {
+  for (const c of wss.clients) c.terminate();
+  return new Promise(r => wss.close(r));
+}
+listenPhone();
 function waitMsg(pred, ms = 5000) {
   const hit = inbox.find(pred);
   if (hit) { inbox.splice(inbox.indexOf(hit), 1); return Promise.resolve(hit); }
@@ -423,6 +432,94 @@ async function waitFile(pred, ms = 15000) {
   ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1 }));
   ok(!!(await dupEnd.catch(() => null)), '確定後の rec-end の再送にも ack を返す');
 
+  console.log('\n[4b] 確定した part の送り直し (確定の ack が届く前に切れた) は 1 本のまま');
+  {
+    const before = new Set(fs.readdirSync(REC_DIR));
+    ws.send(frame(1, { recId: R, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30, info: INFO }, INIT));
+    await waitMsg(ackOf(R, 1, 'init', true));
+    for (let i = 4; i < SEGS.length; i++) ws.send(frame(2, { recId: R, part: 1, seq: i }, SEGS[i]));
+    ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1, duration: 6.0 }));
+    for (let i = 4; i < SEGS.length; i++) await waitMsg(ackOf(R, 1, 'seq', i));
+    await waitMsg(ackOf(R, 1, 'end', true));
+    await sleep(500);
+    const added = fs.readdirSync(REC_DIR).filter(n => !before.has(n));
+    ok(added.length === 0, `新しいファイルを作らず ack だけ返す (増えたファイル: ${added.join(', ') || 'なし'})`);
+    const rj = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'resume.json'), 'utf8'));
+    ok(rj[`${R}:1`] && rj[`${R}:1`].ended === true && !rj[`${R}:1`].file, '終わった part は resume.json に ended だけ残る (再起動後の送り直しも重複にする)');
+  }
+
+  console.log('\n[4c] 撮れていない時間のある次の part (中断のあと) は 2 本。名前は -2、記録に前のファイルと抜けた時間');
+  {
+    const before = new Set(fs.readdirSync(REC_DIR));
+    // part 1 は 10:00:00 から 6 秒 (createdAt。startedAt の無い古い iPhone アプリ)。part 2 は 10:00:18.5 から → 12.5 秒抜けている
+    const INFO2 = { ...INFO, createdAt: '2026-11-29T10:00:18+09:00', startedAt: Date.parse('2026-11-29T10:00:18.500+09:00') };
+    ws.send(frame(1, { recId: R, part: 2, mime: 'video/mp4', width: 1280, height: 720, fps: 30, info: INFO2 }, INIT));
+    await waitMsg(ackOf(R, 2, 'init', true));
+    for (let i = 0; i < 2; i++) { ws.send(frame(2, { recId: R, part: 2, seq: i }, SEGS[i])); await waitMsg(ackOf(R, 2, 'seq', i)); }
+    ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 2, lastSeq: 1, duration: 2.0 }));
+    await waitMsg(ackOf(R, 2, 'end', true), 10000);
+    await sleep(1500);
+    const added = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && n.endsWith('.mp4') && !n.includes('remux-tmp'));
+    const firstBase = path.basename(file).replace(/\.mp4$/, '');
+    ok(added.length === 1 && added[0] === `${firstBase}-2.mp4`, `2 本目は前のファイルの名前の末尾に -2 (${added.join(', ')})`);
+    const j2 = added[0] && JSON.parse(fs.readFileSync(path.join(REC_DIR, added[0].replace(/\.mp4$/, '.json')), 'utf8'));
+    ok(j2 && j2.previousFile === path.basename(file) && j2.gapSeconds === 12.5, `記録に前のファイルと抜けた時間 (${j2 && j2.previousFile}, ${j2 && j2.gapSeconds} 秒)`);
+    const list2 = await (await fetch(`http://127.0.0.1:${HTTP_PORT}/api/recordings`)).json();
+    const it2 = list2.find(x => x.name === added[0]);
+    ok(it2 && it2.gapSeconds === 12.5 && it2.previousFile === path.basename(file), `/api/recordings にも抜けた時間 (${it2 && it2.gapSeconds})`);
+  }
+
+  console.log('\n[4d] 録画中に iPhone のアプリが閉じられた → PC で停止 → 開き直して残りが届くと 1 本');
+  {
+    const R6 = 'rec-test-6';
+    const before = new Set(fs.readdirSync(REC_DIR));
+    const v6 = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    const vmsgs = [];
+    v6.on('message', (d, bin) => { if (!bin) vmsgs.push(JSON.parse(d)); });
+    await new Promise(r => v6.on('open', r));
+    v6.send(JSON.stringify({ type: 'hello', role: 'settings' }));
+    ws.send(JSON.stringify({ type: 'status', recording: { recId: R6, startedAt: Date.now() }, pendingBytes: 0 }));
+    ws.send(frame(1, { recId: R6, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+    await waitMsg(ackOf(R6, 1, 'init', true));
+    for (let i = 0; i < 3; i++) { ws.send(frame(2, { recId: R6, part: 1, seq: i }, SEGS[i])); await waitMsg(ackOf(R6, 1, 'seq', i)); }
+    vmsgs.length = 0;
+    await closePhone();
+    const lastSrv = () => [...vmsgs].reverse().find(m => m.type === 'server');
+    for (let i = 0; i < 50 && !(lastSrv() && !lastSrv().cameraConnected); i++) await sleep(100);
+    ok(lastSrv() && !lastSrv().cameraConnected && lastSrv().recording === true, 'つながっていないが録画中 (server.recording) とビューアーに出る');
+    vmsgs.length = 0;
+    v6.send(JSON.stringify({ type: 'record', action: 'stop' }));
+    for (let i = 0; i < 50 && !(lastSrv() && lastSrv().recording === false); i++) await sleep(100);
+    ok(!vmsgs.some(m => m.type === 'error') && lastSrv() && lastSrv().recording === false, 'つながっていなくても「録画を止める」が効く (エラーなし・録画中でなくなる)');
+    const closed = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && n.endsWith('.mp4'));
+    const closedBuf = closed.length === 1 && fs.readFileSync(path.join(REC_DIR, closed[0]));
+    ok(closedBuf && closedBuf.indexOf('moof') > 0, `PC に届いた分で閉じた (${closed.join(', ')}。続きを足せるよう fMP4 のまま)`);
+    const jc = closed[0] && JSON.parse(fs.readFileSync(path.join(REC_DIR, closed[0].replace(/\.mp4$/, '.json')), 'utf8'));
+    ok(jc && jc.complete === true && jc.events.some(e => e.type === 'stopped' && e.by === 'pc'), '記録に PC で止めたことが残る');
+    // アプリを開き直した: iPhone はつながると tmp に残った分 (init → ack の無いセグメント → rec-end) を送る
+    listenPhone();
+    ws = await waitConnection(ws, 15000);
+    ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+    ws.send(JSON.stringify({ type: 'status', recording: { recId: R6, startedAt: Date.now() }, pendingBytes: 0 }));
+    const stopMsg = await waitMsg(m => m.type === 'record' && m.action === 'stop', 3000).catch(() => null);
+    ok(!!stopMsg, 'iPhone がまだ同じ録画を続けていたら、つながり直したときに止める');
+    ws.send(frame(1, { recId: R6, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30, recovered: true }, INIT));
+    await waitMsg(ackOf(R6, 1, 'init', true));
+    for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R6, part: 1, seq: i }, SEGS[i]));
+    ws.send(JSON.stringify({ type: 'rec-end', recId: R6, part: 1, lastSeq: SEGS.length - 1 }));
+    for (let i = 3; i < SEGS.length; i++) await waitMsg(ackOf(R6, 1, 'seq', i));
+    await waitMsg(ackOf(R6, 1, 'end', true), 10000);
+    await sleep(1500);
+    const fl = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && n.endsWith('.mp4') && !n.includes('remux-tmp'));
+    ok(fl.length === 1 && fl[0] === closed[0], `残りは前のファイルにつながって 1 本 (${fl.join(', ')})`);
+    if (fl.length === 1) {
+      const pk = Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, fl[0])]).stdout).streams[0].nb_read_packets);
+      ok(pk === 180, `映像パケット ${pk} (期待 180)`);
+      ok(fs.readFileSync(path.join(REC_DIR, fl[0])).indexOf('moof') < 0, '残りが届いて確定したら再 mux 済み');
+    }
+    v6.close();
+  }
+
   console.log('\n[5] サーバー再起動をまたいだ続き (前のファイルにつなげて 1 本)');
   const R2 = 'rec-test-2';
   const packets = f => Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, f)]).stdout).streams[0].nb_read_packets);
@@ -472,7 +569,7 @@ async function waitFile(pred, ms = 15000) {
     ok(j.complete === true && Array.isArray(j.resumed) && j.resumed.length === 1 && j.events.some(e => e.state === 'resumed'), '撮影の記録も 1 つのまま、つないだことが残る');
   }
   const resumeAfter = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'resume.json'), 'utf8'));
-  ok(!resumeAfter[`${R2}:2`], '録画が終わったら覚え書きを消す');
+  ok(!(resumeAfter[`${R2}:2`] && resumeAfter[`${R2}:2`].file), '録画が終わったら覚え書き (ファイルと長さ) を消す');
 
   console.log('\n[5b] 初期化部分が違う続きは、つながず 2 本 (cont)');
   {

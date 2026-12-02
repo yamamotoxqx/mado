@@ -17,16 +17,25 @@ import { buildCamera, EXT_ID, APP_ID } from './build-camera.mjs';
 
 const DESKTOP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const id = signingIdentity();
-const env = { ...process.env, APPLE_SIGNING_IDENTITY: id };
+// ビルド番号 = git のコミット数 (SPEC 9.2)。Info.plist の CFBundleVersion と、メニュー・設定の足元に出す番号 (build.rs の MADO_BUILD) を同じにする
+const buildNumber = (() => {
+  const r = spawnSync('git', ['rev-list', '--count', 'HEAD'], { cwd: DESKTOP, encoding: 'utf8' });
+  const n = r.status === 0 ? r.stdout.trim() : '';
+  return /^\d+$/.test(n) ? n : JSON.parse(fs.readFileSync(path.join(DESKTOP, 'src-tauri', 'tauri.conf.json'), 'utf8')).bundle.macOS.bundleVersion;
+})();
+const env = { ...process.env, APPLE_SIGNING_IDENTITY: id, MADO_BUILD_NUMBER: buildNumber };
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit', cwd: DESKTOP, env });
 
+console.log(`ビルド番号: ${buildNumber} (git のコミット数)`);
 run(process.execPath, [path.join(DESKTOP, 'scripts', 'build-server.mjs')]);
 const camera = buildCamera();   // Mac 以外では何もしない (null)
 // 作る配布物: Mac は .app と .dmg (Mac のカメラを入れるときの .dmg は下で作り直す)、Windows は署名なしの .exe (NSIS)、Linux は .AppImage と .deb (ベータ。SPEC 6.1)
 const bundles = { darwin: camera ? 'app' : 'app,dmg', win32: 'nsis', linux: 'appimage,deb' }[process.platform];
 if (!bundles) throw new Error(`この OS (${process.platform}) 向けの配布物はまだ用意していません`);
 // node_modules/.bin/tauri は Windows では .cmd になり、シェルなしでは起動できないので、CLI の JS を node で直接動かす
-run(process.execPath, [path.join(DESKTOP, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), 'build', '--bundles', bundles]);
+// ビルド番号は Info.plist の CFBundleVersion に入れる (Windows・Linux では使われない)
+run(process.execPath, [path.join(DESKTOP, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), 'build', '--bundles', bundles,
+  '--config', JSON.stringify({ bundle: { macOS: { bundleVersion: buildNumber } } })]);
 
 if (process.platform !== 'darwin') {
   const BUNDLE = path.join(DESKTOP, 'src-tauri', 'target', 'release', 'bundle');
@@ -112,6 +121,7 @@ if (process.platform === 'darwin') {
   }
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
   console.log('  codesign --verify: OK');
+  console.log(`  ビルド番号: ${buildNumber}`);
   console.log(camera ? `  Mac のカメラ: 入れた (CFBundleVersion ${camera.version})` : '  Mac のカメラ: 入っていない');
   const dmgDir = path.join(BUNDLE, 'dmg');
   for (const f of fs.readdirSync(dmgDir).filter(n => n.endsWith('.dmg'))) console.log(`\n.dmg: ${path.join(dmgDir, f)}`);

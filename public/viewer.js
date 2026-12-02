@@ -210,6 +210,8 @@ if (!CLEAN) setInterval(() => {
 setInterval(() => { V.fps = V.frames; V.frames = 0; }, 1000);
 
 // ------------------------------------------------------------------ 表示
+// 同じ録画の前のファイルとのあいだに撮れていない時間があれば「途中で 12 秒抜けています」(1 秒未満は出さない)
+function gapText(sec) { return Number.isFinite(sec) && sec >= 1 ? T('rec.gap', { n: Math.round(sec) }) : null; }
 function fmtSec(sec) { return C.fmtDuration((sec || 0) * 1000).replace(/^00:/, ''); }
 
 function chip(el, cls, icon, text) {
@@ -230,8 +232,10 @@ function render() {
   const lost = isLost();
   const blurred = isBlurred();
   const n = S.server.native || {};
+  // 録画中に切れた: PC に書きかけのファイルがある (サーバーの recording)。「録画を止める」は押せる (届いた分で閉じる。SPEC 9)
+  const recLost = !src && !!S.server.recording;
   // 切断中は、切れる前の状態 (録画中・未送信・形式) を出し続ける
-  const st = src ? S.native || {} : lost ? S.lastNative || {} : {};
+  const st = src ? S.native || {} : lost || recLost ? S.lastNative || {} : {};
   const cfg = S.config || {};
   const live = src === 'native' && V.lastAt > 0 && performance.now() - V.lastAt < 3000;
   const lostLong = lost && Date.now() - S.lostAt > LOST_HELP_MS;
@@ -239,7 +243,7 @@ function render() {
   // ヘッダーの接続バッジ (SPEC 9)
   const cc = $('connChip');
   if (src === 'native') chip(cc, 'ok', 'check', T('conn.via', { name: n.device || 'iPhone', via: n.transport === 'usb' ? 'USB' : 'Wi-Fi' }));
-  else if (lost) chip(cc, 'info', '', T('conn.reconnecting'));
+  else if (lost && !lostLong) chip(cc, 'info', '', T('conn.reconnecting'));
   else chip(cc, 'info', 'info', T('conn.waiting'));
 
   // 映像。切断中は最後のフレームをぼかして残す
@@ -265,7 +269,8 @@ function render() {
   renderWait(src, n, connWait);
 
   // 映像の上のバッジ
-  const recNow = !!(st.recording && (src === 'native' || lost));
+  const recNow = !!(st.recording && (src === 'native' || recLost));
+  S.recNow = recNow;
   const startedAt = recNow ? st.recording.startedAt : null;
   const elapsed = startedAt ? C.fmtDuration(Date.now() - startedAt) : '00:00:00';
   $('recChip').classList.toggle('hidden', !recNow);
@@ -295,7 +300,7 @@ function render() {
   $('fsIcon').setAttribute('href', isImmersive() ? '#i-exitfull' : '#i-full');
   $('fsBtn').title = isImmersive() ? T('bar.exitFull') : T('bar.full');
   const rb = $('recBtn');
-  rb.disabled = !src;
+  rb.disabled = !src && !recNow;
   rb.classList.toggle('on', recNow);
   $('recIcon').setAttribute('href', recNow ? '#i-stop' : '#i-circle');
   $('recLabel').textContent = recNow ? T('bar.recStop') : T('bar.recStart');
@@ -375,12 +380,12 @@ function renderRecCard(recNow, elapsed, st) {
   const r = S.nativeRec;
   let file = null, sub = '';
   if (recNow && r) {
-    file = r.fileName; sub = T('rec.writing');
+    file = r.fileName; sub = [T('rec.writing'), gapText(r.gapSeconds)].filter(Boolean).join(' · ');
   } else if (!recNow) {
     const last = S.files.find(f => !f.active);
     if (last) {
       file = last.name;
-      sub = [last.duration ? fmtSec(last.duration) : null, C.fmtBytes(last.size), T('rec.saved')].filter(Boolean).join(' · ');
+      sub = [last.duration ? fmtSec(last.duration) : null, C.fmtBytes(last.size), T('rec.saved'), gapText(last.gapSeconds)].filter(Boolean).join(' · ');
     }
   }
   $('fileRow').classList.toggle('hidden', !file);
@@ -527,9 +532,9 @@ document.addEventListener('keydown', e => {
   if (confirming && (k === 'r' || e.key === 'Enter')) { e.preventDefault(); doStop(); return; }
   if (k === 'f') { if (src || isLost()) { e.preventDefault(); toggleFullscreen(); } }
   else if (k === 'r') {
-    if (!src) return;
+    if (!src && !S.recNow) return;   // 切れていても録画中なら止められる
     e.preventDefault();
-    if (nativeRecording()) askStop(); else send({ type: 'record', action: 'start' });
+    if (S.recNow) askStop(); else send({ type: 'record', action: 'start' });
   } else if (k === 'l') {
     if (src === 'native' && !$('torchBtn').disabled) { e.preventDefault(); $('torchBtn').click(); }
   } else if (/^[1-4]$/.test(e.key)) {
@@ -558,6 +563,8 @@ function renderFiles() {
     const when = new Date(r.mtime);
     const meta = [C.fmtBytes(r.size), when.toLocaleString(T.lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })];
     if (r.active) meta.push(T('rec.writing'));
+    const g = gapText(r.gapSeconds);
+    if (g) meta.push(g);
     d.innerHTML = '<div class="grow"><div class="name"></div><div class="meta"></div></div><a class="btn pill"></a>';
     d.querySelector('.name').textContent = r.name;
     d.querySelector('.name').title = r.name;
@@ -568,11 +575,11 @@ function renderFiles() {
     box.appendChild(d);
   }
 }
-setInterval(() => { if (!CLEAN && (nativeRecording() || S.files.some(f => f.active))) loadRecordings(); }, 5000);
+setInterval(() => { if (!CLEAN && (S.recNow || S.files.some(f => f.active))) loadRecordings(); }, 5000);
 
 // ------------------------------------------------------------------ 操作
 $('recBtn').onclick = () => {
-  send({ type: 'record', action: nativeRecording() ? 'stop' : 'start' });
+  send({ type: 'record', action: S.recNow ? 'stop' : 'start' });
 };
 $('torchBtn').onclick = () => setConfig({ torch: !(S.native && S.native.torch) });
 $('dimBtn').onclick = () => send({ type: 'dim', on: !(S.native && S.native.dimmed) });
