@@ -386,6 +386,7 @@ function renderRecCard(recNow, elapsed, st) {
   $('fileRow').classList.toggle('hidden', !file);
   $('noFile').classList.toggle('hidden', !!file);
   $('fileName').textContent = file || '';
+  $('fileName').title = file || '';   // 省略したときに全体を読めるように
   $('fileSub').textContent = sub;
   $('fileRow').dataset.name = file || '';
   // 「表示」「フォルダを開く」は Mado を動かしている PC で開いたときだけ使える
@@ -559,6 +560,7 @@ function renderFiles() {
     if (r.active) meta.push(T('rec.writing'));
     d.innerHTML = '<div class="grow"><div class="name"></div><div class="meta"></div></div><a class="btn pill"></a>';
     d.querySelector('.name').textContent = r.name;
+    d.querySelector('.name').title = r.name;
     d.querySelector('.meta').textContent = meta.join(' · ');
     const dl = d.querySelector('a');
     dl.textContent = T('rec.download');
