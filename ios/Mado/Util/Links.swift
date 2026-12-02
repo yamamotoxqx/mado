@@ -13,11 +13,11 @@ enum Links {
     /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
     static let repoPublic = false
     /// Google フォームの「事前入力した URL」の ID (https://docs.google.com/forms/d/e/<ID>/viewform)
-    static let feedbackForm = ""
+    static let feedbackForm = "1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA"
     /// 事前入力の項目の番号 (entry.<番号>)
-    static let feedbackEntryApp = ""
-    static let feedbackEntryDevice = ""
-    static let feedbackEntryConnection = ""
+    static let feedbackEntryApp = "1235439822"
+    static let feedbackEntryDevice = "578293657"
+    static let feedbackEntryConnection = "912961709"
 
     /// 事前入力したフォームの URL。未設定なら nil
     static func feedbackURL(app: String, device: String, connection: String) -> URL? {

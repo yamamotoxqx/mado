@@ -1256,11 +1256,11 @@ mod links {
     /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
     pub const REPO_PUBLIC: bool = false;
     /// Google フォームの「事前入力した URL」の ID。空のあいだは「フィードバックを送る」を出さない
-    pub const FEEDBACK_FORM: &str = "";
+    pub const FEEDBACK_FORM: &str = "1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA";
     /// 事前入力の項目の番号 (entry.<番号>): アプリ・端末・つなぎ方
-    pub const FEEDBACK_ENTRY_APP: &str = "";
-    pub const FEEDBACK_ENTRY_DEVICE: &str = "";
-    pub const FEEDBACK_ENTRY_CONNECTION: &str = "";
+    pub const FEEDBACK_ENTRY_APP: &str = "1235439822";
+    pub const FEEDBACK_ENTRY_DEVICE: &str = "578293657";
+    pub const FEEDBACK_ENTRY_CONNECTION: &str = "912961709";
 
     // アプリのメニュー (Mac だけ) から使う
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

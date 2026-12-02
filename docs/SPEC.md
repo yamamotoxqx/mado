@@ -523,7 +523,7 @@ JSON メッセージ:
   - 今の値: Mac は 1.0.0 (コミット数)、iPhone は 1.0.0 (1)。
 
 ### 9.3 フィードバック（2026-12-02）
-- iPhone・Mac アプリ・ブラウザーの設定から「フィードバックを送る」で Google フォームを開く。フォームの ID と項目の番号は 3 か所に同じ値で置く: `public/links.js`（`feedbackForm`・`feedbackEntries`）、`ios/Mado/Util/Links.swift`、`desktop/src-tauri/src/main.rs` の `mod links`（`npm run test:strings` が同じか確かめる）。**空のあいだは「フィードバックを送る」を出さない**（今は空。値を入れるだけで出る）。
+- iPhone・Mac アプリ・ブラウザーの設定から「フィードバックを送る」で Google フォームを開く。フォームの ID と項目の番号は 3 か所に同じ値で置く: `public/links.js`（`feedbackForm`・`feedbackEntries`）、`ios/Mado/Util/Links.swift`、`desktop/src-tauri/src/main.rs` の `mod links`（`npm run test:strings` が同じか確かめる）。**空のあいだは「フィードバックを送る」を出さない**（2026-12-03 にフォームの値を入れた。今は出る）。
 - フォームは「事前入力した URL」（`https://docs.google.com/forms/d/e/<ID>/viewform?usp=pp_url&entry.<A>=…&entry.<B>=…&entry.<C>=…`）。アプリが入れるのは 3 つだけ:
   - アプリ: `iPhone 1.0.0 (12)` / `Mac 1.0.0 (12)` / ブラウザーは `Browser · Mado Server 1.0.0 (12)`
   - 端末: `iPhone12,1 · iOS 18.1 · ja` / `macOS 15.1 · arm64 · ja`（ブラウザーは `macOS · en` のように OS と言語だけ）
@@ -533,6 +533,7 @@ JSON メッセージ:
 - Mac アプリ: アプリのメニュー「Mado」の「設定…」の下に「フィードバックを送る…」。いつものブラウザーで開く。設定ウィンドウの足元（9.2）のリンク `/app/feedback` も同じ（アプリが横取りし、`/api/app/status` の接続と機種から事前入力する）。
 - ブラウザーの設定: 足元のリンクから、`links.js` の `feedbackUrl()` で作った URL を新しいタブで開く。
 - アプリ自身は何も送らない（送るのはフォームを開いた人が書いた内容だけ）ので、App Store のプライバシーの答え（データを収集しない）は変えない。サイト（`site/mado`）のプライバシーに「フィードバックのフォームに書いた内容は、返事と改善のためだけに Google フォームで受け取ります」（英語も）。
+- フォームの持ち主は yamamotoxqx の Google アカウント。サポートの連絡先は mado@yam.im (サイトのサポート欄は App Store 準備のプロンプトで足す)。
 
 ## 10. フェーズと完了条件
 

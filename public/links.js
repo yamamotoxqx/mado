@@ -9,8 +9,8 @@ window.MadoLinks = {
   github: 'https://github.com/yamamotoxqx/mado',
   license: 'https://github.com/yamamotoxqx/mado/blob/main/LICENSE',
   repoPublic: false,
-  feedbackForm: '',
-  feedbackEntries: { app: '', device: '', connection: '' },
+  feedbackForm: '1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA',
+  feedbackEntries: { app: '1235439822', device: '578293657', connection: '912961709' },
 };
 
 /** 事前入力した Google フォームの URL。フォームが未設定なら '' (そのときは「フィードバックを送る」を出さない) */
