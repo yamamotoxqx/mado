@@ -2,15 +2,26 @@
 import CoreMediaIO
 import Foundation
 
-/// 出す形式。16:9 の 1920×1080 30fps が既定 (先頭)。1280×720 30fps と 1920×1080 60fps も選べる
+/// 出す形式 (大きさと fps)。16:9 の 1920×1080 30fps が既定
 struct OutputMode: Equatable {
     let width: Int32
     let height: Int32
     let fps: Int32
 
-    static let all = [OutputMode(width: 1920, height: 1080, fps: 30),
-                      OutputMode(width: 1280, height: 720, fps: 30),
-                      OutputMode(width: 1920, height: 1080, fps: 60)]
+    /// アプリに見せる形式は大きさごとに 1 つ (1920×1080 が先頭で既定、1280×720)。どちらも 30〜60fps を選べる。
+    /// 同じ大きさで fps だけ違う形式を並べると、AVFoundation からは両方 30fps に見えて 60 を選べなかった
+    static let sizes: [(width: Int32, height: Int32)] = [(1920, 1080), (1280, 720)]
+    static let rates: [Int32] = [60, 30]   // validFrameDurations の順 (短い間隔から)
+    static let defaultFps: Int32 = 30      // ビデオ通話のアプリは 30 で受けるため
+
+    static let initial = OutputMode(width: 1920, height: 1080, fps: defaultFps)
+
+    /// アプリが指定した間隔に近い fps (30 か 60)
+    static func fps(for d: CMTime) -> Int32 {
+        guard d.value > 0, d.timescale > 0 else { return defaultFps }
+        let f = Double(d.timescale) / Double(d.value)
+        return f > 45 ? 60 : 30
+    }
 }
 
 /// トランスポートの種類「仮想」('virt' = kIOAudioDeviceTransportTypeVirtual。IOKit を読み込まないよう値で書く)
@@ -81,45 +92,54 @@ final class MadoStreamSource: NSObject, CMIOExtensionStreamSource {
     private let engine = Engine()
     private let streamFormats: [CMIOExtensionStreamFormat]
     private var activeIndex = 0
+    private var fps = OutputMode.defaultFps
 
     init(device: CMIOExtensionDevice) {
-        streamFormats = OutputMode.all.map { m in
+        streamFormats = OutputMode.sizes.map { size in
             var fd: CMFormatDescription?
             CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: kCVPixelFormatType_32BGRA,
-                                           width: m.width, height: m.height, extensions: nil, formatDescriptionOut: &fd)
-            let d = CMTime(value: 1, timescale: m.fps)
-            return CMIOExtensionStreamFormat(formatDescription: fd!, maxFrameDuration: d, minFrameDuration: d, validFrameDurations: nil)
+                                           width: size.width, height: size.height, extensions: nil, formatDescriptionOut: &fd)
+            // 1 つの形式で 30 と 60 の両方: max = 1/30 (いちばん遅い)、min = 1/60 (いちばん速い)
+            return CMIOExtensionStreamFormat(formatDescription: fd!,
+                                             maxFrameDuration: CMTime(value: 1, timescale: 30),
+                                             minFrameDuration: CMTime(value: 1, timescale: 60),
+                                             validFrameDurations: OutputMode.rates.map { CMTime(value: 1, timescale: $0) })
         }
         super.init()
         stream = CMIOExtensionStream(localizedName: "Mado", streamID: streamID, direction: .source, clockType: .hostTime, source: self)
         engine.stream = stream
-        engine.setMode(OutputMode.all[0])
+        engine.setMode(currentMode)
+    }
+
+    private var currentMode: OutputMode {
+        let size = OutputMode.sizes[activeIndex]
+        return OutputMode(width: size.width, height: size.height, fps: fps)
     }
 
     var formats: [CMIOExtensionStreamFormat] { streamFormats }
 
-    var availableProperties: Set<CMIOExtensionProperty> { [.streamActiveFormatIndex, .streamFrameDuration] }
+    var availableProperties: Set<CMIOExtensionProperty> { [.streamActiveFormatIndex, .streamFrameDuration, .streamMaxFrameDuration] }
 
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
         let p = CMIOExtensionStreamProperties(dictionary: [:])
         if properties.contains(.streamActiveFormatIndex) { p.activeFormatIndex = activeIndex }
-        if properties.contains(.streamFrameDuration) { p.frameDuration = CMTime(value: 1, timescale: OutputMode.all[activeIndex].fps) }
+        if properties.contains(.streamFrameDuration) { p.frameDuration = CMTime(value: 1, timescale: fps) }
+        if properties.contains(.streamMaxFrameDuration) { p.maxFrameDuration = CMTime(value: 1, timescale: fps) }
         return p
     }
 
     func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {
-        if let i = streamProperties.activeFormatIndex, OutputMode.all.indices.contains(i) {
+        // 形式 (大きさ) を選び直したとき。fps はそのまま (アプリはこのあと frameDuration を送ってくることが多い)
+        if let i = streamProperties.activeFormatIndex, OutputMode.sizes.indices.contains(i) {
             activeIndex = i
         }
-        // fps だけを変えてきたとき: 同じ大きさで、その fps の形式に移る
-        if let d = streamProperties.frameDuration, d.value > 0 {
-            let fps = Int32((Double(d.timescale) / Double(d.value)).rounded())
-            let cur = OutputMode.all[activeIndex]
-            if let j = OutputMode.all.firstIndex(where: { $0.width == cur.width && $0.height == cur.height && $0.fps == fps }) {
-                activeIndex = j
-            }
+        // fps: frameDuration (= activeVideoMinFrameDuration) を優先。maxFrameDuration だけ来たらそれに合わせる
+        if let d = streamProperties.frameDuration {
+            fps = OutputMode.fps(for: d)
+        } else if let d = streamProperties.maxFrameDuration {
+            fps = OutputMode.fps(for: d)
         }
-        engine.setMode(OutputMode.all[activeIndex])
+        engine.setMode(currentMode)
     }
 
     func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool { true }

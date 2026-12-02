@@ -43,10 +43,53 @@ const DATA_DIR = path.resolve(arg('data-dir', 'DATA_DIR', path.join(ROOT, 'data'
 // 保存先。PC アプリの設定 (/api/app/rec-dir) で変えたら data/app.json に覚え、次の起動からもそこを使う (SPEC 5, 6)
 const APP_PREFS_FILE = path.join(DATA_DIR, 'app.json');
 let REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
+// 言語 (SPEC 9.1): 'auto' (既定。PC アプリは OS、ブラウザーはブラウザーの言語) / 'ja' / 'en'。data/app.json の lang
+let LANG_SETTING = 'auto';
+let appPrefs = {};
 try {
   const saved = JSON.parse(fs.readFileSync(APP_PREFS_FILE, 'utf8'));
+  if (saved && typeof saved === 'object') appPrefs = saved;
   if (saved && typeof saved.recDir === 'string' && path.isAbsolute(saved.recDir)) REC_DIR = saved.recDir;
+  if (saved && ['auto', 'ja', 'en'].includes(saved.lang)) LANG_SETTING = saved.lang;
 } catch { /* 未設定 */ }
+function saveAppPrefs(patch) {
+  appPrefs = { ...appPrefs, ...patch };
+  fs.writeFile(APP_PREFS_FILE, JSON.stringify(appPrefs, null, 2), () => {});
+}
+// PC アプリが渡す OS の言語 (ja / en)。無ければ (npm start) ja
+const OS_LANG = ['ja', 'en'].includes(process.env.MADO_OS_LANG) ? process.env.MADO_OS_LANG : '';
+// バージョン (SPEC 9.2)。出どころは desktop/src-tauri/tauri.conf.json の version と bundle.macOS.bundleVersion だけ。
+// PC アプリは環境変数で渡す。npm start のときは tauri.conf.json を読む (無ければ package.json の version)
+const { version: APP_VERSION, build: APP_BUILD } = (() => {
+  if (process.env.MADO_VERSION) return { version: process.env.MADO_VERSION, build: process.env.MADO_BUILD || '' };
+  try {
+    const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'));
+    return { version: c.version, build: (c.bundle && c.bundle.macOS && c.bundle.macOS.bundleVersion) || '' };
+  } catch { return { version: require('./package.json').version, build: '' }; }
+})();
+/** PC アプリ (メニュー・ダイアログ・/api/app の文言) の言語 */
+function appLang() { return LANG_SETTING !== 'auto' ? LANG_SETTING : (OS_LANG || 'ja'); }
+/** ブラウザーへ返す HTML の言語: 設定が自動ならブラウザーの言語 (Accept-Language の先頭が ja なら ja、ほかは en) */
+function reqLang(req) {
+  if (LANG_SETTING !== 'auto') return LANG_SETTING;
+  const first = String(req.headers['accept-language'] || '').split(',')[0].trim().toLowerCase();
+  return first ? (first.startsWith('ja') ? 'ja' : 'en') : appLang();
+}
+// サーバーが作る文言 (案内ページ・保存先のエラー)。ビューアーの文言は public/strings.js
+const SERVER_STRINGS = {
+  ja: {
+    'handoff.title': 'Mado サーバーで開きました', 'handoff.body': 'iPhone ({ip}) につなぎます。このタブは閉じてかまいません。', 'handoff.here': 'このブラウザーで開く',
+    'dir.bad': 'フォルダの指定が正しくありません', 'dir.rec': '録画中は保存先を変えられません', 'dir.noWrite': 'このフォルダには保存できません ({e})',
+  },
+  en: {
+    'handoff.title': 'Opened in Mado Server', 'handoff.body': 'Connecting to iPhone ({ip}). You can close this tab.', 'handoff.here': 'Open in This Browser',
+    'dir.bad': 'Invalid folder', 'dir.rec': "Can't change the folder while recording", 'dir.noWrite': "Can't save to this folder ({e})",
+  },
+};
+function st(lang, key, vars) {
+  const s = (SERVER_STRINGS[lang] || SERVER_STRINGS.ja)[key] || SERVER_STRINGS.ja[key] || key;
+  return vars ? s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m)) : s;
+}
 // PC アプリ (desktop/) に同梱するときは、単体実行ファイルの外に置いた public/ を指す
 const PUBLIC_DIR = path.resolve(process.env.PUBLIC_DIR || path.join(ROOT, 'public'));
 // PC アプリからの操作 (/api/app/*) 用の合言葉。PC アプリが起動時に渡す。無ければ /api/app/* は使えない
@@ -229,9 +272,9 @@ function hostIsLocalhost(req) {
 }
 
 // 共有の URL をブラウザーで開いたときの案内 (PC アプリの窓でつなぐ)
-function handoffPage(ip, hereUrl) {
+function handoffPage(ip, hereUrl, lang = 'ja') {
   const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mado</title><style>
 :root{--bg:#eeecea;--surface:#fbfaf8;--ink:#201f1e;--muted:#646361}
 @media (prefers-color-scheme:dark){:root{--bg:#171717;--surface:#222121;--ink:#e8e8e7;--muted:#939290}}
@@ -245,9 +288,9 @@ p{color:var(--muted);font-size:14px;line-height:1.7;margin:0 0 20px}
 a{color:var(--ink);font-size:14px;font-weight:700}
 </style></head><body><div class="card">
 <div class="logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><rect x="18.5" y="18.5" width="63" height="63" rx="10" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" fill="var(--surface)" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></svg>Mado</div>
-<h1>Mado で開きました</h1>
-<p>iPhone (${esc(ip)}) につなぎます。このタブは閉じてかまいません。</p>
-<a href="${esc(hereUrl)}">このブラウザーで開く</a>
+<h1>${esc(st(lang, 'handoff.title'))}</h1>
+<p>${esc(st(lang, 'handoff.body', { ip }))}</p>
+<a href="${esc(hereUrl)}">${esc(st(lang, 'handoff.here'))}</a>
 </div></body></html>`;
 }
 
@@ -277,16 +320,17 @@ function openInFileManager(target, reveal) {
 
 // 保存先を変える (PC アプリの設定から。録画中は断る)。成功なら null、失敗なら理由
 function setRecDir(dir) {
-  if (typeof dir !== 'string' || !path.isAbsolute(dir)) return 'フォルダの指定が正しくありません';
-  if (appStatus().recording) return '録画中は保存先を変えられません';
+  const L = appLang();
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) return st(L, 'dir.bad');
+  if (appStatus().recording) return st(L, 'dir.rec');
   const d = path.resolve(dir);
   try {
     fs.mkdirSync(d, { recursive: true });
     fs.accessSync(d, fs.constants.W_OK);
-  } catch (e) { return `このフォルダには保存できません (${e.code || e.message})`; }
+  } catch (e) { return st(L, 'dir.noWrite', { e: e.code || e.message }); }
   REC_DIR = d;
   durationCache.clear();
-  fs.writeFile(APP_PREFS_FILE, JSON.stringify({ recDir: d }, null, 2), () => {});
+  saveAppPrefs({ recDir: d });
   console.log(`◎ 保存先を変えました: ${d}`);
   broadcastViewers(serverState());
   broadcastViewers({ type: 'recordings-changed' });
@@ -318,14 +362,24 @@ async function handleHttp(req, res) {
       appFocusSeq++;
     }
     const here = new URLSearchParams(url.search); here.set('here', '1');
-    return send(res, 200, handoffPage(want, `http://localhost:${HTTP_PORT}/viewer?${here}`), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return send(res, 200, handoffPage(want, `http://localhost:${HTTP_PORT}/viewer?${here}`, reqLang(req)), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   }
 
   if (p === '/api/info') {
     return sendJson(res, {
       httpPort: HTTP_PORT, addresses: lanAddresses(), hostname: os.hostname(),
       recDir: REC_DIR, ffmpeg: !!FFMPEG, local: isLoopback(req),
+      lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
     });
+  }
+  // 文言の辞書。先頭に言語の設定と PC アプリの OS の言語を付けて返す (ページは読み込んだときに言語を決める。SPEC 9.1)
+  if (p === '/strings.js') {
+    fs.readFile(path.join(PUBLIC_DIR, 'strings.js'), 'utf8', (err, body) => {
+      if (err) return send(res, 404, 'Not found');
+      const head = `window.MadoLangSetting = ${JSON.stringify(LANG_SETTING)};\nwindow.MadoAppLang = ${JSON.stringify(LANG_SETTING !== 'auto' ? LANG_SETTING : OS_LANG || null)};\n`;
+      send(res, 200, head + body, { 'Content-Type': 'text/javascript; charset=utf-8' });
+    });
+    return;
   }
   // 保存先をファイルマネージャーで開く (この PC から開いたビューアーだけ)
   if (p === '/api/open-folder' && req.method === 'POST') {
@@ -391,16 +445,18 @@ function serverState() {
     recording: appStatus().recording,
     native: native.info(),
     vcam: { active: vcamActive() },
+    lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
   };
 }
 // PC アプリのメニューバーに出す状態。recording は「終了すると録画が途切れる」か (iPhone で録画中、または書きかけのファイルがある)
 function appStatus() {
-  const st = native.connected && native.status && native.status.recording;
+  const rec = native.connected && native.status && native.status.recording;
   const writing = [...recordings.values()].some(r => !r.closed);
   const i = native.info();
   return {
-    connected: native.connected, device: i.device, transport: i.transport,
-    recording: !!st || writing, startedAt: st ? st.startedAt || null : null, focusSeq: appFocusSeq,
+    connected: native.connected, device: i.device, model: i.model || null, transport: i.transport,
+    recording: !!rec || writing, startedAt: rec ? rec.startedAt || null : null, focusSeq: appFocusSeq,
+    lang: appLang(), langSetting: LANG_SETTING,
     vcam: { active: vcamActive() },
   };
 }
@@ -425,7 +481,7 @@ wssMain.on('connection', (ws, req) => {
       const role = msg.role === 'settings' || msg.role === 'vcam' ? msg.role : 'viewer';
       // Mac のカメラは同じ PC (ループバック) からだけ。ほかの PC から映像を抜き出す口にしない
       if (role === 'vcam' && !isLoopback(req)) {
-        sendTo(ws, { type: 'error', message: 'vcam は同じ PC からだけ使えます' });
+        sendTo(ws, { type: 'error', key: 'err.vcamLocal', message: 'vcam は同じ PC からだけ使えます' });
         return ws.close(4003, 'loopback only');
       }
       clients.set(id, { ws, role, ip: req.socket.remoteAddress });
@@ -442,6 +498,16 @@ wssMain.on('connection', (ws, req) => {
     if (!me) return;
 
     switch (msg.type) {
+      case 'setLang': { // 設定ウィンドウの「この PC」の言語 (同じ PC からだけ)
+        if (!isLoopback(req) || !['auto', 'ja', 'en'].includes(msg.lang)) return;
+        if (msg.lang !== LANG_SETTING) {
+          LANG_SETTING = msg.lang;
+          saveAppPrefs({ lang: LANG_SETTING });
+          console.log(`◎ 言語: ${LANG_SETTING}`);
+          broadcastViewers(serverState());
+        }
+        break;
+      }
       case 'setConfig': {
         let patch = { ...(msg.patch || {}) };
         if (native.isRecording()) {
@@ -450,17 +516,17 @@ wssMain.on('connection', (ws, req) => {
           if (patch.webcam === '4k30' && config.webcam !== '4k30') blocked.push('webcam');
           if (blocked.length) {
             for (const k of blocked) delete patch[k];
-            sendTo(ws, { type: 'error', message: '録画中は変更できません。止めてから変えてください' });
+            sendTo(ws, { type: 'error', key: 'err.recLocked', message: '録画中は変更できません。止めてから変えてください' });
             sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
           }
         }
         // Wi-Fi でつながっているあいだは、ライブ映像を 4K30 にできない。録画中は 1080p60 にもできない (SPEC 3.4)
         if (native.connected && native.route === 'wifi' && 'webcam' in patch && patch.webcam !== config.webcam) {
-          const no = patch.webcam === '4k30' ? 'Wi-Fi では 4K30 にできません'
-            : patch.webcam === '1080p60' && native.isRecording() ? 'Wi-Fi で録画中は 1080p60 にできません' : '';
+          const no = patch.webcam === '4k30' ? ['err.wifi4k', 'Wi-Fi では 4K30 にできません']
+            : patch.webcam === '1080p60' && native.isRecording() ? ['err.wifiRec60', 'Wi-Fi で録画中は 1080p60 にできません'] : null;
           if (no) {
             delete patch.webcam;
-            sendTo(ws, { type: 'error', message: no });
+            sendTo(ws, { type: 'error', key: no[0], message: no[1] });
             sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
           }
         }
@@ -473,14 +539,14 @@ wssMain.on('connection', (ws, req) => {
       }
       case 'native-connect': { // ビューアーの IP 入力欄から
         const t = parseNativeTarget(msg.target);
-        if (msg.target && !t) return sendTo(ws, { type: 'error', message: 'IP の形式が正しくありません (例 192.168.1.23)' });
+        if (msg.target && !t) return sendTo(ws, { type: 'error', key: 'err.badIp', message: 'IP の形式が正しくありません (例 192.168.1.23)' });
         native.setTarget(t, true);
         broadcastViewers(serverState());
         break;
       }
       case 'record': { // ビューアー → iPhone アプリ
         const action = msg.action === 'stop' ? 'stop' : 'start';
-        if (!native.connected) return sendTo(ws, { type: 'error', message: 'iPhone がつながっていません' });
+        if (!native.connected) return sendTo(ws, { type: 'error', key: 'err.notConnected', message: 'iPhone がつながっていません' });
         native.send({ type: 'record', action });
         break;
       }
@@ -612,7 +678,8 @@ function parseNativeTarget(s) {
   return `${m[1]}:${port}`;
 }
 
-// usbmuxd が無いとき (つながらないとき) の案内 (OS ごと)
+// usbmuxd が無いとき (つながらないとき) の案内 (OS ごと)。ビューアーは usb.helpKey で訳す
+function usbHelpKey() { return process.platform === 'darwin' ? 'usb.helpMac' : process.platform === 'win32' ? 'usb.helpWin' : 'usb.helpLinux'; }
 function usbHelp() {
   switch (process.platform) {
     case 'darwin': return 'Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください';
@@ -633,6 +700,16 @@ function wifiErrorReason(e) {
   }
   if (/Unexpected server response/i.test(e.message || '')) return 'Mado 以外が応答しました';
   return code || e.message || '不明なエラー';
+}
+
+// ビューアーで訳すためのキー ({key, vars})。wifiErrorReason と同じ分け方
+function wifiErrorKey(e) {
+  const code = e.code || '';
+  if (code === 'ECONNREFUSED') return { key: 'wifi.refused' };
+  if (code === 'ETIMEDOUT' || code === 'EHOSTDOWN' || /timed out/i.test(e.message || '')) return { key: 'wifi.timeout' };
+  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH' || code === 'EADDRNOTAVAIL') return { key: process.platform === 'darwin' ? 'wifi.unreachableMac' : 'wifi.unreachable' };
+  if (/Unexpected server response/i.test(e.message || '')) return { key: 'wifi.notMado' };
+  return { key: 'wifi.other', vars: { e: code || e.message || '?' } };
 }
 
 function nativeWs(target, maxPayload) {
@@ -735,9 +812,9 @@ const native = {
     // 名前の優先順 (SPEC 3.5): アプリで付けた名前 (hello.device) > USB なら lockdown の端末名 > 'iPhone'
     const usbName = this.route === 'usb' && (u.devices.get(+String(this.target).slice(4)) || {}).name;
     return {
-      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, cameras: h.cameras || [],
-      transport: this.route || 'wifi', error: this.wifiErrorText() || undefined,
-      usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
+      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, build: h.build, cameras: h.cameras || [],
+      transport: this.route || 'wifi', error: this.wifiErrorText() || undefined, errorKey: this.wifiErrorText() ? wifiErrorKey(this.wifiErr) : undefined,
+      usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, helpKey: u.missing ? usbHelpKey() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
       // mDNS で見つかった iPhone。known = 一度つないだことがある (自動でつなぐ)。初めての iPhone は「つなぐ」を押すまでつながない
       found: this.found.map(d => ({ id: d.id, name: d.name, ip: d.ip, port: d.port, target: `${d.ip}:${d.port}`, known: this.known.has(d.id), current: !!(this.connected && h.id === d.id) })),
     };
@@ -881,7 +958,7 @@ const native = {
     this.wifiErr = null;
     ws.isAlive = true;
     ws.removeAllListeners('close');
-    ws.send(JSON.stringify({ type: 'channel', name: 'main' }));
+    ws.send(JSON.stringify({ type: 'channel', name: 'main', version: APP_VERSION, build: APP_BUILD }));
     this.connected = true;
     console.log(`◎ ネイティブカメラに接続 ${this.label(route, target)} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
     for (const rec of this.parts.values()) {

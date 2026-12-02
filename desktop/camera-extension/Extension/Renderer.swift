@@ -7,14 +7,16 @@ import Foundation
 import VideoToolbox
 
 final class Renderer {
-    private(set) var mode = OutputMode.all[0]
+    private(set) var mode = OutputMode.initial
     private var pool: CVPixelBufferPool?
     private var transfer: VTPixelTransferSession?
     private lazy var ci = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
 
     func setMode(_ m: OutputMode) {
         guard m != mode || pool == nil else { return }
+        let sameSize = m.width == mode.width && m.height == mode.height
         mode = m
+        if sameSize && pool != nil { return }   // fps だけの変更は画像の大きさに関係ない
         pool = nil
         let attrs: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,

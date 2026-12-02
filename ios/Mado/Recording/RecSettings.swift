@@ -11,7 +11,7 @@ enum Resolution: String, CaseIterable, Codable {
 
 enum VideoCodec: String, CaseIterable, Codable {
     case hevc, h264
-    var label: String { self == .hevc ? "HEVC（小さい）" : "H.264（互換性）" }
+    var label: String { self == .hevc ? String(localized: "HEVC（小さい）") : String(localized: "H.264（互換性）") }
 }
 
 /// ライブ映像 (プレビュー) の画質 (SPEC 3.4。既定 1080p60)。カメラの映像より大きくはしない (拡大しない)。

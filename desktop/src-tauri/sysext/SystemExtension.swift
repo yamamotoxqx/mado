@@ -3,12 +3,15 @@
 //   {"state": "none" | "waiting" | "enabled" | "outside" | "unknown", "busy": bool, "error": "…" | null, "errorSeq": n}
 //   outside = アプリケーションフォルダの外から開いた (macOS が入れさせない)
 import AppKit
+import AVFoundation
 import Foundation
 import SystemExtensions
 
 public typealias MadoSysExtCallback = @convention(c) (UnsafePointer<CChar>) -> Void
 
 private let extensionID = "im.yam.mado.desktop.camera"
+/// 拡張のカメラの ID (camera-extension/Extension/Provider.swift の deviceID と同じ)
+private let cameraUID = "6D61646F-0001-4000-8000-4D61634D6164"
 
 private final class Manager: NSObject, OSSystemExtensionRequestDelegate {
     static let shared = Manager()
@@ -24,6 +27,34 @@ private final class Manager: NSObject, OSSystemExtensionRequestDelegate {
     private var errorSeq = 0
 
     var outside: Bool { !Bundle.main.bundlePath.hasPrefix("/Applications/") }
+    private var replaceTried = false
+    private var reactivateTried = false
+    private var visibleChecked = false
+
+    /// カメラの一覧に「Mado」が出ているか (一覧を見るだけならカメラの許可は要らない)
+    var cameraVisible: Bool {
+        AVCaptureDevice(uniqueID: cameraUID) != nil
+    }
+
+    /// 入っているのにカメラの一覧に出ないとき、activation をもう一度出す (1 回の起動につき 1 回)。
+    /// 置き換えのとき、macOS が古い拡張を止めている最中に新しい拡張を登録しようとして失敗し
+    /// (launchd: Submit job failed … Operation already in progress)、再起動するまで一覧から消えることがあるため
+    func checkVisible(after seconds: Double) {
+        queue.asyncAfter(deadline: .now() + seconds) {
+            guard self.state == "enabled", !self.busy, !self.reactivateTried else { return }
+            let visible = DispatchQueue.main.sync { self.cameraVisible }
+            guard !visible else { return }
+            self.reactivateTried = true
+            NSLog("Mado: Mac のカメラが一覧に出ません。もう一度登録します")
+            self.submit(.activate)
+        }
+    }
+
+    /// このアプリに入っている拡張の CFBundleVersion
+    var bundledVersion: String? {
+        let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions/\(extensionID).systemextension/Contents/Info.plist")
+        return (NSDictionary(contentsOf: plist) as? [String: Any])?["CFBundleVersion"] as? String
+    }
 
     func emit() {
         var obj: [String: Any] = ["state": state, "busy": busy, "errorSeq": errorSeq]
@@ -78,7 +109,9 @@ private final class Manager: NSObject, OSSystemExtensionRequestDelegate {
         let kind = finish(request)
         busy = false
         switch kind {
-        case .activate: state = "enabled"       // .willCompleteAfterReboot でも、再起動のあとは使える
+        case .activate:
+            state = "enabled"       // .willCompleteAfterReboot でも、再起動のあとは使える
+            checkVisible(after: 4)
         case .deactivate: state = "none"
         default: break
         }
@@ -111,8 +144,19 @@ private final class Manager: NSObject, OSSystemExtensionRequestDelegate {
     func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
         _ = finish(request)
         let live = properties.filter { !$0.isUninstalling }
-        if live.contains(where: { $0.isEnabled }) {
+        if let on = live.first(where: { $0.isEnabled }) {
             state = "enabled"
+            // 入っているのがこのアプリの中の拡張と違う版なら、置き換える (アプリを入れ直しただけで新しい拡張になるように。1 回だけ)
+            if let mine = bundledVersion, on.bundleVersion != mine, !replaceTried, !live.contains(where: { $0.bundleVersion == mine }) {
+                replaceTried = true
+                NSLog("Mado: Mac のカメラを置き換えます (\(on.bundleVersion) → \(mine))")
+                emit()
+                return submit(.activate)
+            }
+            if !visibleChecked {
+                visibleChecked = true
+                checkVisible(after: 2)
+            }
         } else if live.contains(where: { $0.isAwaitingUserApproval }) {
             state = "waiting"
         } else {

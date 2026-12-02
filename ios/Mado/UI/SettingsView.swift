@@ -6,6 +6,7 @@ struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var showGuide = false
+    @State private var safariURL: IdentifiedURL?
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -23,21 +24,21 @@ struct SettingsSheet: View {
                 }
 
                 // 使うカメラ (自動切替も含めた全部。録画中も切り替えられる)
-                heading("使うカメラ")
+                heading(String(localized: "使うカメラ"))
                 ForEach(model.cameras) { c in cameraRow(c) }
                 Text("この機種で使えるものだけ表示").font(.system(size: 14)).foregroundStyle(Theme.muted)
 
                 // 録画 (PC と共有。録画中は変更不可)
-                heading("録画").padding(.top, 12)
+                heading(String(localized: "録画")).padding(.top, 12)
                 if model.isRecording {
                     Text("録画中は変更できません").font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }
-                label("解像度")
+                label(String(localized: "解像度"))
                 Segmented(items: Resolution.allCases.map { ($0, $0.label) },
                           selection: Binding(get: { model.settings.resolution }, set: { v in model.update { $0.resolution = v } }),
                           disabled: model.isRecording,
                           disabledItems: model.isCritical ? [.k4] : [])
-                label("フレームレート")
+                label(String(localized: "フレームレート"))
                 Segmented(items: RecSettings.fpsChoices.map { ($0, "\($0)fps") },
                           selection: Binding(get: { model.settings.fps }, set: { v in model.update { $0.fps = v } }),
                           disabled: model.isRecording,
@@ -45,12 +46,12 @@ struct SettingsSheet: View {
                 if model.isCritical {
                     Text("高温のため、4K・60fpsは使えません").font(.system(size: 13)).foregroundStyle(Theme.danger)
                 }
-                label("形式")
+                label(String(localized: "形式"))
                 menu(model.settings.codec.label, disabled: model.isRecording) {
                     ForEach(VideoCodec.allCases, id: \.self) { c in Button(c.label) { model.update { $0.codec = c } } }
                 }
-                label("手ぶれ補正")
-                Segmented(items: [("off", "オフ"), ("standard", "標準"), ("cinematic", "シネマ")],
+                label(String(localized: "手ぶれ補正"))
+                Segmented(items: [("off", String(localized: "オフ")), ("standard", String(localized: "標準")), ("cinematic", String(localized: "シネマ"))],
                           selection: Binding(get: { model.settings.stabilization }, set: { v in model.update { $0.stabilization = v } }),
                           disabled: model.isRecording)
                 Text("オフにすると画角が広くなります").font(.system(size: 13)).foregroundStyle(Theme.muted)
@@ -61,20 +62,20 @@ struct SettingsSheet: View {
                 Text("録画の設定はPCと共有します").font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // レンズ切り替え (録画中も変えられる)
-                heading("レンズ切り替え").padding(.top, 12)
-                Segmented(items: [("smooth", "なめらか"), ("instant", "すぐ")],
+                heading(String(localized: "レンズ切り替え")).padding(.top, 12)
+                Segmented(items: [("smooth", String(localized: "なめらか")), ("instant", String(localized: "すぐ"))],
                           selection: Binding(get: { model.settings.lensSwitch }, set: { v in model.update { $0.lensSwitch = v } }))
                 Text("背面のレンズ同士を、ズームでなめらかに切り替えます").font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // 向き
-                heading("向き").padding(.top, 12)
-                Segmented(items: [("landscape", "横向き"), ("portrait", "縦向き")],
+                heading(String(localized: "向き")).padding(.top, 12)
+                Segmented(items: [("landscape", String(localized: "横向き")), ("portrait", String(localized: "縦向き"))],
                           selection: Binding(get: { model.settings.orientation }, set: { v in model.update { $0.orientation = v } }),
                           disabled: model.isRecording)
                 Text("録画の向き。持ち方に合わせて上下は自動で直ります").font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // ライブ映像の画質 (録画中も変えられる)
-                heading("ライブ映像の画質").padding(.top, 12)
+                heading(String(localized: "ライブ映像の画質")).padding(.top, 12)
                 Segmented(items: PreviewQuality.iPhoneChoices.map { ($0, $0.label) },
                           selection: Binding(get: { model.settings.webcam }, set: { v in model.update { $0.webcam = v } }),
                           disabledItems: model.liveDisabled)
@@ -89,7 +90,7 @@ struct SettingsSheet: View {
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // この iPhone の名前
-                heading("この iPhoneの名前").padding(.top, 12)
+                heading(String(localized: "この iPhoneの名前")).padding(.top, 12)
                 TextField("例：書斎のiPhone", text: $model.deviceName)
                     .focused($nameFocused)
                     .submitLabel(.done)
@@ -101,30 +102,92 @@ struct SettingsSheet: View {
                 Text("PCの画面に出る名前。空なら機種名（\(DeviceInfo.modelName)）").font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // 使い方
-                Button { showGuide = true } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "questionmark.circle").font(.system(size: 18, weight: .medium))
-                        Text("使い方").font(.system(size: 16, weight: .bold))
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.muted)
-                    }
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 20).frame(height: 56)
-                    .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
+                linkRow(icon: "questionmark.circle", title: String(localized: "使い方")) { showGuide = true }
+                    .padding(.top, 12)
+                // フィードバック (フォームが未設定のあいだは出さない。アプリの中の Safari で開く。SPEC 9.3)
+                if let url = model.feedbackURL {
+                    linkRow(icon: "bubble.left", title: String(localized: "フィードバックを送る")) { safariURL = IdentifiedURL(url: url) }
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 12)
 
-                Text("Mado \(DeviceInfo.appVersion)").font(.system(size: 12)).foregroundStyle(Theme.muted).padding(.top, 4)
+                aboutFooter.padding(.top, 20)
             }
             .foregroundStyle(Theme.ink)
             .padding(24)
         }
         .scrollDismissesKeyboard(.interactively)
+        .defaultScrollAnchor(Self.debugBottom ? .bottom : .top)
         .background(Theme.surface)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(Self.debugBottom ? [.large] : [.medium, .large])
         .presentationCornerRadius(Theme.r28)
         .sheet(isPresented: $showGuide) { GuideView().environmentObject(model) }
+        .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    /// DEBUG の起動引数 -madoScrollBottom: 設定を大きく開いて一番下を出す (スクリーンショット用)
+    #if DEBUG
+    static let debugBottom = ProcessInfo.processInfo.arguments.contains("-madoScrollBottom")
+    #else
+    static let debugBottom = false
+    #endif
+
+    /// Mado について (設定の一番下。小さめ・薄い色、区切りの線のあと。SPEC 9.2)
+    private var aboutFooter: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle().fill(Theme.surface3).frame(height: 1).padding(.bottom, 12)
+            Text(verbatim: "Mado").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
+            Text("iPhone を PC の録画機と Web カメラに")
+            Text(versionLine).monospacedDigit()
+            HStack(spacing: 6) {
+                ForEach(Array(aboutLinks.enumerated()), id: \.offset) { i, l in
+                    if i > 0 { Text(verbatim: "·") }
+                    Button { safariURL = IdentifiedURL(url: l.url) } label: { Text(l.title).underline() }
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 4)
+            if Links.repoPublic, let lic = URL(string: Links.license) {
+                Button { safariURL = IdentifiedURL(url: lic) } label: { Text(verbatim: "MIT License").underline() }.buttonStyle(.plain)
+            } else {
+                Text(verbatim: "MIT License")
+            }
+            Text(verbatim: "Built with care by yamamotoxqx, assisted by Claude").font(.system(size: 11)).padding(.top, 4)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 「Mado クライアント 1.0.0 (12)」と、つながっていれば「 · Mado サーバー 1.0.0 (12)」
+    private var versionLine: String {
+        var s = String(localized: "Mado クライアント \(DeviceInfo.versionLabel)")
+        if model.connected, let v = model.serverVersion { s += " · " + String(localized: "Mado サーバー \(v)") }
+        return s
+    }
+
+    /// サイト · GitHub (公開してから) · プライバシー · フィードバック (フォームを作ってから)
+    private var aboutLinks: [(title: String, url: URL)] {
+        var l: [(String, URL)] = []
+        if let u = URL(string: Links.site) { l.append((String(localized: "サイト"), u)) }
+        if Links.repoPublic, let u = URL(string: Links.github) { l.append(("GitHub", u)) }
+        if let u = URL(string: Links.privacy) { l.append((String(localized: "プライバシー"), u)) }
+        if let u = model.feedbackURL { l.append((String(localized: "フィードバック"), u)) }
+        return l
+    }
+
+    /// 押すと画面を開く 1 行 (使い方・フィードバック)
+    private func linkRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium))
+                Text(title).font(.system(size: 16, weight: .bold))
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.muted)
+            }
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 20).frame(height: 56)
+            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func heading(_ t: String) -> some View { Text(t).font(.system(size: 20, weight: .bold)) }

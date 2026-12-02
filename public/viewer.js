@@ -10,6 +10,8 @@ const CLEAN = params.has('clean');
 const IN_APP = params.get('app') === '1';
 if (CLEAN) document.body.classList.add('clean');
 T.apply();
+// 「表示」はファイルマネージャーの名前で (英語のとき。Mac は Finder、Windows は Explorer)
+$('revealBtn').textContent = T(/Mac/.test(navigator.platform) ? 'rec.revealMac' : /Win/.test(navigator.platform) ? 'rec.revealWin' : 'rec.reveal');
 const HAS_WEBCODECS = typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function';
 const LOST_HELP_MS = 30000;   // 切れてからこの時間つながらなければ、ぼかした映像の上に接続待ちの案内を出す
 
@@ -85,6 +87,7 @@ function handle(m) {
     case 'config': S.config = m.config; break;
     case 'server': {
       S.server = m;
+      if (!CLEAN) T.watch(m.lang);   // 言語の設定が変わったら読み込み直す (OBS 用の画面は文字が無いのでそのまま)
       syncConnection();
       // ?iphone=<IP> で開かれたら、その iPhone につなぐ (iPhone の「共有」から開いたとき。SPEC 5)
       const want = params.get('iphone');
@@ -105,7 +108,7 @@ function handle(m) {
       S.lastNativeErr = m.status && m.status.error;
       break;
     case 'recordings-changed': loadRecordings(); break;
-    case 'error': toast(m.message, 'err'); break;
+    case 'error': toast(T.msg(m.key, m.vars, m.message), 'err'); break;
     case 'pong': onPong(m); break;
   }
   render();
@@ -278,8 +281,8 @@ function render() {
   // 操作バー。切断中は薄くして押せない (表示の回転と全画面は使える)
   const cams = lensList();
   const curCam = (n.cameras || []).find(c => c.id === (st.camera || cfg.nativeDeviceId));
-  const lensItems = cams.length ? cams : [{ id: 'back-ultrawide', label: '超広角' }, { id: 'back-wide', label: '広角' }, { id: 'front', label: '前面' }];
-  C.segment($('lensSeg'), lensItems.map(c => [c.id, c.label]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
+  const lensItems = cams.length ? cams : [{ id: 'back-ultrawide' }, { id: 'back-wide' }, { id: 'front' }];
+  C.segment($('lensSeg'), lensItems.map(c => [c.id, C.camLabel(c)]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
   const hot = src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical');
   const torchOk = src === 'native' && curCam && curCam.hasTorch && !hot;
   $('torchBtn').disabled = !torchOk;
@@ -315,7 +318,8 @@ function renderWait(src, n, connWait) {
   const viaUsb = !!(n.connected && n.transport === 'usb');
   if (document.activeElement !== ip && !ip.value && n.target && !viaUsb) ip.value = n.target.replace(/:8765$/, '');
   // 10 秒つながらなければ、サーバーが理由を付けてくる (n.error)。再試行は続く
-  $('ipState').textContent = !src && n.target && !viaUsb ? n.error || T('wait.connecting', { ip: n.target.replace(/:8765$/, '') }) : '';
+  const nErr = n.errorKey ? T('wifi.fail', { r: T(n.errorKey.key, n.errorKey.vars) }) : n.error;
+  $('ipState').textContent = !src && n.target && !viaUsb ? nErr || T('wait.connecting', { ip: n.target.replace(/:8765$/, '') }) : '';
   $('ipState').classList.toggle('err', !src && !!n.error && !viaUsb);
   // USB の欄は状態だけ (USB と Wi-Fi は常に両方待ち受けていて、先につながった方を使う。両方なら USB)
   // グレーアウト (.off) は本当に使えないとき (サーバーで USB を切っている) だけ。待機中は通常の濃さ
@@ -327,7 +331,7 @@ function renderWait(src, n, connWait) {
   $('usbWay').classList.toggle('off', !!usb.disabled);
   $('usbIc').setAttribute('href', viaUsb ? '#i-check' : '#i-cable');
   $('usbSub').textContent = viaUsb ? T('wait.usbOn') : usb.disabled ? T('wait.usbDisabled') : usb.missing ? T('wait.usbMissing') : T('wait.usbIdle');
-  $('usbHelp').textContent = usb.missing && !usb.disabled ? usb.help || '' : '';
+  $('usbHelp').textContent = usb.missing && !usb.disabled ? (usb.helpKey ? T(usb.helpKey) : usb.help || '') : '';
   $('wifiWay').classList.toggle('quiet', viaUsb);
   $('wifiWay').classList.toggle('on', viaWifi);
   $('wifiSub').textContent = viaWifi ? T('wait.wifiOn') : T('wait.wifiIdle');
@@ -551,7 +555,7 @@ function renderFiles() {
     d.className = 'item';
     const url = '/recordings/' + encodeURIComponent(r.name);
     const when = new Date(r.mtime);
-    const meta = [C.fmtBytes(r.size), when.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })];
+    const meta = [C.fmtBytes(r.size), when.toLocaleString(T.lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })];
     if (r.active) meta.push(T('rec.writing'));
     d.innerHTML = '<div class="grow"><div class="name"></div><div class="meta"></div></div><a class="btn pill"></a>';
     d.querySelector('.name').textContent = r.name;

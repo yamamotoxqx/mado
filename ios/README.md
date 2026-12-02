@@ -1,4 +1,4 @@
-# Mado (iPhone アプリ)
+# Mado クライアント (iPhone アプリ)
 
 docs/SPEC.md の 3 章・8 章を参照。
 

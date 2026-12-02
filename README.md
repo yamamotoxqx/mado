@@ -25,7 +25,7 @@
 ## しくみ
 
 ```
-iPhone アプリ Mado (Swift)                     PC の Mado (Node.js サーバー → のちに Tauri アプリ)
+Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node.js サーバー + Tauri アプリ)
   録画系: AVAssetWriter → fMP4 断片  ──録画──▶  順番に書き込み・ack → recordings/*.mp4
   プレビュー系: H.264 低遅延          ──映像──▶  ビューアーへ中継
   WebSocket サーバー (8765, _mado._tcp) ◀─操作──  ビューアー (http://localhost:8080/)
@@ -240,7 +240,7 @@ Mac のカメラ (Camera Extension、`desktop/camera-extension/`) も `npm run b
 | 環境変数 | 引数 | 既定値 | 内容 |
 | --- | --- | --- | --- |
 | `REC_DIR` | `--rec-dir` | `./recordings` | 録画の保存先 |
-| `NATIVE_CAMERA` | | | iPhone の Mado の接続先 (`192.168.x.x:8765`) |
+| `NATIVE_CAMERA` | | | Mado クライアント (iPhone) の接続先 (`192.168.x.x:8765`) |
 | `NATIVE_USB` | | | `0` で USB を使わない |
 | `USBMUXD_SOCKET_ADDRESS` | | OS ごと | usbmuxd の場所 (`UNIX:/path` か `host:port`) |
 | `HTTP_PORT` | `--http-port` | 8080 | ビューアー・OBS 用 |
@@ -285,3 +285,7 @@ node --check server.js && for f in public/*.js; do node --check "$f"; done
 ```
 
 開発のルールは [CLAUDE.md](CLAUDE.md) にあります。
+
+## ライセンス
+
+[MIT License](LICENSE) (Copyright (c) 2026 yamamotoxqx)

@@ -1,6 +1,9 @@
-// 画面の文言をここにまとめる (英語対応の準備。今は日本語だけ)。
+// 画面の文言をここにまとめる (日本語と英語。SPEC 9.1)。
 //   JS からは MadoT('key', {n: 1}) で。{n} は差し込み。
 //   HTML は data-t="key" (中の文字)、data-t-title / data-t-aria / data-t-ph (title / aria-label / placeholder) で。
+//   言語: サーバーが先頭に付ける window.MadoLangSetting ('auto' / 'ja' / 'en') が ja / en ならそれ。
+//         auto なら PC アプリの中 (?app=1) は OS の言語 (window.MadoAppLang)、ブラウザーはブラウザーの言語。ja 以外は en。
+//   ja と en のキーは同じにする (npm run test:strings で確かめる)
 window.MadoStrings = {
   ja: {
     // ヘッダー・接続
@@ -11,7 +14,7 @@ window.MadoStrings = {
 
     // 映像
     'stage.waitingVideo': '映像を待っています…',
-    'stage.insecure': 'この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。',
+    'stage.insecure': 'この開き方では映像を出せません。Mado サーバーを動かしている PC で開いてください (http://localhost:8080/)。',
     'stage.noWebcodecs': 'このブラウザでは映像を表示できません（WebCodecs 非対応）。Chrome・Edge・Safari の新しい版で開いてください。',
     'stage.decodeError': '映像を表示できません: {err}',
     'stage.hot': '高温です',
@@ -19,7 +22,7 @@ window.MadoStrings = {
     'stage.pending': '未送信 {n}',
 
     // 接続待ち
-    'wait.title': 'iPhone の Mado を開いてください',
+    'wait.title': 'iPhone で Mado クライアントを開いてください',
     'wait.sub': '開くと、ここに映像が出ます。',
     'wait.titleConn': '映像を待っています',
     'wait.subConn': 'iPhone から届くと、ここに映像が出ます。',
@@ -134,13 +137,229 @@ window.MadoStrings = {
     'warn.actual': '実際は {mode} で撮っています。',
     'warn.seamless': 'この形式では、背面レンズの切り替えで映像が一瞬止まります（ファイルは同じまま続きます）。',
 
+    // 言語 (この PC タブ)
+    's.lang': '言語',
+    'lang.auto': '自動',
+    'lang.ja': '日本語',
+    'lang.en': 'English',
+
+    // 表示 (OS ごと。日本語はどれも「表示」)
+    'rec.revealMac': '表示',
+    'rec.revealWin': '表示',
+
+    // カメラの名前 (iPhone の言語によらず、この画面の言語で出す)
+    'cam.back-ultrawide': '超広角',
+    'cam.back-wide': '広角',
+    'cam.back-tele': '望遠',
+    'cam.back-auto': '自動切替',
+    'cam.front': '前面',
+
+    // サーバーからのエラー (キーで届く)
+    'err.vcamLocal': 'Mac のカメラは同じ PC からだけ使えます',
+    'err.recLocked': '録画中は変更できません。止めてから変えてください',
+    'err.wifi4k': 'Wi-Fi では 4K30 にできません',
+    'err.wifiRec60': 'Wi-Fi で録画中は 1080p60 にできません',
+    'err.badIp': 'IP の形式が正しくありません (例 192.168.1.23)',
+    'err.notConnected': 'iPhone がつながっていません',
+    'wifi.fail': 'つながりません: {r}',
+    'wifi.refused': '接続が拒否されました',
+    'wifi.timeout': '応答がありません',
+    'wifi.unreachableMac': 'この PC から届きません (ローカルネットワークの許可を確認)',
+    'wifi.unreachable': 'この PC から届きません',
+    'wifi.notMado': 'Mado クライアント以外が応答しました',
+    'wifi.other': '{e}',
+    'usb.helpMac': 'Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください',
+    'usb.helpWin': 'Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください',
+    'usb.helpLinux': 'sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください',
+
     'err.iphone': 'iPhone: {err}',
+
+    // Mado について (設定の一番下) とフィードバック
+    'about.tagline': 'iPhone を PC の録画機と Web カメラに',
+    'about.server': 'Mado サーバー',
+    'about.client': 'Mado クライアント',
+    'about.site': 'サイト',
+    'about.github': 'GitHub',
+    'about.privacy': 'プライバシー',
+    'about.feedback': 'フィードバック',
+    'about.notConnected': '未接続',
+  },
+  en: {
+    'settings': 'Settings',
+    'conn.waiting': 'Waiting for iPhone',
+    'conn.reconnecting': 'Reconnecting…',
+    'conn.via': '{name} · {via}',
+
+    'stage.waitingVideo': 'Waiting for video…',
+    'stage.insecure': "Video can't be shown when opened this way. Open it on the computer running Mado Server (http://localhost:8080/).",
+    'stage.noWebcodecs': "This browser can't show the video (no WebCodecs). Use a recent Chrome, Edge, or Safari.",
+    'stage.decodeError': "Can't show the video: {err}",
+    'stage.hot': 'Too hot',
+    'stage.rec': 'REC {t}',
+    'stage.pending': 'Pending {n}',
+
+    'wait.title': 'Open Mado Client on your iPhone',
+    'wait.sub': 'The video will appear here.',
+    'wait.titleConn': 'Waiting for video',
+    'wait.subConn': 'The video will appear here when it arrives from iPhone.',
+    'wait.usb': 'Connect with USB',
+    'wait.usbIdle': 'Plug in the cable to start',
+    'wait.usbOn': 'Connected via USB',
+    'wait.usbDisabled': 'USB is turned off on this computer',
+    'wait.usbMissing': 'USB needs some setup',
+    'wait.wifi': 'Connect over Wi-Fi',
+    'wait.wifiIdle': 'Enter the number shown on your iPhone.',
+    'wait.wifiOn': 'Connected via Wi-Fi',
+    'wait.found': 'iPhones nearby',
+    'wait.connect': 'Connect',
+    'wait.connecting': 'Connecting to {ip}…',
+    'wait.ipLabel': 'iPhone address',
+
+    'bar.torch': 'Light (L)',
+    'bar.torchHot': "Light isn't available while too hot",
+    'bar.dim': 'Turn iPhone screen off',
+    'bar.rotate': "Rotate view (doesn't affect recording)",
+    'bar.full': 'Full Screen (F)',
+    'bar.exitFull': 'Exit Full Screen (F · Esc)',
+    'bar.recStart': 'Record',
+    'bar.recStop': 'Stop',
+    'bar.recTitle': 'Record / Stop (R)',
+    'confirm.stop': 'Stop recording?',
+    'confirm.yes': 'Stop (R)',
+    'confirm.no': 'Continue (Esc)',
+
+    'rec.title': 'Recording',
+    'rec.writing': 'Writing…',
+    'rec.saved': 'Saved',
+    'rec.reveal': 'Show',
+    'rec.none': 'Nothing yet.',
+    'rec.got': 'Received',
+    'rec.amount': '{got} · pending {pending}',
+    'rec.openFolder': 'Open Folder',
+    'rec.files': 'Recordings',
+    'rec.download': 'Save',
+    'rec.onlyHere': 'The folder can only be opened on this computer',
+    'rec.revealFail': "Couldn't show the file",
+
+    'q.title': 'Quality',
+    'q.rec': 'Recording',
+    'q.live': 'Live video',
+    'q.lockedNote': "Recording quality can't be changed while recording.",
+    'q.liveNow': 'Now {q}',
+    'live.backWired': 'Back to {q} when wired',
+    'live.backRecEnd': 'Back to {q} after recording',
+    'live.backWiredIdle': 'Back to {q} when wired and not recording',
+    'live.backCool': 'Back to {q} when iPhone cools down',
+
+    'tab.rec': 'Recording',
+    'tab.live': 'Live video',
+    'tab.pc': 'This Computer',
+    's.resolution': 'Resolution',
+    's.fps': 'Frame rate',
+    's.codec': 'Format',
+    's.codecHevc': 'HEVC (smaller files)',
+    's.codecH264': 'H.264 (more compatible)',
+    's.bitrate': 'Bitrate',
+    's.auto': 'Auto ({n} Mbps)',
+    's.autoAbout': 'Auto (~{n} Mbps)',
+    's.mbps': '{n} Mbps',
+    's.orientation': 'Orientation',
+    's.landscape': 'Landscape',
+    's.portrait': 'Portrait',
+    's.lens': 'Lens switch',
+    's.lensSmooth': 'Smooth',
+    's.lensInstant': 'Instant',
+    's.stab': 'Stabilization',
+    's.stabSub': 'Off for a wider view',
+    's.audio': 'Audio',
+    's.audioSub': "Record with iPhone's microphone",
+    's.recNote': "Shared with iPhone. Can't be changed while recording.",
+    's.liveNote': 'Use 720p if Wi-Fi stutters.',
+    's.obsUrl': 'URL for OBS',
+    's.obsNote': 'Add it as a Browser Source in OBS, then Start Virtual Camera.',
+    's.copy': 'Copy',
+    's.copied': 'Copied',
+    's.copyFail': "Couldn't copy. Select the URL and copy it.",
+    's.recDir': 'Save to',
+    's.change': 'Change',
+    's.recDirLocked': "Can't be changed while recording.",
+    's.login': 'Open at Login',
+    's.vcam': 'Mac Camera',
+    's.vcamNote': 'Choose "Mado" in Zoom or FaceTime to show the live video.',
+    'vcam.none': 'Not installed',
+    'vcam.noneSub': 'Install to use without OBS',
+    'vcam.install': 'Install',
+    'vcam.waiting': 'Waiting for approval',
+    'vcam.waitingSub': 'Click "Allow" in System Settings',
+    'vcam.openSettings': 'Open System Settings',
+    'vcam.enabled': 'Ready',
+    'vcam.inUse': 'In use',
+    'vcam.listed': '"Mado" in the camera list',
+    'vcam.uninstall': 'Remove',
+    'vcam.outside': 'Not available',
+    'vcam.outsideSub': 'Move Mado to the Applications folder',
+    'vcam.error': 'Mac Camera: {err}',
+    's.close': 'Close',
+    's.hot': '4K and 60fps are unavailable while too hot.',
+
+    'warn.unsupported': "{mode} isn't available on {cam}.",
+    'warn.actual': 'Actually recording at {mode}.',
+    'warn.seamless': 'In this format, switching back lenses briefly freezes the video (the file continues).',
+
+    's.lang': 'Language',
+    'lang.auto': 'Automatic',
+    'lang.ja': '日本語',
+    'lang.en': 'English',
+
+    'rec.revealMac': 'Show in Finder',
+    'rec.revealWin': 'Show in Explorer',
+
+    'cam.back-ultrawide': 'Ultra Wide',
+    'cam.back-wide': 'Wide',
+    'cam.back-tele': 'Telephoto',
+    'cam.back-auto': 'Auto',
+    'cam.front': 'Front',
+
+    'err.vcamLocal': 'Mac Camera only works on this computer',
+    'err.recLocked': "Can't change while recording. Stop first.",
+    'err.wifi4k': "4K30 isn't available over Wi-Fi",
+    'err.wifiRec60': "1080p60 isn't available while recording over Wi-Fi",
+    'err.badIp': 'Invalid IP address (e.g. 192.168.1.23)',
+    'err.notConnected': 'iPhone is not connected',
+    'wifi.fail': "Can't connect: {r}",
+    'wifi.refused': 'Connection refused',
+    'wifi.timeout': 'No response',
+    'wifi.unreachableMac': "Can't reach it from this computer (check Local Network permission)",
+    'wifi.unreachable': "Can't reach it from this computer",
+    'wifi.notMado': 'Something other than Mado Client responded',
+    'wifi.other': '{e}',
+    'usb.helpMac': "Can't connect to the Mac's USB service (usbmuxd). Restart your Mac.",
+    'usb.helpWin': 'Install the "Apple Devices" app from the Microsoft Store (or iTunes).',
+    'usb.helpLinux': 'Install usbmuxd, e.g. sudo apt install usbmuxd (Debian / Ubuntu) or sudo dnf install usbmuxd (Fedora).',
+
+    'err.iphone': 'iPhone: {err}',
+
+    'about.tagline': 'Turn your iPhone into a recorder and webcam for your computer',
+    'about.server': 'Mado Server',
+    'about.client': 'Mado Client',
+    'about.site': 'Website',
+    'about.github': 'GitHub',
+    'about.privacy': 'Privacy',
+    'about.feedback': 'Feedback',
+    'about.notConnected': 'Not connected',
   },
 };
 
 window.MadoT = (() => {
-  const lang = 'ja';   // 英語対応のときに navigator.language などで選ぶ
+  // 言語を選ぶ (先頭のコメントの規則)
+  const pick = v => (/^ja\b/i.test(String(v || '')) ? 'ja' : 'en');
+  const setting = window.MadoLangSetting;
+  let lang;
+  if (setting === 'ja' || setting === 'en') lang = setting;
+  else if (new URLSearchParams(location.search).get('app') === '1' && window.MadoAppLang) lang = window.MadoAppLang;
+  else lang = pick((navigator.languages && navigator.languages[0]) || navigator.language);
   const dict = window.MadoStrings[lang] || window.MadoStrings.ja;
+  document.documentElement.lang = lang;
   function t(key, vars) {
     let s = dict[key] !== undefined ? dict[key] : (window.MadoStrings.ja[key] !== undefined ? window.MadoStrings.ja[key] : key);
     if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m));
@@ -154,5 +373,12 @@ window.MadoT = (() => {
     for (const el of root.querySelectorAll('[data-t-ph]')) el.placeholder = t(el.dataset.tPh);
   };
   t.lang = lang;
+  t.setting = setting || 'auto';
+  // サーバーの言語の設定が変わったら読み込み直す (server メッセージの lang)
+  t.watch = serverLang => {
+    if (serverLang && serverLang !== t.setting && window.MadoLangSetting !== undefined) location.reload();
+  };
+  // サーバーからのメッセージ: key があれば訳し、無ければそのままの文
+  t.msg = (key, vars, fallback) => (key && dict[key] !== undefined ? t(key, vars) : (fallback || ''));
   return t;
 })();

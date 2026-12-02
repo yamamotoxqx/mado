@@ -1,6 +1,6 @@
 # CLAUDE.md — Mado
 
-Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web カメラ」の両方に使うための自作システム。
+Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web カメラ」の両方に使うための自作システム。iPhone のアプリを「Mado クライアント」、PC のアプリ (サーバーを含む) を「Mado サーバー」と呼ぶ (使う人から見た役割。通信では iPhone 側が待ち受ける。SPEC 2 章「名前」)。
 詳しい設計は `docs/SPEC.md`、段階ごとの作業指示は `docs/PROMPTS.md`。作業前に必ず SPEC.md の該当フェーズと関係する章を読むこと。
 
 ## 構成
@@ -12,13 +12,17 @@ mdns.js              mDNS (dgram だけ) で同じネットワークの iPhone (
 public/              ブラウザ側
   viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用、?app=1 は PC アプリ (Mado の画面)
   settings.html/js/css  設定 (/settings)。PC アプリでは設定ウィンドウ、ブラウザーではメイン画面に重ねる
-  strings.js         画面の文言 (1 か所にまとめる。英語対応の準備)
+  strings.js         画面の文言 (ja と en。キーは同じにする。SPEC 9.1)
   viewer.css         ビューアーの見た目 (Kasane すみ)
   common.js          ビューアーと設定の小さな共通関数 (セグメント・ビットレートの目安など)
+  links.js           サイト・プライバシー・GitHub・フィードバックのフォームの値 (iOS の Links.swift・main.rs の mod links と同じ値。SPEC 9.3)
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。src-tauri/ (Rust。sysext/ は Mac のカメラを入れる・外す Swift)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
   camera-extension/  Mac のカメラ「Mado」(CoreMediaIO Camera Extension、Swift)。XcodeGen の project.yml。SPEC 6.3
 docs/SPEC.md         設計書 (仕様の正)
+docs/strings-en.md   英語の訳の一覧 (node tools/strings-en.js で作り直す)
+docs/PUBLISHING.md   リポジトリを公開する前に確かめること
+LICENSE              MIT License
 docs/PROMPTS.md      フェーズごとの指示文
 docs/design/         UI デザインの書き出し画像 (claude.ai のキャンバスから)。一覧は docs/design/README.md
 recordings/ data/ cert/  実行時に生成。Git 管理しない
@@ -31,11 +35,14 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成・プレビュー中継・設定共有・撮影情報を確認。swift と ffmpeg が要る)
 - サーバーの USB 経路テスト: `npm run test:usbmux` (偽 usbmuxd で検出・端末名・接続・抜き差し・usbmuxd が無いときの案内を確認)
 - サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示・/settings・/api/reveal・保存先の変更と記憶・新しい共有設定)
+- 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
 - Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・初めての端末は自動でつながない・消える)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
+- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
+- バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)
 - Mac のカメラ (拡張) だけビルド: `cd desktop && node scripts/build-camera.mjs` (XcodeGen → `xcodebuild -allowProvisioningUpdates`。`npm run build` の中でも作って Mado.app に入れる。チーム ID と証明書が無ければ作らない。SPEC 6.3)
@@ -44,8 +51,9 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 
 ## ルール
 
+- 返事・報告・コミットメッセージは日本語で書く。
 - 名前は Mado (英字で統一)。「iPhone Cam Relay」「CamRelay」は使わない。
-- UI の文言は日本語で短く。`docs/design/` の画像の文言に合わせる。ビューアー・設定の文言は `public/strings.js` に置く。コード中のコメントも日本語でよい。
+- UI の文言は日本語と英語 (SPEC 9.1)。どちらも短く。`docs/design/` の画像の文言に合わせる。ビューアー・設定の文言は `public/strings.js` (ja と en を両方足す)、Mac アプリのメニューなどは main.rs の `i18n` の表、iPhone は `ios/Mado/Localizable.xcstrings` (日本語の文字がキー。`Text("…")` 以外は `String(localized:)`。足したら英語の訳も足す)。訳の一覧は `docs/strings-en.md`。コード中のコメント・ログは日本語でよい。
 - iPhone に録画ファイルを残さない設計を守る (送信待ちの一時バッファのみ。ack を受けたら即削除。アプリ再起動時も tmp を処理する)。
 - 録画データは必ず順序番号付きで送り、サーバーの ack を受けるまで iPhone 側で保持する (再送できること)。接続が切れても録画は止めない。
 - プロトコルを変えたら `docs/SPEC.md` の「4. プロトコル」も同じコミットで更新する。

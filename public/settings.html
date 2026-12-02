@@ -72,6 +72,8 @@
     <b class="small" data-t="s.login">ログイン時に起動</b>
     <button class="switch" id="loginSw" role="switch" aria-checked="false" data-t-aria="s.login"><i></i></button>
   </div>
+  <label class="lbl" data-t="s.lang">言語</label>
+  <div class="seg wide" id="langSeg"></div>
   <!-- Mac のアプリだけ (&mac=1)。Mac のカメラ = Camera Extension (SPEC 6.3) -->
   <section class="vcam hidden" id="vcamBlock">
     <label class="lbl" data-t="s.vcam">Mac のカメラ</label>
@@ -86,9 +88,20 @@
   </section>
 </main>
 
+<!-- Mado について (どのタブでも一番下。SPEC 9.2) -->
+<footer class="about" id="about">
+  <b class="aname">Mado</b>
+  <p data-t="about.tagline">iPhone を PC の録画機と Web カメラに</p>
+  <p class="num" id="aboutVer"></p>
+  <p class="alinks" id="aboutLinks"></p>
+  <p id="aboutLicense"></p>
+  <p class="aby">Built with care by yamamotoxqx, assisted by Claude</p>
+</footer>
+
 <div class="toast hidden" id="toast"></div>
 
 <script src="/strings.js"></script>
+<script src="/links.js"></script>
 <script src="/common.js"></script>
 <script src="/settings.js"></script>
 </body>

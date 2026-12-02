@@ -25,18 +25,18 @@ struct PermissionView: View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                Header(subtitle: "iPhoneをPCのカメラに")
+                Header(subtitle: String(localized: "iPhoneをPCのカメラに"))
                     .padding(.top, 40)
                     .padding(.bottom, 32)
                 Card {
                     Text("アクセスの許可").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
-                    InfoRow(icon: "camera", title: "カメラ", detail: "映像を送る")
-                    InfoRow(icon: "mic", title: "マイク", detail: "音声を録る（あとでオフ可）")
-                    InfoRow(icon: "wifi", title: "ローカルネットワーク", detail: "Wi-Fi接続用。USBのみなら不要")
+                    InfoRow(icon: "camera", title: String(localized: "カメラ"), detail: String(localized: "映像を送る"))
+                    InfoRow(icon: "mic", title: String(localized: "マイク"), detail: String(localized: "音声を録る（あとでオフ可）"))
+                    InfoRow(icon: "wifi", title: String(localized: "ローカルネットワーク"), detail: String(localized: "Wi-Fi接続用。USBのみなら不要"))
                     Text("iOSの確認が順に出ます").font(.system(size: 13)).foregroundStyle(Theme.muted).padding(.top, 4)
                 }
                 Spacer()
-                PrimaryButton(title: "許可する") { model.requestPermissions() }
+                PrimaryButton(title: String(localized: "許可する")) { model.requestPermissions() }
                 Text("録画はPCに保存。iPhoneには残りません")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
                     .padding(.top, 16).padding(.bottom, 12)
@@ -63,12 +63,12 @@ struct DeniedView: View {
                         .padding(.bottom, 6)
                     Text("カメラが使えません").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink)
                     Text("設定でカメラをオンにしてください。").font(.system(size: 15)).foregroundStyle(Theme.muted).padding(.bottom, 4)
-                    step(1, "設定を開く")
-                    step(2, "カメラをオン")
-                    step(3, "Madoに戻る")
+                    step(1, String(localized: "設定を開く"))
+                    step(2, String(localized: "カメラをオン"))
+                    step(3, String(localized: "Madoに戻る"))
                 }
                 Spacer()
-                PrimaryButton(title: "設定を開く", icon: "arrow.up.forward.square") { model.openSettings() }
+                PrimaryButton(title: String(localized: "設定を開く"), icon: "arrow.up.forward.square") { model.openSettings() }
                     .padding(.bottom, 20)
             }
             .padding(.horizontal, 16)
@@ -97,7 +97,7 @@ struct DimView: View {
                 HStack(spacing: 8) {
                     // 録画中だけ、暗い赤の点を前に付ける (黒画面ではフチを出さないので、その代わり)
                     if model.isRecording { Circle().fill(Theme.recDim).frame(width: 7, height: 7) }
-                    Text(model.isRecording ? "録画中 \(model.recElapsed)" : "待機中")
+                    Text(model.isRecording ? String(localized: "録画中 \(model.recElapsed)") : String(localized: "待機中"))
                         .font(.system(size: 17, weight: .bold)).monospacedDigit()
                 }
                 if model.isRecording || model.pendingBytes > 0 {

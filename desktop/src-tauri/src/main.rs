@@ -45,6 +45,15 @@ struct AppState {
     api_err: Mutex<Option<String>>,
     /// メニューバーのメニューの「ログイン時に起動」(設定の窓から切り替えたときもチェックを合わせる)
     login_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    /// メニュー・ダイアログの言語 (ja / en)。サーバーの /api/app/status の lang (設定が自動なら OS の言語)
+    lang: Mutex<&'static str>,
+    /// メニューバーのメニュー (言語を変えたら作り直す)
+    tray_menu: Mutex<Option<TrayMenu>>,
+}
+
+/// 今の言語の文言 (i18n::tr)
+fn t(app: &AppHandle, key: &str) -> &'static str {
+    i18n::tr(*app.state::<AppState>().lang.lock().unwrap(), key)
 }
 
 impl AppState {
@@ -70,6 +79,7 @@ fn main() {
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "app-quit" => request_quit(app),
             "app-settings" => open_settings(app),
+            "app-feedback" => open_feedback(app),
             _ => {}
         })
         .setup(|app| {
@@ -84,6 +94,8 @@ fn main() {
                 log: Mutex::new(log),
                 api_err: Mutex::new(None),
                 login_item: Mutex::new(None),
+                lang: Mutex::new(i18n::initial_lang(&handle)),
+                tray_menu: Mutex::new(None),
             });
 
             start_server(&handle)?;
@@ -135,7 +147,11 @@ fn start_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .env("DATA_DIR", &data_dir)
         .env("HTTP_PORT", PORT.to_string())
         .env("MADO_APP_TOKEN", &state.token)
-        .env("MADO_EXIT_ON_STDIN_END", "1");
+        .env("MADO_EXIT_ON_STDIN_END", "1")
+        .env("MADO_OS_LANG", i18n::os_lang().unwrap_or(""))
+        // バージョンの出どころは tauri.conf.json だけ (SPEC 9.2)
+        .env("MADO_VERSION", app.package_info().version.to_string())
+        .env("MADO_BUILD", env!("MADO_BUILD"));
     // Finder から開いたアプリには Homebrew などの PATH が通っていないので、ffmpeg (任意。再mux 用) を探して渡す
     if let Some(ff) = find_ffmpeg() {
         cmd = cmd.env("FFMPEG_PATH", ff);
@@ -278,10 +294,10 @@ fn request_quit(app: &AppHandle) {
         show_window(&app);
         let app2 = app.clone();
         app.dialog()
-            .message("録画中です。終了すると、PC に届いた分までで録画が止まります。")
-            .title("録画中に終了しますか？")
+            .message(t(&app, "quit_body"))
+            .title(t(&app, "quit_title"))
             .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom("終了".into(), "続ける".into()))
+            .buttons(MessageDialogButtons::OkCancelCustom(t(&app, "quit_ok").into(), t(&app, "quit_cancel").into()))
             .show(move |ok| {
                 if ok {
                     std::thread::spawn(move || quit_now(&app2));
@@ -358,6 +374,15 @@ fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
             std::thread::spawn(move || open_settings(&app));
         }
         "/app/pick-rec-dir" => pick_rec_dir(&app),
+        // 設定の足元のリンク (サイト・プライバシー・GitHub・ライセンス) はいつものブラウザーで。フィードバックは事前入力して
+        "/app/feedback" => open_feedback(&app),
+        "/app/open-url" => {
+            if let Some((_, u)) = url.query_pairs().find(|(k, _)| k == "u") {
+                if links::allowed(&u) {
+                    let _ = app.opener().open_url(u.to_string(), None::<&str>);
+                }
+            }
+        }
         "/app/login" => {
             let on = url.query_pairs().any(|(k, v)| k == "on" && v == "1");
             set_login(&app, on);
@@ -398,7 +423,7 @@ fn open_settings(app: &AppHandle) {
     let Ok(url) = format!("{SETTINGS_URL}{query}").parse() else { return };
     let app_for_nav = app.clone();
     let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::External(url))
-        .title("設定")
+        .title(t(app, "settings_title"))
         .inner_size(500.0, 820.0)
         .resizable(false)
         .maximizable(false)
@@ -426,7 +451,7 @@ fn open_settings(app: &AppHandle) {
 /// 保存先を選ぶ (フォルダを選ぶダイアログ)。選んだら合言葉つきの /api/app/rec-dir でサーバーに伝える。録画中はサーバーが断る
 fn pick_rec_dir(app: &AppHandle) {
     let app2 = app.clone();
-    let mut dlg = app.dialog().file().set_title("保存先を選ぶ");
+    let mut dlg = app.dialog().file().set_title(t(app, "pick_dir"));
     if let Some(w) = app.get_webview_window("settings") {
         dlg = dlg.set_parent(&w);
     }
@@ -438,7 +463,7 @@ fn pick_rec_dir(app: &AppHandle) {
             Ok(_) => st.log(&format!("[app] 保存先を変えました: {}", path.display())),
             Err(e) => {
                 st.log(&format!("[app] 保存先を変えられません: {e}"));
-                app2.dialog().message(e).title("保存先を変えられません").kind(MessageDialogKind::Warning).show(|_| {});
+                app2.dialog().message(e).title(t(&app2, "dir_fail")).kind(MessageDialogKind::Warning).show(|_| {});
             }
         }
     });
@@ -452,7 +477,9 @@ fn set_login(app: &AppHandle, on: bool) {
         app.state::<AppState>().log(&format!("[app] ログイン時に起動の切り替えに失敗: {e}"));
     }
     let now = al.is_enabled().unwrap_or(false);
-    if let Some(item) = app.state::<AppState>().login_item.lock().unwrap().as_ref() {
+    // ロックを持ったまま set_checked (メインスレッドを待つ) を呼ばない
+    let item = app.state::<AppState>().login_item.lock().unwrap().clone();
+    if let Some(item) = item {
         let _ = item.set_checked(now);
     }
     if let Some(w) = app.get_webview_window("settings") {
@@ -485,62 +512,178 @@ fn set_dock_visible(app: &AppHandle, visible: bool) {
 
 fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::Submenu;
+    let tr = |k: &str| t(app, k);
     let sep = || PredefinedMenuItem::separator(app);
-    let quit = MenuItem::with_id(app, "app-quit", "Mado を終了", true, Some("CmdOrCtrl+Q"))?;
-    let settings = MenuItem::with_id(app, "app-settings", "設定…", true, Some("CmdOrCtrl+,"))?;
+    let quit = MenuItem::with_id(app, "app-quit", tr("quit_app"), true, Some("CmdOrCtrl+Q"))?;
+    let settings = MenuItem::with_id(app, "app-settings", tr("settings"), true, Some("CmdOrCtrl+,"))?;
+    // フィードバック (フォームが未設定のあいだは出さない。SPEC 9.3)
+    let feedback = MenuItem::with_id(app, "app-feedback", tr("feedback"), true, None::<&str>)?;
     let mado = Submenu::with_items(app, "Mado", true, &[
-        &PredefinedMenuItem::about(app, Some("Mado について"), None)?,
+        &PredefinedMenuItem::about(app, Some(tr("about")), None)?,
         &sep()?,
         &settings,
+        &feedback,
         &sep()?,
-        &PredefinedMenuItem::hide(app, Some("Mado を隠す"))?,
-        &PredefinedMenuItem::hide_others(app, Some("ほかを隠す"))?,
-        &PredefinedMenuItem::show_all(app, Some("すべてを表示"))?,
+        &PredefinedMenuItem::hide(app, Some(tr("hide")))?,
+        &PredefinedMenuItem::hide_others(app, Some(tr("hide_others")))?,
+        &PredefinedMenuItem::show_all(app, Some(tr("show_all")))?,
         &sep()?,
         &quit,
     ])?;
-    let edit = Submenu::with_items(app, "編集", true, &[
-        &PredefinedMenuItem::undo(app, Some("取り消す"))?,
-        &PredefinedMenuItem::redo(app, Some("やり直す"))?,
+    let edit = Submenu::with_items(app, tr("edit"), true, &[
+        &PredefinedMenuItem::undo(app, Some(tr("undo")))?,
+        &PredefinedMenuItem::redo(app, Some(tr("redo")))?,
         &sep()?,
-        &PredefinedMenuItem::cut(app, Some("カット"))?,
-        &PredefinedMenuItem::copy(app, Some("コピー"))?,
-        &PredefinedMenuItem::paste(app, Some("ペースト"))?,
-        &PredefinedMenuItem::select_all(app, Some("すべてを選択"))?,
+        &PredefinedMenuItem::cut(app, Some(tr("cut")))?,
+        &PredefinedMenuItem::copy(app, Some(tr("copy")))?,
+        &PredefinedMenuItem::paste(app, Some(tr("paste")))?,
+        &PredefinedMenuItem::select_all(app, Some(tr("select_all")))?,
     ])?;
-    let window = Submenu::with_items(app, "ウインドウ", true, &[
-        &PredefinedMenuItem::minimize(app, Some("しまう"))?,
-        &PredefinedMenuItem::fullscreen(app, Some("フルスクリーン"))?,
+    let window = Submenu::with_items(app, tr("window"), true, &[
+        &PredefinedMenuItem::minimize(app, Some(tr("minimize")))?,
+        &PredefinedMenuItem::fullscreen(app, Some(tr("fullscreen")))?,
         &sep()?,
-        &PredefinedMenuItem::close_window(app, Some("閉じる"))?,
+        &PredefinedMenuItem::close_window(app, Some(tr("close")))?,
     ])?;
+    if !links::feedback_ready() {
+        mado.remove(&feedback)?;
+    }
     Menu::with_items(app, &[&mado, &edit, &window])
+}
+
+/// フィードバックのフォームを、いつものブラウザーで開く (事前入力: アプリ・端末・つなぎ方。名前・IP・端末名は入れない)
+fn open_feedback(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let v = api(&app, "GET", "/api/app/status");
+        let lang = *app.state::<AppState>().lang.lock().unwrap();
+        let conn = match v.as_ref() {
+            Some(v) if v["connected"].as_bool() == Some(true) => {
+                let via = if v["transport"].as_str() == Some("usb") { "USB" } else { "Wi-Fi" };
+                match v["model"].as_str() {
+                    Some(m) if !m.is_empty() => format!("{via} · {m}"),
+                    _ => via.to_string(),
+                }
+            }
+            _ => i18n::tr(lang, "not_connected").to_string(),
+        };
+        let app_label = format!("{} {}", links::platform_name(), version_label(&app));
+        let device = format!("{} · {} · {lang}", links::os_label(), std::env::consts::ARCH);
+        if let Some(url) = links::feedback_url(&app_label, &device, &conn) {
+            let _ = app.opener().open_url(url, None::<&str>);
+        }
+    });
+}
+
+/// 「1.0.0 (12)」。tauri.conf.json の version と bundle.macOS.bundleVersion (build.rs が MADO_BUILD として埋め込む。SPEC 9.2)
+fn version_label(app: &AppHandle) -> String {
+    let v = app.package_info().version.to_string();
+    let b = env!("MADO_BUILD");
+    format!("{v} ({b})")
+}
+
+/// 言語が変わったとき: アプリのメニュー・メニューバーのメニュー・設定の窓のタイトルを作り直す
+fn apply_lang(app: &AppHandle, lang: &'static str) {
+    {
+        let state = app.state::<AppState>();
+        let mut cur = state.lang.lock().unwrap();
+        if *cur == lang {
+            return;
+        }
+        *cur = lang;
+    }
+    app.state::<AppState>().log(&format!("[app] 言語: {lang}"));
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Ok(m) = app_menu(&a) {
+            let _ = a.set_menu(m);
+        }
+        if let Ok(tm) = TrayMenu::build(&a) {
+            if let Some(tray) = a.tray_by_id("mado") {
+                let _ = tray.set_menu(Some(tm.menu.clone()));
+            }
+            *a.state::<AppState>().login_item.lock().unwrap() = Some(tm.login.clone());
+            *a.state::<AppState>().tray_menu.lock().unwrap() = Some(tm);
+        }
+        if let Some(w) = a.get_webview_window("settings") {
+            let _ = w.set_title(t(&a, "settings_title"));
+        }
+    });
 }
 
 // ---------------------------------------------------------------- メニューバー (トレイ)
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let status = MenuItem::with_id(app, "status", "iPhone を待っています", false, None::<&str>)?;
-    let device = MenuItem::with_id(app, "device", "", false, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "Mado を開く", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "設定…", true, None::<&str>)?;
-    let browser = MenuItem::with_id(app, "browser", "ブラウザーで開く", true, None::<&str>)?;
-    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let login = CheckMenuItem::with_id(app, "login", "ログイン時に起動", true, autostart_on, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    // 並び: 状態 / 端末名、窓を開く、設定…、ブラウザーで開く、ログイン時に起動、終了
-    let menu = Menu::with_items(app, &[&status, &device, &sep1, &open, &settings, &browser, &login, &sep2, &quit])?;
-    // 端末名は、つながっているときだけ出す
-    menu.remove(&device)?;
+/// メニューバーのメニュー。並び: 状態 / 端末名、窓を開く、設定…、ブラウザーで開く、ログイン時に起動、終了。
+/// 中身は Arc なので複製は安い。更新するスレッドは複製してから (ロックを持たずに) 文字を変える。
+/// ロックを持ったまま set_text (メインスレッドで動くのを待つ) を呼ぶと、言語を変えたときにメインスレッドの作り直しと
+/// 互いに待ち合って止まった (2026-12-02)
+#[derive(Clone)]
+struct TrayMenu {
+    /// 作り直すたびに増える (更新するスレッドが、端末名の行の出し入れの状態を初めからにする)
+    gen: u64,
+    menu: Menu<tauri::Wry>,
+    status: MenuItem<tauri::Wry>,
+    device: MenuItem<tauri::Wry>,
+    login: CheckMenuItem<tauri::Wry>,
+}
 
-    *app.state::<AppState>().login_item.lock().unwrap() = Some(login.clone());
+/// 更新するスレッドが持つ、メニューに出した状態
+#[derive(Default)]
+struct TrayShown {
+    gen: u64,
+    device_shown: bool,
+    last: (String, String),
+}
+
+static TRAY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl TrayMenu {
+    fn build(app: &AppHandle) -> tauri::Result<TrayMenu> {
+        let tr = |k: &str| t(app, k);
+        let status = MenuItem::with_id(app, "status", tr("waiting"), false, None::<&str>)?;
+        let device = MenuItem::with_id(app, "device", "", false, None::<&str>)?;
+        let open = MenuItem::with_id(app, "open", tr("open"), true, None::<&str>)?;
+        let settings = MenuItem::with_id(app, "settings", tr("settings"), true, None::<&str>)?;
+        let browser = MenuItem::with_id(app, "browser", tr("browser"), true, None::<&str>)?;
+        let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+        let login = CheckMenuItem::with_id(app, "login", tr("login"), true, autostart_on, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", tr("quit"), true, None::<&str>)?;
+        let sep1 = PredefinedMenuItem::separator(app)?;
+        let sep2 = PredefinedMenuItem::separator(app)?;
+        let menu = Menu::with_items(app, &[&status, &device, &sep1, &open, &settings, &browser, &login, &sep2, &quit])?;
+        // 端末名は、つながっているときだけ出す
+        menu.remove(&device)?;
+        let gen = TRAY_GEN.fetch_add(1, Ordering::SeqCst);
+        Ok(TrayMenu { gen, menu, status, device, login })
+    }
+
+    /// 状態の行と端末名の行を書き換える (ロックの外で呼ぶ)
+    fn update(&self, shown: &mut TrayShown, s: &str, d: &str) {
+        if shown.gen != self.gen {
+            *shown = TrayShown { gen: self.gen, ..Default::default() };
+        }
+        if (s, d) == (shown.last.0.as_str(), shown.last.1.as_str()) {
+            return;
+        }
+        let _ = self.status.set_text(s);
+        let _ = self.device.set_text(d);
+        if !d.is_empty() && !shown.device_shown {
+            shown.device_shown = self.menu.insert(&self.device, 1).is_ok();
+        } else if d.is_empty() && shown.device_shown {
+            shown.device_shown = self.menu.remove(&self.device).is_err();
+        }
+        shown.last = (s.to_string(), d.to_string());
+    }
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let tm = TrayMenu::build(app)?;
+    *app.state::<AppState>().login_item.lock().unwrap() = Some(tm.login.clone());
     TrayIconBuilder::with_id("mado")
         .icon(TrayLook::Waiting.image()?)
         .icon_as_template(true)
         .tooltip("Mado")
-        .menu(&menu)
+        .menu(&tm.menu)
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, ev| match ev.id().as_ref() {
             "open" => show_window(app),
@@ -556,17 +699,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
+    *app.state::<AppState>().tray_menu.lock().unwrap() = Some(tm);
 
     // 1 秒ごとにサーバーの状態を読み、メニューバーのアイコン・横の文字と、メニューの一番上の行を更新する
     let app = app.clone();
     std::thread::spawn(move || {
-        let mut last = (String::new(), String::new());
-        let mut device_shown = false;
         let mut look = TrayLook::Waiting;
         let mut title = String::new();
         let mut focus_seq: Option<u64> = None;
+        let mut shown = TrayShown::default();
         loop {
             let v = api(&app, "GET", "/api/app/status");
+            // 言語 (設定の窓で変えたら、メニューを作り直す)
+            if let Some(l) = v.as_ref().and_then(|v| v["lang"].as_str()) {
+                apply_lang(&app, if l == "en" { "en" } else { "ja" });
+            }
             // 共有の URL をこの PC のブラウザーで開いたら、サーバーが focusSeq を増やす → 窓を前に出す
             if let Some(seq) = v.as_ref().and_then(|v| v["focusSeq"].as_u64()) {
                 if focus_seq.is_some_and(|old| seq > old) {
@@ -575,18 +722,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
                 focus_seq = Some(seq);
             }
-            let (s, d) = status_lines(v.as_ref());
-            if (s.clone(), d.clone()) != last {
-                let _ = status.set_text(&s);
-                let _ = device.set_text(&d);
-                if !d.is_empty() && !device_shown {
-                    device_shown = menu.insert(&device, 1).is_ok();
-                } else if d.is_empty() && device_shown {
-                    device_shown = menu.remove(&device).is_err();
-                }
-                last = (s, d);
+            let (s, d) = status_lines(&app, v.as_ref());
+            // 複製してからロックを放し、それから書き換える
+            let tm = app.state::<AppState>().tray_menu.lock().unwrap().clone();
+            if let Some(tm) = tm {
+                tm.update(&mut shown, &s, &d);
             }
-            let (new_look, new_title) = tray_look(v.as_ref());
+            let (new_look, new_title) = tray_look(&app, v.as_ref());
             if let Some(tray) = app.tray_by_id("mado") {
                 if new_look != look {
                     let name = match new_look {
@@ -603,7 +745,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     look = new_look;
                 }
                 if new_title != title {
-                    if new_title == "切断中" || title == "切断中" {
+                    let lost = t(&app, "lost");
+                    if new_title == lost || title == lost {
                         app.state::<AppState>().log(&format!("[app] メニューバーの文字: {new_title}"));
                     }
                     set_tray_title(&tray, &new_title);
@@ -643,12 +786,16 @@ impl TrayLook {
 }
 
 /// アイコンと横の文字: 録画中は経過時間 (12:34、1 時間を超えたら 1:02:03)、録画中に iPhone と切れたら「切断中」
-fn tray_look(v: Option<&serde_json::Value>) -> (TrayLook, String) {
+fn tray_look(app: &AppHandle, v: Option<&serde_json::Value>) -> (TrayLook, String) {
+    tray_look_in(*app.state::<AppState>().lang.lock().unwrap(), v)
+}
+
+fn tray_look_in(lang: &str, v: Option<&serde_json::Value>) -> (TrayLook, String) {
     let Some(v) = v else { return (TrayLook::Waiting, String::new()) };
     let connected = v["connected"].as_bool().unwrap_or(false);
     if v["recording"].as_bool().unwrap_or(false) {
         let title = if !connected {
-            "切断中".to_string()
+            i18n::tr(lang, "lost").to_string()
         } else {
             v["startedAt"].as_u64().map(|t| fmt_short(elapsed_secs(t))).unwrap_or_default()
         };
@@ -705,8 +852,8 @@ fn set_tray_title(tray: &tauri::tray::TrayIcon, title: &str) {
     }
 }
 
-fn status_lines(v: Option<&serde_json::Value>) -> (String, String) {
-    let Some(v) = v else { return ("サーバーを起動しています".into(), String::new()) };
+fn status_lines(app: &AppHandle, v: Option<&serde_json::Value>) -> (String, String) {
+    let Some(v) = v else { return (t(app, "starting").into(), String::new()) };
     let connected = v["connected"].as_bool().unwrap_or(false);
     let device = if connected {
         let name = v["device"].as_str().unwrap_or("iPhone");
@@ -717,13 +864,13 @@ fn status_lines(v: Option<&serde_json::Value>) -> (String, String) {
     };
     let status = if v["recording"].as_bool().unwrap_or(false) {
         match v["startedAt"].as_u64() {
-            Some(t) => format!("録画中 {}", fmt_elapsed(t)),
-            None => "録画中".into(),
+            Some(st) => format!("{} {}", t(app, "recording"), fmt_elapsed(st)),
+            None => t(app, "recording").into(),
         }
     } else if connected {
-        "待機中".into()
+        t(app, "idle").into()
     } else {
-        "iPhone を待っています".into()
+        t(app, "waiting").into()
     };
     (status, device)
 }
@@ -912,8 +1059,8 @@ mod tests {
     #[test]
     fn tray_states() {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
-        let t = |v: serde_json::Value| tray_look(Some(&v));
-        assert!(tray_look(None) == (TrayLook::Waiting, String::new()), "サーバーを読めないときは未接続");
+        let t = |v: serde_json::Value| tray_look_in("ja", Some(&v));
+        assert!(tray_look_in("ja", None) == (TrayLook::Waiting, String::new()), "サーバーを読めないときは未接続");
         assert!(t(json!({"connected": false, "recording": false})) == (TrayLook::Waiting, String::new()), "未接続");
         assert!(t(json!({"connected": true, "recording": false})) == (TrayLook::Connected, String::new()), "接続中");
         let (look, title) = t(json!({"connected": true, "recording": true, "startedAt": now_ms - 754_000}));
@@ -921,6 +1068,7 @@ mod tests {
         let (_, title) = t(json!({"connected": true, "recording": true, "startedAt": now_ms - 3_723_000}));
         assert_eq!(title, "1:02:03");
         assert!(t(json!({"connected": false, "recording": true, "startedAt": null})) == (TrayLook::Recording, "切断中".into()), "録画中に切断");
+        assert!(tray_look_in("en", Some(&json!({"connected": false, "recording": true}))).1 == "Disconnected", "英語");
         assert!(TrayLook::Waiting.is_template() && TrayLook::Connected.is_template() && !TrayLook::Recording.is_template());
         for l in [TrayLook::Waiting, TrayLook::Connected, TrayLook::Recording] {
             assert!(l.image().is_ok());
@@ -962,7 +1110,214 @@ mod tests {
         assert_eq!(v["connected"], false);
         assert_eq!(v["recording"], false);
         assert_eq!(v["focusSeq"], 0);
-        assert!(tray_look(Some(&v)).0 == TrayLook::Waiting);
+        assert!(tray_look_in("ja", Some(&v)).0 == TrayLook::Waiting);
+        assert_eq!(v["lang"], "ja", "言語の設定が無く OS の言語も渡していなければ ja");
         assert!(wrong.is_err(), "合言葉が違えば読めない");
+    }
+}
+
+// ---------------------------------------------------------------- 言語 (SPEC 9.1)
+// メニュー・ダイアログ・メニューバーの文字の ja / en の表。言語はサーバーの設定 (data/app.json の lang) が ja / en ならそれ、
+// 自動なら OS の言語 (日本語以外は英語)。起動したときはサーバーより先にメニューを作るので、app.json を自分で読む
+
+mod i18n {
+    use tauri::{AppHandle, Manager};
+
+    const TABLE: &[(&str, &str, &str)] = &[
+        ("quit_app", "Mado を終了", "Quit Mado"),
+        ("settings", "設定…", "Settings…"),
+        ("about", "Mado について", "About Mado"),
+        ("hide", "Mado を隠す", "Hide Mado"),
+        ("hide_others", "ほかを隠す", "Hide Others"),
+        ("show_all", "すべてを表示", "Show All"),
+        ("edit", "編集", "Edit"),
+        ("undo", "取り消す", "Undo"),
+        ("redo", "やり直す", "Redo"),
+        ("cut", "カット", "Cut"),
+        ("copy", "コピー", "Copy"),
+        ("paste", "ペースト", "Paste"),
+        ("select_all", "すべてを選択", "Select All"),
+        ("window", "ウインドウ", "Window"),
+        ("minimize", "しまう", "Minimize"),
+        ("fullscreen", "フルスクリーン", "Enter Full Screen"),
+        ("close", "閉じる", "Close"),
+        ("waiting", "iPhone を待っています", "Waiting for iPhone"),
+        ("starting", "サーバーを起動しています", "Starting server…"),
+        ("recording", "録画中", "REC"),
+        ("idle", "待機中", "Ready"),
+        ("lost", "切断中", "Disconnected"),
+        ("open", "Mado を開く", "Open Mado"),
+        ("browser", "ブラウザーで開く", "Open in Browser"),
+        ("login", "ログイン時に起動", "Open at Login"),
+        ("quit", "終了", "Quit"),
+        ("quit_title", "録画中に終了しますか？", "Quit while recording?"),
+        ("quit_body", "録画中です。終了すると、PC に届いた分までで録画が止まります。", "Recording is in progress. If you quit, the recording stops at what has reached this computer."),
+        ("quit_ok", "終了", "Quit"),
+        ("quit_cancel", "続ける", "Continue"),
+        ("settings_title", "設定", "Settings"),
+        ("pick_dir", "保存先を選ぶ", "Choose Folder"),
+        ("dir_fail", "保存先を変えられません", "Can't Change the Folder"),
+        ("feedback", "フィードバックを送る…", "Send Feedback…"),
+        ("not_connected", "未接続", "Not connected"),
+    ];
+
+    pub fn tr(lang: &str, key: &str) -> &'static str {
+        TABLE.iter().find(|(k, _, _)| *k == key).map(|(_, ja, en)| if lang == "en" { *en } else { *ja }).unwrap_or("")
+    }
+
+    /// 言語の名前 (ja-JP / ja_JP.UTF-8 / en など) を ja / en に。日本語以外は en
+    pub fn normalize(tag: &str) -> &'static str {
+        if tag.trim().trim_matches('"').to_ascii_lowercase().starts_with("ja") { "ja" } else { "en" }
+    }
+
+    /// OS の言語。分からなければ None (そのときサーバーとページはブラウザー側の言語に任せる)
+    pub fn os_lang() -> Option<&'static str> {
+        #[cfg(target_os = "macos")]
+        {
+            // 優先する言語の一覧の先頭 ( "ja-JP", ... )
+            let out = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"]).output().ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            let first = text.lines().map(|l| l.trim().trim_end_matches(',')).find(|l| !l.is_empty() && *l != "(" && *l != ")")?;
+            return Some(normalize(first));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let out = std::process::Command::new("reg").args(["query", r"HKCU\Control Panel\International", "/v", "LocaleName"]).output().ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            let tag = text.lines().find(|l| l.contains("LocaleName"))?.split_whitespace().last()?.to_string();
+            return Some(normalize(&tag));
+        }
+        #[allow(unreachable_code)]
+        {
+            for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+                if let Ok(v) = std::env::var(k) {
+                    if !v.is_empty() && v != "C" && v != "POSIX" {
+                        return Some(normalize(&v));
+                    }
+                }
+            }
+            None
+        }
+    }
+
+    /// 起動したときの言語: data/app.json の lang が ja / en ならそれ、ほかは OS の言語 (分からなければ ja)
+    pub fn initial_lang(app: &AppHandle) -> &'static str {
+        let saved = app
+            .path()
+            .data_dir()
+            .ok()
+            .and_then(|d| std::fs::read_to_string(d.join("Mado").join("app.json")).ok())
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| v["lang"].as_str().map(String::from));
+        match saved.as_deref() {
+            Some("ja") => "ja",
+            Some("en") => "en",
+            _ => os_lang().unwrap_or("ja"),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn normalize_tags() {
+            assert_eq!(normalize("ja-JP"), "ja");
+            assert_eq!(normalize("\"ja-JP\""), "ja");
+            assert_eq!(normalize("ja_JP.UTF-8"), "ja");
+            assert_eq!(normalize("en-US"), "en");
+            assert_eq!(normalize("fr-FR"), "en");
+        }
+
+        #[test]
+        fn every_key_has_both() {
+            for (k, ja, en) in TABLE {
+                assert!(!ja.is_empty() && !en.is_empty(), "{k}");
+            }
+            assert_eq!(tr("en", "quit"), "Quit");
+            assert_eq!(tr("ja", "quit"), "終了");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 外へのリンクとフィードバック (SPEC 9.3)
+// 値は public/links.js・ios/Mado/Util/Links.swift と同じ (npm run test:strings が確かめる)
+
+mod links {
+    pub const SITE: &str = "https://mado.yam.im/";
+    pub const PRIVACY: &str = "https://mado.yam.im/#privacy";
+    pub const GITHUB: &str = "https://github.com/yamamotoxqx/mado";
+    pub const LICENSE: &str = "https://github.com/yamamotoxqx/mado/blob/main/LICENSE";
+    /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
+    pub const REPO_PUBLIC: bool = false;
+    /// Google フォームの「事前入力した URL」の ID。空のあいだは「フィードバックを送る」を出さない
+    pub const FEEDBACK_FORM: &str = "";
+    /// 事前入力の項目の番号 (entry.<番号>): アプリ・端末・つなぎ方
+    pub const FEEDBACK_ENTRY_APP: &str = "";
+    pub const FEEDBACK_ENTRY_DEVICE: &str = "";
+    pub const FEEDBACK_ENTRY_CONNECTION: &str = "";
+
+    pub fn feedback_ready() -> bool {
+        !FEEDBACK_FORM.is_empty() && !FEEDBACK_ENTRY_APP.is_empty() && !FEEDBACK_ENTRY_DEVICE.is_empty() && !FEEDBACK_ENTRY_CONNECTION.is_empty()
+    }
+
+    fn enc(s: &str) -> String {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    }
+
+    pub fn feedback_url(app: &str, device: &str, conn: &str) -> Option<String> {
+        feedback_url_with(FEEDBACK_FORM, [FEEDBACK_ENTRY_APP, FEEDBACK_ENTRY_DEVICE, FEEDBACK_ENTRY_CONNECTION], app, device, conn)
+    }
+
+    fn feedback_url_with(form: &str, e: [&str; 3], app: &str, device: &str, conn: &str) -> Option<String> {
+        if form.is_empty() || e.iter().any(|x| x.is_empty()) {
+            return None;
+        }
+        Some(format!(
+            "https://docs.google.com/forms/d/e/{}/viewform?usp=pp_url&entry.{}={}&entry.{}={}&entry.{}={}",
+            enc(form), e[0], enc(app), e[1], enc(device), e[2], enc(conn)
+        ))
+    }
+
+    /// 設定のページから開いてよい URL (足元のリンクだけ)
+    pub fn allowed(u: &str) -> bool {
+        [SITE, PRIVACY, LICENSE].contains(&u) || (REPO_PUBLIC && u == GITHUB)
+    }
+
+    pub fn platform_name() -> &'static str {
+        if cfg!(target_os = "macos") { "Mac" } else if cfg!(target_os = "windows") { "Windows" } else { "Linux" }
+    }
+
+    /// 「macOS 15.1」など
+    pub fn os_label() -> String {
+        #[cfg(target_os = "macos")]
+        {
+            let v = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            return format!("macOS {v}").trim().to_string();
+        }
+        #[allow(unreachable_code)]
+        platform_name().to_string()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn feedback_url_is_built_only_when_set() {
+            assert_eq!(feedback_url_with("", ["1", "2", "3"], "a", "b", "c"), None);
+            assert_eq!(feedback_url_with("F", ["1", "", "3"], "a", "b", "c"), None);
+            assert_eq!(
+                feedback_url_with("F", ["1", "2", "3"], "Mac 1.0.0 (12)", "macOS 15.1 · arm64 · ja", "USB · iPhone12,1").unwrap(),
+                "https://docs.google.com/forms/d/e/F/viewform?usp=pp_url&entry.1=Mac%201.0.0%20%2812%29&entry.2=macOS%2015.1%20%C2%B7%20arm64%20%C2%B7%20ja&entry.3=USB%20%C2%B7%20iPhone12%2C1"
+            );
+            assert!(allowed(SITE) && allowed(PRIVACY) && !allowed("https://example.com/"));
+        }
     }
 }
