@@ -44,6 +44,18 @@
         "Resources/ja.lproj/InfoPlist.strings": "./locales/ja.lproj/InfoPlist.strings"
       },
       "bundleVersion": "1"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Japanese", "English"],
+        "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "video"
+      }
     }
   }
 }

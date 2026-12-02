@@ -102,6 +102,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             vcam::init(&handle);
             build_tray(&handle)?;
+            // アプリのメニュー (Mado・編集・ウインドウ) は Mac の画面上のメニューバーのもの。
+            // Windows・Linux では窓ごとのメニューの帯になってしまうので付けない (操作はトレイのメニューから)
+            #[cfg(target_os = "macos")]
             app.set_menu(app_menu(&handle)?)?;
 
             // ログイン時の自動起動では窓を出さず、メニューバーにだけ置く
@@ -510,6 +513,7 @@ fn set_dock_visible(app: &AppHandle, visible: bool) {
 // 標準の「終了」(⌘Q) は確認を通らずに終わってしまうので、自前の「終了」に置き換える。
 // 編集 (コピー・ペースト) はビューアーの入力欄で要るので残す
 
+#[cfg(target_os = "macos")]
 fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::Submenu;
     let tr = |k: &str| t(app, k);
@@ -595,6 +599,7 @@ fn apply_lang(app: &AppHandle, lang: &'static str) {
     app.state::<AppState>().log(&format!("[app] 言語: {lang}"));
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
         if let Ok(m) = app_menu(&a) {
             let _ = a.set_menu(m);
         }
@@ -1257,6 +1262,8 @@ mod links {
     pub const FEEDBACK_ENTRY_DEVICE: &str = "";
     pub const FEEDBACK_ENTRY_CONNECTION: &str = "";
 
+    // アプリのメニュー (Mac だけ) から使う
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn feedback_ready() -> bool {
         !FEEDBACK_FORM.is_empty() && !FEEDBACK_ENTRY_APP.is_empty() && !FEEDBACK_ENTRY_DEVICE.is_empty() && !FEEDBACK_ENTRY_CONNECTION.is_empty()
     }

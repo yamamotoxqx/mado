@@ -1,0 +1,86 @@
+# PC アプリ (Tauri) の Windows・Linux のベータ版を作る (SPEC 6.1)。Mac の正式版は手元の Mac で作る (署名・Mac のカメラが要るため)。
+#   - ci/win-linux への push と、手動 (Actions の「Run workflow」) で動く
+#   - Windows: 署名なしの .exe (NSIS)。Linux: .AppImage と .deb。どちらも artifact に上げる
+#   - v* のタグのときは、下書き (draft) のリリースに置く (公開は手で)
+name: desktop (Windows・Linux beta)
+
+on:
+  push:
+    branches: [ci/win-linux]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+          - name: linux
+            os: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # Tauri が Linux で要るもの (WebKitGTK・トレイ・AppImage)
+      - name: Linux の依存を入れる
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libgtk-3-dev patchelf file
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      # サーバー (server.js) が使う ws を入れる (build-server.mjs がまとめるため)
+      - name: npm ci (サーバー)
+        run: npm ci
+
+      - name: npm ci (desktop)
+        working-directory: desktop
+        run: npm ci
+
+      # サーバーの単体実行化 (Node SEA。公式の Node を取ってきて SHASUMS256 で確かめる) → tauri build
+      - name: ビルド
+        working-directory: desktop
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mado-${{ matrix.name }}
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  # v* のタグのときだけ: 下書きのリリース (ベータなので prerelease) に置く。公開は GitHub の画面で手で行う
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: true
+          files: dist/*
