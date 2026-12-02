@@ -315,6 +315,35 @@ async function waitFile(pred, ms = 15000) {
       const code = await Promise.race([closed, sleep(3000).then(() => 'timeout')]);
       ok(code === 4003, `ほかのアドレス (${lan[0]}) からの vcam は断る (${code})`);
     } else ok(true, '(LAN のアドレスが無いので、ほかの PC からの vcam の確認は省略)');
+    // iPhone がつながり直す (新しい main の hello と preview の channel)。vcam はつながったまま
+    {
+      const oldPv = pvSock;
+      const before = cbins.length;
+      phone.terminate();
+      ws = await waitConnection(ws, 15000);
+      ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+      const t0 = Date.now();
+      while ((pvSock === oldPv || !pvSock || pvSock.readyState !== WebSocket.OPEN) && Date.now() - t0 < 8000) await sleep(50);
+      ok(pvSock !== oldPv, 'iPhone がつながり直すと preview の接続も張り直す');
+      ok(await waitMsg(m => m.type === 'keyframe').then(() => true, () => false), 'preview がつながり直したらキーフレームを要求する (vcam がいるため)');
+      await sleep(200);
+      const srv2 = [...cmsgs].reverse().find(m => m.type === 'server');
+      ok(srv2 && srv2.cameraConnected === true, 'vcam にも cameraConnected: true が届く');
+      pvSock.send(frame(3, { pts: 6000, key: false, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+      pvSock.send(frame(3, { pts: 7000, key: true, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+      pvSock.send(frame(3, { pts: 8000, key: false, codec: 'avc1.4D401F', width: 1280, height: 720, lat: 20, net: 3 }, AU));
+      await sleep(300);
+      const ch2 = cbins.slice(before).filter(b => b[0] === 3).map(b => JSON.parse(b.subarray(5, 5 + b.readUInt32BE(1)).toString()));
+      ok(ch2.length === 2 && ch2[0].pts === 7000 && ch2[0].key && ch2[1].pts === 8000, `つながり直したあとも vcam にキーフレームから届く (${ch2.map(h => h.pts).join(', ')})`);
+      // vcam のキーフレームの要求も iPhone に届く
+      inbox.length = 0;
+      vcam.send(JSON.stringify({ type: 'keyframe' }));
+      ok(await waitMsg(m => m.type === 'keyframe', 3000).then(() => true, () => false), 'vcam の keyframe の要求が iPhone に届く');
+      // ping には pong が返る (拡張は無応答を見てつなぎ直すのに使う)
+      vcam.send(JSON.stringify({ type: 'ping', t: 1 }));
+      await sleep(200);
+      ok(cmsgs.some(m => m.type === 'pong' && m.t === 1), 'vcam の ping に pong が返る');
+    }
     vcam.close();
     ok(await waitMsg(m => m.type === 'preview' && m.enabled === false).then(() => true, () => false), 'vcam が切れると preview {enabled:false}');
     for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === 'config') inbox.splice(i, 1);

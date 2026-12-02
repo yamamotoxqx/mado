@@ -290,11 +290,20 @@ JSON メッセージ:
 | OS | 形式 | USB 直結に要るもの |
 | --- | --- | --- |
 | Mac (Apple シリコン / Intel) | `.dmg` | なし（usbmuxd は OS に入っている） |
-| Windows | `.msi` か `.exe` インストーラー | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内 |
-| Linux | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
+| Windows（**ベータ**） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内 |
+| Linux（**ベータ**） | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
 
+- **Mac が正式、Windows・Linux はベータ**（2026-12-02 から下ごしらえ。実機の Windows・Linux では動かしていない）。Mac のカメラ（6.3）は Mac だけ。
 - Wi-Fi・有線 LAN だけで使うなら、どの OS でも追加のソフトは要らない。
-- GitHub Actions で、タグを付けると 3 OS 分をビルドして Releases に置く。最初は Mac（自分の MacBook Pro）向けだけ作って確認し、そのあと Windows・Linux を足す。
+- ビルド: `desktop/` の `npm run build`（`scripts/build-app.mjs`）が OS を見て作り分ける。Mac は `.app`・`.dmg`、Windows は `--bundles nsis`、Linux は `--bundles appimage,deb`。サーバーの単体実行化（`scripts/build-server.mjs`）は Windows では公式の Node の `.zip` を取ってきて（Windows 標準の `System32\tar.exe` で開く）`mado-server-x86_64-pc-windows-msvc.exe` を作る。Mac のカメラ（`scripts/build-camera.mjs`）は Mac 以外では何もしない。`build.rs` の Mac のカメラの部分は、作る先の OS（`CARGO_CFG_TARGET_OS`）が Mac のときだけ。
+- GitHub Actions（`.github/workflows/desktop.yml`）: `ci/win-linux` への push と手動（workflow_dispatch）で、`windows-latest` と `ubuntu-22.04` でビルドし、配布物を artifact（`mado-windows` / `mado-linux`）に上げる。`v*` のタグのときは、下書き（prerelease）のリリースに置く（公開は手で）。Mac は署名と Mac のカメラが要るので、手元の Mac で作る。
+- OS ごとの違い（コードは共通。`#[cfg(target_os = "macos")]` で分ける）:
+  - アプリのメニュー（Mado・編集・ウインドウ）は Mac だけ。Windows・Linux は窓にメニューの帯を付けず、操作はトレイのメニューから。
+  - メニューバーの経過時間の等幅数字（`NSStatusItem`）と Mac のカメラは Mac だけ。Windows・Linux のトレイの横の文字は `set_title`（出ない環境もある）。
+  - 録画ファイルの「表示」: Mac は `open -R`（「Finder で表示」）、Windows は `explorer /select,`（"Show in Explorer"）、Linux はフォルダーを `xdg-open` で開く（"Show"）。サーバーの `/api/reveal`（5 章）。
+  - ログイン時に起動: Mac は LaunchAgent、Windows はレジストリの Run、Linux は `~/.config/autostart/` の `.desktop`（`tauri-plugin-autostart`。AppImage から動いているときは `APPIMAGE` の場所を登録する。プラグインがそうする）。
+- 初回の警告（署名していないため）: Windows は SmartScreen の「Windows によって PC が保護されました」→「詳細情報」→「実行」。Linux の AppImage は実行権限を付ける（`chmod +x Mado_*.AppImage`）。`.deb` は `sudo apt install ./Mado_*.deb`。
+- 未確認（実機が無い）: Windows・Linux での起動・トレイ・Wi-Fi の自動検出（Windows はファイアウォールの許可のダイアログ）・USB（Apple Devices / usbmuxd）・映像の表示・ログイン時に起動・アンインストール。
 
 ### 6.2 署名
 - Mac アプリは、開発者の Mac では有料チームの **Developer ID Application** 証明書で署名する（公証はまだしない）。ID は環境変数 `APPLE_SIGNING_IDENTITY` か `desktop/Local.env`（Git 管理しない。例は `desktop/Local.env.example`）から渡し、`tauri.conf.json` には書かない。証明書が無い環境（ほかの人・CI）では ad-hoc 署名（`-`）でビルドする（`desktop/scripts/signing.mjs`）。
@@ -318,7 +327,7 @@ JSON メッセージ:
 - 画像: `MadoMacCamera.png`（設定ウィンドウ「この PC」の行と状態、ほかのアプリに映るもの、カメラの一覧）。
 - **ゴール**: OBS なしで、Zoom・Google Meet（Chrome / Safari）・FaceTime・Photo Booth・QuickTime のカメラの一覧に「Mado」が出て、選ぶとライブ映像が映る。Windows・Linux は今まで通り OBS（4a）。
 - 中身: `desktop/camera-extension/`（Swift、XcodeGen の `project.yml`）。CoreMediaIO Camera Extension（System Extension）。識別子 `im.yam.mado.desktop.camera`、カメラの名前「Mado」（デバイス・ストリームの ID は固定の UUID。アプリが選んだカメラを覚えられるように）。使うのは Apple 標準だけ（CoreMediaIO / VideoToolbox / CoreImage / Network、マークを描く CoreGraphics）。対象は macOS 12.3 以上。
-  - ほかのアプリがカメラを使い始めたとき（`startStream`）だけ `ws://127.0.0.1:8080/ws` に `hello {role:'vcam'}` でつなぎ、ビューアーと同じライブ映像（0x03、H.264）と `server` メッセージを受け取る。`stopStream` で切る。つながらなければ 1 秒ごとにつなぎ直す。Mado の画面の中でデコードした映像を渡す作りにはしない（Mado の画面を閉じていても使えるように）。
+  - ほかのアプリがカメラを使い始めたとき（`startStream`）だけ `ws://127.0.0.1:8080/ws` に `hello {role:'vcam'}` でつなぎ、ビューアーと同じライブ映像（0x03、H.264）と `server` メッセージを受け取る。`stopStream` で切る。つながらなければ 1 秒ごとにつなぎ直す。つながっているあいだは 2 秒ごとに `ping` を送り（サーバーは `pong`。古い版のサーバーにもある）、6 秒なにも届かない・相手が TCP を閉じた（close が来ない）ときも切れたとみなしてつなぎ直す（サーバーが落ちた・入れ替わったのにマークのまま止まらないように）。キーフレームを待っているあいだは 1 秒ごとに `keyframe` を送り、iPhone がつながり直した（`cameraConnected` が true になった）ときもすぐ送る。サーバーは iPhone が切れたらビューアー・Mac のカメラの全部をキーフレーム待ちに戻し、preview の接続を張り直したら（映像を受け取る相手がいれば）キーフレームを頼む。拡張とサーバーの版がずれても使うのは `hello`・`server.cameraConnected`・0x03・`keyframe`・`ping` だけ（前からあるもの）なので映る。Mado の画面の中でデコードした映像を渡す作りにはしない（Mado の画面を閉じていても使えるように）。
   - `VTDecompressionSession`（同期・RealTime）でデコードし、`VTPixelTransferSession`（Letterbox）で出力の大きさの BGRA にする。デコードに失敗したら `keyframe` を送り、次のキーフレームまで捨てる。
   - 出力の形式: 16:9 の **1920×1080（既定）** と 1280×720 の 2 つ。どちらも 1 つの形式で **30fps と 60fps** を選べる（`minFrameDuration` = 1/60、`maxFrameDuration` = 1/30、`validFrameDurations` = [1/60, 1/30]）。既定は 1080p・30fps（ビデオ通話のアプリは 30 で受けるため）。アプリが `activeFormatIndex`（大きさ）や `frameDuration`（fps。45fps より速ければ 60、それ以外は 30）を変えてきたら、出す大きさと間隔を切り替える。ライブ映像が 30fps のときに 60 を選ばれたら、同じフレームを 2 回ずつ出す。
     - 以前（2026-12-01 まで）は大きさと fps の組み合わせごとに形式を 3 つ並べていたが、同じ大きさで fps だけ違う形式は AVFoundation から両方 30fps に見え（`videoSupportedFrameRateRanges` が 30〜30）、OBS で 60 を選べなかった。

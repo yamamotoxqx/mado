@@ -9,14 +9,15 @@ fn main() {
         .unwrap_or("")
         .to_string();
     println!("cargo:rustc-env=MADO_BUILD={build}");
-    #[cfg(target_os = "macos")]
-    build_sysext();
+    // 作る先が Mac のときだけ (build.rs の cfg(target_os) はビルドする PC の OS なので、作る先は環境変数で見る)
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        build_sysext();
+    }
     tauri_build::build()
 }
 
 /// Mac のカメラを入れる・外す小さな Swift のライブラリ (sysext/SystemExtension.swift) を静的ライブラリにしてリンクする。
 /// Swift のランタイムは macOS 12 以降は OS に入っている (/usr/lib/swift) ので同梱しない
-#[cfg(target_os = "macos")]
 fn build_sysext() {
     use std::path::PathBuf;
     use std::process::Command;

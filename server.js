@@ -1091,7 +1091,7 @@ const native = {
     if (!this.connected || !this.target || this.pws) return;
     const ws = nativeWs(this.target, 32 * 1024 * 1024);
     this.pws = ws;
-    ws.on('open', () => ws.send(JSON.stringify({ type: 'channel', name: 'preview' })));
+    ws.on('open', () => { ws.send(JSON.stringify({ type: 'channel', name: 'preview' })); if (streamCount() > 0) { this.lastKeyReq = 0; this.requestKeyframe(); } });
     ws.on('message', (data, isBinary) => { if (isBinary) this.onPreview(ws, Buffer.isBuffer(data) ? data : Buffer.concat(data)); });
     ws.on('error', () => {});
     ws.on('close', () => {
@@ -1113,6 +1113,8 @@ const native = {
     clearInterval(this.pingTimer); this.pingTimer = null;
     this.closePreview();
     this.status = null;
+    // つながり直した iPhone の映像は、ビューアー・Mac のカメラともキーフレームから渡す (前の映像の続きは使えない)
+    for (const c of clients.values()) if (STREAM_ROLES.includes(c.role)) c.needKey = true;
     for (const rec of this.parts.values()) {
       if (rec.closed) continue;
       if (was && rec.log) { logEvents(rec, [{ type: 'connection', state: 'lost', by: 'pc', at: Date.now() }]); rec.lostAt = Date.now(); }

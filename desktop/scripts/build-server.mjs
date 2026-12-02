@@ -6,7 +6,7 @@
 //
 // 埋め込む Node は nodejs.org の公式ビルドを使う。Homebrew の node は /opt/homebrew のライブラリに
 // 動的リンクしているので、Homebrew の無い Mac では動かない。
-//   NODE_SEA_BIN=/path/to/node で指定。無ければ build/node/ に公式ビルドを取ってくる (SHASUMS256 で検証)
+//   NODE_SEA_BIN=/path/to/node で指定。無ければ build/node/ に公式ビルドを取ってくる (SHASUMS256 で検証。Mac・Linux は .tar.gz、Windows は .zip)
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -84,15 +84,16 @@ console.log(`単体実行ファイル: ${path.relative(DESKTOP, dest)} (Node ${v
 
 // nodejs.org の公式ビルドを取ってきて、SHASUMS256.txt で確かめる (一度取れば build/node/ を使い回す)
 async function officialNode() {
-  const plat = { darwin: 'darwin', linux: 'linux' }[process.platform];
-  if (!plat) throw new Error('この OS では NODE_SEA_BIN で node.exe を指定してください');
+  const plat = { darwin: 'darwin', linux: 'linux', win32: 'win' }[process.platform];
+  if (!plat) throw new Error(`この OS (${process.platform}) では NODE_SEA_BIN で node を指定してください`);
+  const win = process.platform === 'win32';
   const name = `node-v${NODE_VERSION}-${plat}-${process.arch}`;
   const dir = path.join(OUT, 'node', name);
-  const bin = path.join(dir, 'bin', 'node');
+  const bin = win ? path.join(dir, 'node.exe') : path.join(dir, 'bin', 'node');
   if (fs.existsSync(bin)) return bin;
 
   const base = `https://nodejs.org/dist/v${NODE_VERSION}/`;
-  const tarName = `${name}.tar.gz`;
+  const tarName = win ? `${name}.zip` : `${name}.tar.gz`;   // Windows は zip だけ
   console.log(`公式の Node を取得: ${base}${tarName}`);
   const sums = await (await fetchOk(base + 'SHASUMS256.txt')).text();
   const want = sums.split('\n').find(l => l.endsWith('  ' + tarName))?.split(/\s+/)[0];
@@ -105,8 +106,17 @@ async function officialNode() {
   fs.mkdirSync(parent, { recursive: true });
   const tgz = path.join(parent, tarName);
   fs.writeFileSync(tgz, buf);
-  execFileSync('tar', ['-xzf', tgz, '-C', parent], { stdio: 'inherit' });
+  if (win) {
+    // Windows 標準の bsdtar (System32\tar.exe。zip も開ける) で展開する。
+    //   PATH の tar だと Git の GNU tar (zip を開けない) を拾うことがあるので、SystemRoot からの絶対パスで呼ぶ。
+    //   powershell の Expand-Archive は、pwsh 7 から呼ぶと PSModulePath を引き継いで 7 用の Archive モジュールを読み、失敗する
+    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    execFileSync(tar, ['-xf', tgz, '-C', parent], { stdio: 'inherit' });
+  } else {
+    execFileSync('tar', ['-xzf', tgz, '-C', parent], { stdio: 'inherit' });
+  }
   fs.rmSync(tgz);
+  if (!fs.existsSync(bin)) throw new Error(`${tarName} を展開しましたが ${bin} がありません (展開に失敗した可能性)`);
   return bin;
 }
 
