@@ -316,7 +316,6 @@
 | 自動切替 | Auto |
 | 自撮り | Selfie |
 | 解像度 | Resolution |
-| 言語 | Language |
 | 設定 | Settings |
 | 設定でカメラをオンにしてください。 | Turn on Camera in Settings. |
 | 設定を開く | Open Settings |

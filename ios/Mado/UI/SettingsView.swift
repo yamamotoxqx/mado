@@ -104,8 +104,6 @@ struct SettingsSheet: View {
                 // 使い方
                 linkRow(icon: "questionmark.circle", title: String(localized: "使い方")) { showGuide = true }
                     .padding(.top, 12)
-                // 言語 (iOS の設定の Mado のページで変える。アプリの中には選択を作らない。SPEC 9.1)
-                linkRow(icon: "globe", title: String(localized: "言語"), trailing: currentLanguageName, external: true) { model.openSettings() }
                 // フィードバック (フォームが未設定のあいだは出さない。アプリの中の Safari で開く。SPEC 9.3)
                 if let url = model.feedbackURL {
                     linkRow(icon: "bubble.left", title: String(localized: "フィードバックを送る")) { safariURL = IdentifiedURL(url: url) }
@@ -176,21 +174,14 @@ struct SettingsSheet: View {
         return l
     }
 
-    /// 今アプリが使っている言語の名前 (日本語 / English)
-    private var currentLanguageName: String {
-        let code = Bundle.main.preferredLocalizations.first ?? "ja"
-        return Locale(identifier: code).localizedString(forLanguageCode: code)?.capitalized(with: Locale(identifier: code)) ?? code
-    }
-
-    /// 押すと画面を開く 1 行 (使い方・言語など)
-    private func linkRow(icon: String, title: String, trailing: String? = nil, external: Bool = false, action: @escaping () -> Void) -> some View {
+    /// 押すと画面を開く 1 行 (使い方・フィードバック)
+    private func linkRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 18, weight: .medium))
                 Text(title).font(.system(size: 16, weight: .bold))
                 Spacer()
-                if let trailing { Text(trailing).font(.system(size: 15)).foregroundStyle(Theme.muted) }
-                Image(systemName: external ? "arrow.up.forward" : "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.muted)
             }
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 20).frame(height: 56)

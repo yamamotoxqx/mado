@@ -417,12 +417,14 @@ JSON メッセージ:
 
 ### 8.3 設定
 - 使うカメラ（自動切替も含めた全部、0.5× などの説明つき。ラジオ）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、ライブ映像の画質（セグメント）、この iPhone の名前（任意。3.5）、使い方。
+- その下に「フィードバックを送る」（フォームが決まっているときだけ。9.3）と「Mado について」（9.2）。
+- 言語の行は置かない（言語は iOS の設定アプリの「設定 → Mado → 言語」で変える。9.1）。
 - 録画の設定は PC と共有。録画中は変更不可。
 
 ### 8.4 使い方
 - 上で PC の種類（Mac / Windows / Linux）を選ぶと手順の文言が変わる。初期値は前回選んだもの。
 - PC の準備: ① PC に Mado を入れる ② 開く（初回の警告の越え方を OS 別に。6.2）③ iPhone とつなぐ（Windows は Apple Devices、Linux は usbmuxd が要る）。
-- 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。**URL は `Links.download`（`ios/Mado/UI/GuideViews.swift`）の仮の値**。配布ページができたら差し替える（TODO）。
+- 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。**URL は `Links.download`（`ios/Mado/Util/Links.swift`）の仮の値**。配布ページができたら差し替える（TODO）。
 - Webカメラにする: Mac なら、Zoom などのカメラで「Mado」を選ぶだけ（Mado サーバーの設定 →「この PC」で入れる。6.3）。Windows・Linux は OBS のブラウザソースに Mado サーバーの URL → 仮想カメラ開始。
 
 ## 9. PC ビューアー（public/viewer.*）
@@ -469,7 +471,7 @@ JSON メッセージ:
   - カメラの名前（超広角など）は iPhone が送る `label` ではなく、ID からこの画面の言語で出す（`cam.<id>`）。iPhone と PC の言語が違ってもそろう。
   - 文言の置き場所: ビューアー・設定は `public/strings.js`（ja と en のキーは同じ。`npm run test:strings` が確かめる）、Mac アプリのメニュー・ダイアログ・メニューバーの文字は `desktop/src-tauri/src/main.rs` の `i18n` の表（OS の言語は Mac は `defaults read -g AppleLanguages`、Windows は `HKCU\Control Panel\International` の `LocaleName`、Linux は `LANG` など）。ローカルネットワークの許可の説明は `src-tauri/locales/*.lproj/InfoPlist.strings`（Info.plist に `CFBundleLocalizations` ja / en）。起動中の画面（`desktop/ui/index.html`）は WebView の言語。
   - 設定ウィンドウは `?tab=rec|live|pc` で開くタブを決められる。
-- **iPhone（Mado クライアント）**: iOS の言語に従う。アプリの中には言語の選択を作らない（iOS の「設定 → Mado → 言語」で変えられる）。設定画面の下に「言語」の行（今の言語の名前）を置き、押すと iOS の設定の Mado のページを開く（`UIApplication.openSettingsURLString`）。
+- **iPhone（Mado クライアント）**: iOS の言語に従う。言語は iOS の設定アプリ（設定 → Mado → 言語）だけで変える。アプリの中（設定画面を含む）には言語の選択も、iOS の設定へ飛ぶ「言語」の行も置かない。
   - String Catalog: `ios/Mado/Localizable.xcstrings`（元の言語は日本語。日本語の文字をそのままキーにする）と `ios/Mado/InfoPlist.xcstrings`（カメラ・マイク・ローカルネットワークの説明）。`Text` に変数で渡す文字は `String(localized:)`。`project.yml` は `developmentLanguage: ja`（knownRegions に en が入る）。
   - DEBUG ビルドの起動引数 `-madoScreen welcome|permission|denied|connect|guide|camera|settings` でその画面を直接出せる（`-AppleLanguages "(en)"` と合わせてスクリーンショット用）。
 - 訳さないもの: Mado、iPhone、USB、Wi-Fi、OBS、解像度と fps の表記（1080p60 など）、ファイル名、コードのコメント、ログ、撮影情報の .json のキー。Mac のカメラの名前「Mado」もそのまま。
