@@ -107,13 +107,16 @@ async function officialNode() {
   const tgz = path.join(parent, tarName);
   fs.writeFileSync(tgz, buf);
   if (win) {
-    // Git の tar (GNU) は zip を開けないので PowerShell で
-    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-      `Expand-Archive -LiteralPath '${tgz}' -DestinationPath '${parent}' -Force`], { stdio: 'inherit' });
+    // Windows 標準の bsdtar (System32\tar.exe。zip も開ける) で展開する。
+    //   PATH の tar だと Git の GNU tar (zip を開けない) を拾うことがあるので、SystemRoot からの絶対パスで呼ぶ。
+    //   powershell の Expand-Archive は、pwsh 7 から呼ぶと PSModulePath を引き継いで 7 用の Archive モジュールを読み、失敗する
+    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    execFileSync(tar, ['-xf', tgz, '-C', parent], { stdio: 'inherit' });
   } else {
     execFileSync('tar', ['-xzf', tgz, '-C', parent], { stdio: 'inherit' });
   }
   fs.rmSync(tgz);
+  if (!fs.existsSync(bin)) throw new Error(`${tarName} を展開しましたが ${bin} がありません (展開に失敗した可能性)`);
   return bin;
 }
 

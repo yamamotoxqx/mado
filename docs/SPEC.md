@@ -295,7 +295,7 @@ JSON メッセージ:
 
 - **Mac が正式、Windows・Linux はベータ**（2026-12-02 から下ごしらえ。実機の Windows・Linux では動かしていない）。Mac のカメラ（6.3）は Mac だけ。
 - Wi-Fi・有線 LAN だけで使うなら、どの OS でも追加のソフトは要らない。
-- ビルド: `desktop/` の `npm run build`（`scripts/build-app.mjs`）が OS を見て作り分ける。Mac は `.app`・`.dmg`、Windows は `--bundles nsis`、Linux は `--bundles appimage,deb`。サーバーの単体実行化（`scripts/build-server.mjs`）は Windows では公式の Node の `.zip` を取ってきて（PowerShell の `Expand-Archive` で開く）`mado-server-x86_64-pc-windows-msvc.exe` を作る。Mac のカメラ（`scripts/build-camera.mjs`）は Mac 以外では何もしない。`build.rs` の Mac のカメラの部分は、作る先の OS（`CARGO_CFG_TARGET_OS`）が Mac のときだけ。
+- ビルド: `desktop/` の `npm run build`（`scripts/build-app.mjs`）が OS を見て作り分ける。Mac は `.app`・`.dmg`、Windows は `--bundles nsis`、Linux は `--bundles appimage,deb`。サーバーの単体実行化（`scripts/build-server.mjs`）は Windows では公式の Node の `.zip` を取ってきて（Windows 標準の `System32\tar.exe` で開く）`mado-server-x86_64-pc-windows-msvc.exe` を作る。Mac のカメラ（`scripts/build-camera.mjs`）は Mac 以外では何もしない。`build.rs` の Mac のカメラの部分は、作る先の OS（`CARGO_CFG_TARGET_OS`）が Mac のときだけ。
 - GitHub Actions（`.github/workflows/desktop.yml`）: `ci/win-linux` への push と手動（workflow_dispatch）で、`windows-latest` と `ubuntu-22.04` でビルドし、配布物を artifact（`mado-windows` / `mado-linux`）に上げる。`v*` のタグのときは、下書き（prerelease）のリリースに置く（公開は手で）。Mac は署名と Mac のカメラが要るので、手元の Mac で作る。
 - OS ごとの違い（コードは共通。`#[cfg(target_os = "macos")]` で分ける）:
   - アプリのメニュー（Mado・編集・ウインドウ）は Mac だけ。Windows・Linux は窓にメニューの帯を付けず、操作はトレイのメニューから。
