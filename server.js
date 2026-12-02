@@ -58,14 +58,19 @@ function saveAppPrefs(patch) {
 }
 // PC アプリが渡す OS の言語 (ja / en)。無ければ (npm start) ja
 const OS_LANG = ['ja', 'en'].includes(process.env.MADO_OS_LANG) ? process.env.MADO_OS_LANG : '';
-// バージョン (SPEC 9.2)。出どころは desktop/src-tauri/tauri.conf.json の version と bundle.macOS.bundleVersion だけ。
-// PC アプリは環境変数で渡す。npm start のときは tauri.conf.json を読む (無ければ package.json の version)
+// バージョン (SPEC 9.2)。version は desktop/src-tauri/tauri.conf.json の version。ビルド番号は git のコミット数 (自動で増える)。
+// PC アプリは環境変数で渡す。npm start のときは tauri.conf.json と git を読む (git が無ければ bundle.macOS.bundleVersion)
 const { version: APP_VERSION, build: APP_BUILD } = (() => {
   if (process.env.MADO_VERSION) return { version: process.env.MADO_VERSION, build: process.env.MADO_BUILD || '' };
+  let git = '';
+  try {
+    const r = spawnSync('git', ['rev-list', '--count', 'HEAD'], { cwd: ROOT, encoding: 'utf8' });
+    if (r.status === 0 && /^\d+$/.test(r.stdout.trim())) git = r.stdout.trim();
+  } catch { /* git が無い */ }
   try {
     const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'));
-    return { version: c.version, build: (c.bundle && c.bundle.macOS && c.bundle.macOS.bundleVersion) || '' };
-  } catch { return { version: require('./package.json').version, build: '' }; }
+    return { version: c.version, build: git || (c.bundle && c.bundle.macOS && c.bundle.macOS.bundleVersion) || '' };
+  } catch { return { version: require('./package.json').version, build: git }; }
 })();
 /** PC アプリ (メニュー・ダイアログ・/api/app の文言) の言語 */
 function appLang() { return LANG_SETTING !== 'auto' ? LANG_SETTING : (OS_LANG || 'ja'); }
@@ -238,6 +243,26 @@ async function mp4Duration(file, mtime) {
   return duration;
 }
 
+// 撮影の記録 (.json) から一覧に要るものだけ: 長さ・前のファイル・抜けた時間 (秒)
+const jsonMetaCache = new Map(); // path -> { mtime, meta }
+async function jsonMeta(file) {
+  const st = await fsp.stat(file).catch(() => null);
+  if (!st) return {};
+  const c = jsonMetaCache.get(file);
+  if (c && c.mtime === st.mtimeMs) return c.meta;
+  let meta = {};
+  try {
+    const j = JSON.parse(await fsp.readFile(file, 'utf8'));
+    meta = {
+      duration: j.duration > 0 ? j.duration : null,
+      previousFile: typeof j.previousFile === 'string' ? j.previousFile : null,
+      gapSeconds: Number.isFinite(j.gapSeconds) ? j.gapSeconds : null,
+    };
+  } catch { /* noop */ }
+  jsonMetaCache.set(file, { mtime: st.mtimeMs, meta });
+  return meta;
+}
+
 async function listRecordings() {
   const names = await fsp.readdir(REC_DIR).catch(() => []);
   const set = new Set(names);
@@ -250,11 +275,10 @@ async function listRecordings() {
     const active = [...recordings.values()].some(r => r.fileName === name && !r.closed);
     const base = name.replace(/\.[^.]+$/, '');
     const json = set.has(base + '.json') ? base + '.json' : null;
+    const jm = json ? await jsonMeta(path.join(REC_DIR, json)) : {};
     let duration = active ? null : await mp4Duration(file, st.mtimeMs);
-    if (duration === null && json && !active) {
-      try { const j = JSON.parse(await fsp.readFile(path.join(REC_DIR, json), 'utf8')); if (j.duration > 0) duration = j.duration; } catch { /* noop */ }
-    }
-    items.push({ name, size: st.size, mtime: st.mtimeMs, active, json, duration });
+    if (duration === null && !active && jm.duration) duration = jm.duration;
+    items.push({ name, size: st.size, mtime: st.mtimeMs, active, json, duration, previousFile: jm.previousFile || null, gapSeconds: jm.gapSeconds ?? null });
   }
   items.sort((a, b) => b.mtime - a.mtime);
   return items;
@@ -546,6 +570,8 @@ wssMain.on('connection', (ws, req) => {
       }
       case 'record': { // ビューアー → iPhone アプリ
         const action = msg.action === 'stop' ? 'stop' : 'start';
+        // 録画中に切れた: PC に届いた分でファイルを閉じる (あとから届いた残りは前のファイルにつなぐ。SPEC 5「録画の保存」)
+        if (!native.connected && action === 'stop' && native.stopWhileLost()) break;
         if (!native.connected) return sendTo(ws, { type: 'error', key: 'err.notConnected', message: 'iPhone がつながっていません' });
         native.send({ type: 'record', action });
         break;
@@ -598,6 +624,7 @@ function uniqueName(base, ext) {
 function createRecording(recId, meta = {}, resume = null) {
   if (resume) {
     const fileName = path.basename(resume.filePath);
+    cancelRemuxLater(resume.filePath);
     const rec = {
       recId, fileName, filePath: resume.filePath, meta, nextSeq: 0, bytes: resume.size, closed: false, orphanTimer: null,
       stream: fs.createWriteStream(resume.filePath, { flags: 'r+', start: resume.size }),
@@ -608,10 +635,11 @@ function createRecording(recId, meta = {}, resume = null) {
     return rec;
   }
   const ext = ['mp4', 'mov'].includes(meta.ext) ? meta.ext : 'mp4';
-  const parts = [stamp(meta.startedAt ? new Date(meta.startedAt) : new Date())];
+  // 同じ録画の 2 つめ以降の part は、1 本目と同じ時刻で始めて末尾に -2, -3 … (前の録画の続きと分かるように。SPEC 5)
+  const parts = [meta.baseStamp || stamp(meta.startedAt ? new Date(meta.startedAt) : new Date())];
   if (meta.width && meta.height) parts.push(`${meta.width | 0}x${meta.height | 0}`);
   if (meta.fps) parts.push(`${Math.round(meta.fps)}fps`);
-  if (meta.segment && meta.segment > 1) parts.push(`part${meta.segment | 0}`);
+  if (meta.segment && meta.segment > 1) parts[parts.length - 1] += `-${meta.segment | 0}`;
   if (meta.label) parts.push(safePart(meta.label, 24));
   const fileName = uniqueName(parts.filter(Boolean).join('_'), ext);
   const filePath = path.join(REC_DIR, fileName);
@@ -625,7 +653,8 @@ function createRecording(recId, meta = {}, resume = null) {
   return rec;
 }
 
-function finalizeRecording(rec, reason) {
+// keepFmp4: 再 mux せず fMP4 のまま閉じる (iPhone から残りが来たら後ろに足せるように)。しばらく続きが来なければ整える (remuxLater)
+function finalizeRecording(rec, reason, { keepFmp4 = false } = {}) {
   if (rec.closed) return;
   rec.closed = true;
   clearTimeout(rec.orphanTimer);
@@ -633,14 +662,39 @@ function finalizeRecording(rec, reason) {
     const mb = (rec.bytes / 1048576).toFixed(1);
     console.log(`■ 録画終了 ${rec.fileName}  ${mb} MB  (${reason})`);
     let remuxed = false;
-    if (FFMPEG && rec.bytes > 0 && !shuttingDown) remuxed = await remux(rec).then(() => true, e => { console.warn('再mux失敗 (元ファイルはそのまま):', e.message); return false; });
-    // 再 mux したファイルは fMP4 ではなくなるので、もう続きを足せない。iPhone が録画を終えた (rec-end) ときも続きは来ない
-    if (rec.resumeKey && (remuxed || rec.ended)) resume.forget(rec.resumeKey);
+    if (FFMPEG && rec.bytes > 0 && !shuttingDown && !keepFmp4) remuxed = await remux(rec).then(() => true, e => { console.warn('再mux失敗 (元ファイルはそのまま):', e.message); return false; });
+    // 再 mux したファイルは fMP4 ではなくなるので、もう続きを足せない。
+    // iPhone が録画を終えた (rec-end) ときも続きは来ない。送り直されたら重複として ack だけ返すために「終わった」とだけ覚える
+    if (rec.resumeKey && rec.ended) resume.markEnded(rec.resumeKey);
+    else if (rec.resumeKey && remuxed) resume.forget(rec.resumeKey);
     rec.done = true;
     if (rec.onFinalized) { try { rec.onFinalized(); } catch (e) { console.warn(e.message); } }
+    if (keepFmp4 && FFMPEG && rec.bytes > 0 && !shuttingDown) remuxLater(rec);
     broadcastViewers({ type: 'recordings-changed' });
+    broadcastViewers(serverState());
     setTimeout(() => recordings.delete(rec.recId), 60e3);
   });
+}
+
+// PC で止めたあと、続きが来ないまま時間がたったら整える (faststart と撮影情報)。そのあとに続きが来たら cont の別ファイルになる
+const DEFERRED_REMUX_MS = parseInt(process.env.MADO_DEFERRED_REMUX_MS || String(10 * 60e3), 10);
+const deferredRemux = new Map(); // filePath -> timer
+function remuxLater(rec) {
+  clearTimeout(deferredRemux.get(rec.filePath));
+  deferredRemux.set(rec.filePath, setTimeout(async () => {
+    deferredRemux.delete(rec.filePath);
+    if ([...recordings.values()].some(r => r.filePath === rec.filePath && !r.done)) return;   // 続きを足している
+    const ok = await remux(rec).then(() => true, e => { console.warn('再mux失敗 (元ファイルはそのまま):', e.message); return false; });
+    if (ok) {
+      console.log(`  ${rec.fileName}: 続きが来ないので整えました (再 mux)`);
+      if (rec.resumeKey) resume.forget(rec.resumeKey);
+      broadcastViewers({ type: 'recordings-changed' });
+    }
+  }, DEFERRED_REMUX_MS));
+}
+function cancelRemuxLater(filePath) {
+  clearTimeout(deferredRemux.get(filePath));
+  deferredRemux.delete(filePath);
 }
 
 // iPhone から届くのは断片化 MP4 (fMP4) なので、ストリームコピーで整える (無劣化・高速。faststart と撮影情報)
@@ -814,7 +868,8 @@ const resume = {
     this.map = {};
     const now = Date.now();
     for (const [k, e] of Object.entries(j && typeof j === 'object' ? j : {})) {
-      if (e && typeof e.file === 'string' && typeof e.initHash === 'string' && Number.isFinite(e.size) && now - (e.at || 0) < RESUME_KEEP_MS) this.map[k] = e;
+      if (!e || !(now - (e.at || 0) < RESUME_KEEP_MS)) continue;
+      if (e.ended === true || (typeof e.file === 'string' && typeof e.initHash === 'string' && Number.isFinite(e.size))) this.map[k] = e;
     }
     return this.map;
   },
@@ -837,10 +892,16 @@ const resume = {
     delete this.map[key];
     this.save();
   },
+  // iPhone が終えた (rec-end まで全部届いて確定した) part。ack が届かずに送り直されても、重複として ack だけ返す
+  markEnded(key) {
+    this.load()[key] = { ended: true, at: Date.now() };
+    this.save();
+  },
+  isEnded(key) { const e = this.load()[key]; return !!(e && e.ended); },
   // つなげるなら {filePath, size, nextSeq}、つなげないなら {reason}。覚え書きが無ければ null
   check(key, initPayload, initHash) {
     const e = this.load()[key];
-    if (!e) return null;
+    if (!e || e.ended) return null;
     if (e.initHash !== initHash) return { reason: '初期化部分 (ftyp/moov) が前と違う (画質・向きなど)' };
     if (path.dirname(e.file) !== REC_DIR) return { reason: '保存先が変わった' };
     let st; try { st = fs.statSync(e.file); } catch { return { reason: '前のファイルが無い' }; }
@@ -857,6 +918,24 @@ const resume = {
     return { filePath: e.file, size: e.size, nextSeq: Number.isInteger(e.nextSeq) ? e.nextSeq : null };
   },
 };
+
+// part の撮り始め (iPhone の時刻 ms)。info.startedAt (ミリ秒) が無い古い iPhone アプリは createdAt (秒まで)
+function partStart(info) {
+  if (!info) return null;
+  if (Number.isFinite(info.startedAt) && info.startedAt > 0) return info.startedAt;
+  const t = Date.parse(info.createdAt || '');
+  return Number.isFinite(t) ? t : null;
+}
+// part の撮り終わり (iPhone の時刻 ms): 撮り始め + 長さ (rec-end の duration)。無ければ記録の最後の時刻
+function partEnd(rec) {
+  const l = rec.log;
+  if (!l) return null;
+  const s = partStart(l.info);
+  if (s && l.duration > 0) return s + l.duration * 1000;
+  let last = null;
+  for (const e of l.events || []) if (Number.isFinite(e.at) && e.by !== 'pc' && (last === null || e.at > last)) last = e.at;
+  return last;
+}
 
 function readLog(jsonPath) {
   try { const j = JSON.parse(fs.readFileSync(jsonPath, 'utf8')); return j && Array.isArray(j.events) ? j : null; } catch { return null; }
@@ -886,6 +965,7 @@ const native = {
   browser: null,      // mDNS で同じネットワークの iPhone を探す (mdns.js)
   found: [],          // 見つかった iPhone [{id, name, ip, port}]
   known: new Map(),   // 一度つないだ iPhone: id -> {id, name}。data/native.json に保存
+  pendingStop: new Set(), // つながっていないあいだに PC で止めた録画の recId (つながり直したら iPhone でも止める)
 
   info() {
     const h = this.hello || {};
@@ -1230,7 +1310,34 @@ const native = {
       total += rec.bytes;
       if (!best || rec.native.part > best.native.part) best = rec;
     }
-    return best ? { recId: id, fileName: best.fileName, bytes: best.bytes, totalBytes: total, part: best.native.part, closed: best.closed } : null;
+    return best ? {
+      recId: id, fileName: best.fileName, bytes: best.bytes, totalBytes: total, part: best.native.part, closed: best.closed,
+      gapSeconds: best.log && Number.isFinite(best.log.gapSeconds) ? best.log.gapSeconds : null,
+    } : null;
+  },
+
+  // 同じ録画の、この part より前でいちばん新しいファイル
+  prevPart(recId, part) {
+    let prev = null;
+    for (const r of this.parts.values()) {
+      if (r.native.recId !== recId || r.native.part >= part) continue;
+      if (!prev || r.native.part > prev.native.part || (r.native.part === prev.native.part && r.order > prev.order)) prev = r;
+    }
+    return prev;
+  },
+
+  // 録画中に切れたまま PC で「録画を止める」: 届いた分でファイルを閉じる。
+  // fMP4 のまま閉じるので、あとから iPhone が残りを送ってきたら前のファイルの後ろに足せる (続きが来なければ remuxLater で整える)。
+  // iPhone がまだ録画していたら、つながり直したときに止める (pendingStop)。閉じるものが無ければ false
+  stopWhileLost() {
+    const open = [...this.parts.values()].filter(r => !r.closed);
+    if (!open.length) return false;
+    for (const rec of open) {
+      this.pendingStop.add(rec.native.recId);
+      if (rec.log) logEvents(rec, [{ type: 'stopped', by: 'pc', connected: false, at: Date.now() }]);
+      finalizeRecording(rec, 'つながっていないあいだに PC で停止。届いた分で閉じる', { keepFmp4: true });
+    }
+    return true;
   },
 
   onJson(msg) {
@@ -1247,6 +1354,15 @@ const native = {
       }
       case 'status':
         this.status = msg;
+        // つながっていないあいだに PC で止めた録画を、iPhone がまだ続けていたら止める (つながり直して最初の状態で判断)
+        if (this.pendingStop.size) {
+          const r = msg.recording;
+          if (r && this.pendingStop.has(r.recId)) {
+            console.log(`◎ つながっていないあいだに PC で止めた録画 (${r.recId}) を iPhone でも止めます`);
+            this.send({ type: 'record', action: 'stop' });
+          }
+          this.pendingStop.clear();
+        }
         broadcastViewers({ type: 'native-status', status: msg, rec: this.recInfo() });
         break;
       case 'config': { // iPhone 側で設定を変えた / PC の設定を当てた結果
@@ -1304,6 +1420,12 @@ const native = {
       if (h.recovered) rec.allowGaps = true;
       return this.send({ type: 'ack', recId: h.recId, part, init: true });
     }
+    // rec-end まで届いて確定した part の送り直し (確定の ack が iPhone に届く前に切れた・アプリが閉じられた)。
+    // 中身は全部ファイルにあるので、別のファイルは作らず ack だけ返す (セグメント・rec-end も同じ)
+    if ((rec && rec.ended) || resume.isEnded(key)) {
+      console.log(`  ${h.recId} part${part}: 確定済みの part が送り直されました。重複として ack だけ返します`);
+      return this.send({ type: 'ack', recId: h.recId, part, init: true });
+    }
     // 初めて / 確定済みの part に init が来たら (サーバー再起動・長時間切断の続き): 同じ録画の前のファイルにつなげるなら後ろに足す。
     // つなげなければ新しいファイル (前のファイルがあると分かっているときは 'cont')
     const initHash = crypto.createHash('sha256').update(payload).digest('hex');
@@ -1315,12 +1437,21 @@ const native = {
     if (r && r.reason) console.warn(`  ${h.recId} part${part}: 続きを前のファイルにつなげないので別のファイルにします (${r.reason})`);
     const join = r && r.filePath ? r : null;
     const continued = !!rec || !!r;
+    const info = h.info && typeof h.info === 'object' ? h.info : null;
+    // 同じ録画の前の part (中断などで区切られた)。名前をそろえ、あいだに撮れていない時間がどれだけあるかを記録に残す
+    const prev = part > 1 && !join ? this.prevPart(h.recId, part) : null;
+    const startedAt = partStart(info);
+    const prevEnd = prev ? partEnd(prev) : null;
+    const gapSeconds = startedAt && prevEnd ? Math.max(0, Math.round((startedAt - prevEnd) / 100) / 10) : null;
     const meta = {
       ext: 'mp4', width: h.width, height: h.height, fps: h.fps, segment: part,
       label: continued && !join ? 'cont' : '', mimeType: h.mime || 'video/mp4',
+      baseStamp: part > 1 ? (prev && (/^\d{8}-\d{6}/.exec(prev.fileName) || [])[0]) || (/^(\d{8}-\d{6})/.exec(h.recId) || [])[1] : undefined,
     };
     rec = createRecording(`native-${++this.counter}-${key}`, meta, join);
+    rec.order = this.counter;
     rec.native = { recId: h.recId, part };
+    if (part > 1 && !join) console.log(`  前のファイル: ${prev ? prev.fileName : '(不明)'}  抜けた時間: ${gapSeconds === null ? '不明' : `${gapSeconds} 秒`}`);
     rec.nextSeq = join ? join.nextSeq : null; // 最初に来た seq から受け付ける (つなぐときは前のファイルの続きから。それより前は重複)
     rec.allowGaps = !!h.recovered; // アプリが落ちて iPhone 側で欠けた part は飛びを許す
     rec.resumeKey = key;
@@ -1328,7 +1459,6 @@ const native = {
     rec.written = join ? join.size : 0;
     rec.writtenSeq = rec.nextSeq;
     // 撮影情報: mp4 のメタデータ (再 mux 時) と同じ名前の .json
-    const info = h.info && typeof h.info === 'object' ? h.info : null;
     rec.metadata = nativeMetadata(info);
     rec.jsonPath = rec.filePath.replace(/\.mp4$/, '.json');
     const hello = this.hello || {};
@@ -1343,6 +1473,8 @@ const native = {
       app: 'Mado', format: 1, file: rec.fileName, recId: h.recId, part, continued, recovered: !!h.recovered,
       device: info && info.model || hello.device || hello.model || null, version: info && info.version || hello.version || null,
       info: info || { width: h.width, height: h.height, fps: h.fps }, receivedAt: new Date().toISOString(),
+      // 2 つめ以降の part: 前のファイルと、そのあいだの撮れていない時間 (秒。iPhone の時刻から。分からなければ null)
+      ...(part > 1 ? { previousFile: prev ? prev.fileName : null, gapSeconds } : {}),
       note: 't はこのファイルの先頭からの秒数、at は iPhone の時刻 (ミリ秒)。by:"pc" の項目は PC 側で記録したもの (t なし)',
       events: [],
     };
@@ -1368,7 +1500,11 @@ const native = {
     const rec = this.parts.get(key);
     const seq = h.seq;
     if (!Number.isInteger(seq) || seq < 0) return;
-    if (!rec || rec.closed) return; // init が来ていない (再接続時に init から送り直される)
+    if (!rec || rec.closed) {
+      // 確定済みの part の送り直しは重複なので ack だけ。それ以外は init が来ていない (再接続時に init から送り直される)
+      if ((rec && rec.ended) || resume.isEnded(key)) this.send({ type: 'ack', recId: h.recId, part, seq });
+      return;
+    }
     if (rec.nextSeq === null) rec.nextSeq = seq;
     if (seq < rec.nextSeq) return this.send({ type: 'ack', recId: h.recId, part, seq }); // 重複は捨てて ack だけ
     if (seq > rec.nextSeq) {

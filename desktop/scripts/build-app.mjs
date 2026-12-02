@@ -16,12 +16,20 @@ import { buildCamera, EXT_ID, APP_ID } from './build-camera.mjs';
 
 const DESKTOP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const id = signingIdentity();
-const env = { ...process.env, APPLE_SIGNING_IDENTITY: id };
+// ビルド番号 = git のコミット数 (SPEC 9.2)。Info.plist の CFBundleVersion と、メニュー・設定の足元に出す番号 (build.rs の MADO_BUILD) を同じにする
+const buildNumber = (() => {
+  const r = spawnSync('git', ['rev-list', '--count', 'HEAD'], { cwd: DESKTOP, encoding: 'utf8' });
+  const n = r.status === 0 ? r.stdout.trim() : '';
+  return /^\d+$/.test(n) ? n : JSON.parse(fs.readFileSync(path.join(DESKTOP, 'src-tauri', 'tauri.conf.json'), 'utf8')).bundle.macOS.bundleVersion;
+})();
+const env = { ...process.env, APPLE_SIGNING_IDENTITY: id, MADO_BUILD_NUMBER: buildNumber };
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit', cwd: DESKTOP, env });
 
+console.log(`ビルド番号: ${buildNumber} (git のコミット数)`);
 run(process.execPath, [path.join(DESKTOP, 'scripts', 'build-server.mjs')]);
 const camera = buildCamera();
-run(path.join(DESKTOP, 'node_modules', '.bin', 'tauri'), ['build', '--bundles', camera ? 'app' : 'app,dmg']);
+run(path.join(DESKTOP, 'node_modules', '.bin', 'tauri'), ['build', '--bundles', camera ? 'app' : 'app,dmg',
+  '--config', JSON.stringify({ bundle: { macOS: { bundleVersion: buildNumber } } })]);
 
 if (process.platform === 'darwin') {
   const BUNDLE = path.join(DESKTOP, 'src-tauri', 'target', 'release', 'bundle');
@@ -96,6 +104,7 @@ if (process.platform === 'darwin') {
   }
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
   console.log('  codesign --verify: OK');
+  console.log(`  ビルド番号: ${buildNumber}`);
   console.log(camera ? `  Mac のカメラ: 入れた (CFBundleVersion ${camera.version})` : '  Mac のカメラ: 入っていない');
   const dmgDir = path.join(BUNDLE, 'dmg');
   for (const f of fs.readdirSync(dmgDir).filter(n => n.endsWith('.dmg'))) console.log(`\n.dmg: ${path.join(dmgDir, f)}`);

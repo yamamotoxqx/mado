@@ -48,6 +48,7 @@
 | `rec.title` | 録画 | Recording |
 | `rec.writing` | 書き込み中 | Writing… |
 | `rec.saved` | 保存しました | Saved |
+| `rec.gap` | 途中で {n} 秒抜けています | {n} s missing before this file |
 | `rec.reveal` | 表示 | Show |
 | `rec.none` | まだありません。 | Nothing yet. |
 | `rec.got` | PCに届いた分 | Received |

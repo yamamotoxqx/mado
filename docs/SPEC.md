@@ -89,7 +89,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - `AVAssetWriter(contentType: .mpeg4Movie)` を使い、`outputFileTypeProfile = .mpeg4AppleHLS`、`preferredOutputSegmentInterval = 1 秒` で、ファイルを書かずにデリゲートで fMP4 断片（初期化セグメント + 各セグメント）を受け取る。
 - コーデック: HEVC（既定）/ H.264。ビットレートは `config.bitrate`（Mbps。`0` = 自動、`20` / `35` / `50` / `70` / `100`。PC の設定ウィンドウで選ぶ。録画中は変えない）。自動は 720p 10 / 1080p 20 / 4K 45 Mbps を基準に、60fps は ×1.55、H.264 は ×1.4（4K30 ≒ 45Mbps、4K60 ≒ 70Mbps）。iPhone の `RecSettings.autoBitrate` とビューアーの `autoRecMbps`（common.js）は同じ式。音声は AAC 48kHz。
 - 断片は順序番号を付けて送り、**ack を受けるまで保持**する。メモリ上限（既定 256MB）を超えたらアプリの一時フォルダ（`tmp/`）に退避し、ack を受けたら即削除する。
-- 解像度・fps・コーデックの変更、切り替え先で同じ形式が使えないとき、中断（着信など）で録画を区切り、`part2…` として続ける。レンズ・前面⇄背面の切り替えだけでは区切らない（3.1）。
+- 解像度・fps・コーデックの変更、切り替え先で同じ形式が使えないとき、中断（着信・アプリがバックグラウンドへ移ったときなど）で録画を区切り、同じ `recId` の次の part（2, 3 …）として続ける。レンズ・前面⇄背面の切り替えだけでは区切らない（3.1）。サーバーは 2 つめ以降の part を `<1 本目と同じ時刻>_<解像度>_<fps>-2.mp4` のように保存し、撮れていない時間を記録に残す（5 章「録画の保存」）。
 - 撮影情報（フェーズ 2 で決定。位置情報は記録しない）:
   1. **mp4 のファイル単位のメタデータ**: 機種・アプリ名とバージョン・撮影日時・開始時のレンズ名と焦点距離（35mm 換算）・解像度・fps・コーデック。iPhone は init のヘッダー `info` で送り、サーバーが ffmpeg の再 mux で `-movflags +faststart+use_metadata_tags -map_metadata 0 -metadata …` として QuickTime の mdta キー（`com.apple.quicktime.make/model/software/creationdate`、`com.mado.lens/camera/focal_length_35mm/zoom_factor/resolution/fps/codec/os`）で書く。あとで自分で ffmpeg を通すときも `-map_metadata 0 -movflags use_metadata_tags` を付ければ残る。AVAssetWriter の HLS 断片には `metadata` が入らない（確認済み）ので、ffmpeg が無い PC では mp4 には入らず json だけになる。
      - 焦点距離（35mm 換算）は `activeFormat.videoFieldOfView`（横の画角）と `videoZoomFactor` から、動画の横幅を 36mm とみなして `18 × zoom / tan(画角/2)` で出す。
@@ -103,6 +103,10 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - `tmp/` の中身は、アプリの再起動時にも必ず処理する（PC につながれば送る、送る先の録画が無効なら消す）。
 - 空き容量が 2 GB を切ったら録画を止め、撮影画面のカードで知らせる。
 - Wi-Fi の帯域が録画のビットレートより細いときは、未送信が増え続ける。未送信量は撮影画面と PC に常に出す。
+- **アプリを閉じたとき（2026-12-03 に実機の記録から確認）**: 録画中にホームへ戻る・アプリの切り替え画面を開くと、iOS がカメラを止める（`AVCaptureSession` の中断）。そこで今の part を閉じて rec-end を積み、メモリの断片を tmp に書く（`spillAll`）。iPhone の待ち受けも止まるので PC からは切断に見える。
+  - アプリが生きたまま前に戻ったとき: 同じ録画（同じ `recId`）の次の part として自動で撮り続ける（着信と同じ）。前の part とのあいだは撮れていない（実機の記録では 4〜11 秒）。PC には 2 本になる（5 章。2 本目は `-2`、記録に抜けた時間）。
+  - アプリが終了させられたとき: 録画は止まる。開き直しても**録画は自動で始めない**（勝手に撮り始めない方が安全）。tmp に残った分（`recovered:true`）を送る。PC が確定済みの part の送り直しは重複として ack だけ返す（5 章）。
+  - 以前は、確定（`ack {end:true}`）が iPhone に届く前に切れた part を iPhone が送り直すと、PC が `cont` の別ファイルを作っていた（2026-12-03 に直した）。
 
 ### 3.4 プレビュー系（ライブ映像）
 - `VTCompressionSession` で H.264 をリアルタイムエンコードする（RealTime=true、AllowFrameReordering=false、キーフレーム間隔 1〜2 秒）。
@@ -185,14 +189,15 @@ JSON メッセージ:
 録画の送信と ack（フェーズ 1 で決定）:
 - `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
 - `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi" | "usb"`(iPhone から見た接続元が 127.0.0.1 / ::1 なら USB。usbmuxd 経由のため), `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
-- 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。ヘッダーの `info` はファイル単位の撮影情報（3.2）: `{make, model, machine, app, version, os, createdAt, camera, lens, zoom, focal35, width, height, fps, codec, bitrate, stabilization, rotation}`。
+- 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。ヘッダーの `info` はファイル単位の撮影情報（3.2）: `{make, model, machine, app, version, os, createdAt, startedAt, camera, lens, zoom, focal35, width, height, fps, codec, bitrate, stabilization, rotation}`。`startedAt` はその part の撮り始め（iPhone の時刻、ミリ秒。2026-12-03 に追加）。サーバーは前の part の `startedAt` + `duration`（rec-end）と比べて、あいだの撮れていない時間を出す（5 章）。`startedAt` の無い古いアプリは `createdAt`（秒まで）で代わりにする。
 - セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。ヘッダーの `log` はそのセグメントの間の撮影記録（3.2、配列）。重複したセグメントの `log` は捨てる。
 - `rec-end {recId, part, lastSeq}`（セグメントが 0 個なら `lastSeq:-1`）。サーバーは lastSeq まで書き終えたら確定し `ack {recId, part, end:true}` を返す。iPhone はこの ack を受けるまで rec-end を再送する。
 - iPhone は part の全項目が ack されるまで init を保持し、（再）接続のたびに **init → 未 ack のセグメント（seq 順）→ rec-end** の順に送り直す。
-- サーバー: 開いている part への init は重複として ack だけ返す。知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後）、**同じ録画の前のファイルにつなげるなら後ろに足して 1 本にする**（5 章「切断後の続き」）。つなげないときは新しいファイル（前のファイルがあると分かっているなら名前に `cont`）を作り、最初に来た seq から受け付ける。メッセージの形は変えていない（2026-12-02）。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
+- サーバー: 開いている part への init は重複として ack だけ返す。**rec-end まで届いて確定した part**（`ack {end:true}` が届く前に切れた・アプリが閉じられた）の init・セグメント・rec-end も重複として ack だけ返す（`data/resume.json` に `{ended:true}` を 7 日覚えるので、サーバーを再起動しても同じ。2026-12-03）。それ以外で知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後・切れたまま PC で止めたあと）、**同じ録画の前のファイルにつなげるなら後ろに足して 1 本にする**（5 章「切断後の続き」）。つなげないときは新しいファイル（前のファイルがあると分かっているなら名前に `cont`）を作り、最初に来た seq から受け付ける。メッセージの形は変えていない（2026-12-02）。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
 - アプリ起動時に tmp から戻した part は、init のヘッダーに `recovered:true` を付ける（落ちる前にメモリにあった分は失われているため）。サーバーはその part に限り seq の飛びを受け入れ、rec-end で確定する。
 - サーバーは 4 秒ごとに WebSocket の ping を送り、応答がなければ切断して 2 秒ごとにつなぎ直す。切断中の part は 6 時間届かなければ受信済み分で確定する。
 - ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
+- ビューアーの `record {action:"stop"}` は、iPhone がつながっていなくても書きかけの録画ファイルがあれば受け付ける（5 章「切れたまま止める」）。そのとき iPhone へは何も送れないので、つながり直して最初の `status` の `recording.recId` が止めた録画と同じなら、サーバーが `record {action:"stop"}` を送る（2026-12-03）。
 
 - **録画の設定は iPhone と PC で 1 つを共有する**。どちらで変えても両方に反映する。録画中は変更不可（UI で無効表示）。
   - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio` `bitrate`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる（ただしライブ映像を `4k30` にすることだけは録画中は断る。ほかの画質へは変えられる）。
@@ -231,11 +236,14 @@ JSON メッセージ:
   - **初めての iPhone は自動ではつながない**（合言葉なしでつながる作りなので、ほかの人の iPhone に勝手につながらないように）。ビューアーの接続待ちの Wi-Fi の欄に「見つかった iPhone」として名前・IP と「つなぐ」を出す（`native-connect` を送る）。IP を手で入れる欄も残す。
   - `MDNS=0` で無効。テストでは `MDNS_ADDRESS=127.0.0.1:<port>` で問い合わせ先を偽の応答に向ける（`npm run test:mdns`）。
 - **切断後の続き（サーバー再起動をまたぐ。2026-12-02）**: 録画中に Mado サーバーを終了して開き直しても、1 回の録画（同じ `recId`・`part`）は 1 本のファイルにする。
-  - サーバーは終了時に録画中のファイルを再 mux せず fMP4（init + moof/mdat）のまま閉じる。iPhone は（再）接続で同じ init のバイト列と ack の無いセグメントを送り直し、セグメントの tfdt・mfhd の番号は前の続き。
-  - `data/resume.json` に part ごとの `{file, initHash (init の SHA-256), nextSeq, size, at}` を覚える。init・セグメントを書き終えたら **ack を返す前に** 更新する（ack した分は必ず覚えている）。7 日たった項目は読み込み時に捨てる。録画が終わった（rec-end で確定）・再 mux した項目は消す。
+  - サーバーは終了時（と、切れたまま PC で止めたとき）に録画中のファイルを再 mux せず fMP4（init + moof/mdat）のまま閉じる。iPhone は（再）接続で同じ init のバイト列と ack の無いセグメントを送り直し、セグメントの tfdt・mfhd の番号は前の続き。
+  - `data/resume.json` に part ごとの `{file, initHash (init の SHA-256), nextSeq, size, at}` を覚える。init・セグメントを書き終えたら **ack を返す前に** 更新する（ack した分は必ず覚えている）。7 日たった項目は読み込み時に捨てる。再 mux した項目は消す。録画が終わった（rec-end で確定）項目は `{ended:true, at}` だけにする（送り直しを重複として扱うため。4 章）。
   - 知らない part に init が来たとき、覚え書きがあり、init のハッシュが同じ・前のファイルが今の保存先にあって覚えた長さ以上・先頭が同じ init（= 再 mux されていない fMP4）なら、前のファイルを覚えた長さに切り詰め（ack していない書きかけを捨てる。iPhone が送り直す）、その後ろに続きのセグメントを足す。seq は覚えた `nextSeq` から受け付け、それより前は重複として ack だけ返す。ファイル名・撮影の記録（`.json`。`resumed` に時刻、`events` に `{type:"connection", state:"resumed", by:"pc"}`）はそのまま使い、確定するときに全体を 1 回再 mux する。ビューアーの録画カードにはそのファイルが「いちばん新しいファイル」として出る（更新時刻が新しくなる）。
   - つながないとき（init が違う = 画質・向きなどが変わった、前のファイルが無い・短い・再 mux 済み、保存先を変えた、切り詰められない）は前のファイルに触らず、今まで通り `cont` の別ファイルにして、理由をログに出す。
   - 前のファイルを壊さないため: 足すのは覚えた長さの後ろだけで、それより前は書き換えない。足している途中で落ちても、次につなぐときに覚えた長さまで切り詰めるので、ack した分までの fMP4 として読める。
+- **ファイル名（2026-12-03）**: `<時刻>_<幅>x<高さ>_<fps>fps.mp4`。同じ録画の 2 つめ以降の part は、時刻を 1 本目のファイルと同じにして末尾に `-2`, `-3` …（例 `20261203-075833_1920x1080_60fps-2.mp4`。解像度・fps はその part のもの）。1 本目が分からない（サーバーを再起動した）ときは `recId` の先頭の時刻（iPhone で撮り始めた時刻）。つなげない続きは `_cont`。以前は `_part2`。
+- **撮れていない時間**: 2 つめ以降の part の撮影の記録（`.json`）に `previousFile`（同じ録画の前のファイル名）と `gapSeconds`（前の part の撮り終わりからこの part の撮り始めまでの秒数。0.1 秒単位、iPhone の時刻から。分からなければ `null`）を書く。映像に「再接続中」などの文字は焼き込まない（編集で困るため）。撮れていない時間がある別の part は 1 本につなげない（`gapSeconds` が 0 に近い part の区切り＝画質の変更も、init が違うのでつなげない）。`/api/recordings` は各ファイルの `previousFile`・`gapSeconds` も返す。
+- **切れたまま止める（2026-12-03）**: 録画中に iPhone と切れた（アプリが閉じられた・Wi-Fi が切れた）ままでも、ビューアーの「録画を止める」で、PC に届いた分でファイルを閉じる。再 mux はせず fMP4 のまま閉じ、`resume.json` の覚え書きも残すので、あとから iPhone が残り（tmp に残った分・まだ撮っていた分）を送ってきたら「切断後の続き」と同じく前のファイルの後ろに足して 1 本にする（足せなければ `cont`）。撮影の記録に `{type:"stopped", by:"pc", connected:false}`。続きが来ないまま 10 分たったら再 mux する（`MADO_DEFERRED_REMUX_MS`。そのあとに続きが来たら `cont`）。サーバーを終了したときは再 mux しないまま（次の起動で続きが来ればつなぐ）。iPhone がまだ同じ録画を続けていたら、つながり直したときに止める（4 章）。
 - 録画ファイルと同じ名前の `.json`（撮影の記録、3.2）を保存する。`/api/recordings` は mp4 ごとに `json`（あれば）と `duration`（faststart 済みなら mvhd、無ければ json の値）を返し、json 単体は並べない。
 - `POST /api/open-folder`: 保存先をファイルマネージャーで開く（この PC から開いたビューアーだけ）。
 - `POST /api/reveal {name}`: その録画ファイルを選んだ状態でファイルマネージャーを開く（Mac は `open -R`、Windows は `explorer /select,`、Linux はフォルダを開く）。この PC から開いたビューアーだけ。保存先の外のファイルは開かない。
@@ -447,6 +455,7 @@ JSON メッセージ:
   1. 録画: 経過時間（待機中は 00:00:00 を薄く）。その下にファイルの行を 1 つ（名前・説明・「表示」）。
      - 録画中: 今書いているファイル、説明「書き込み中」。「PCに届いた分 4.1 GB・未送信 12 MB」とバー。
      - 待機中: 最後に保存したファイル、説明「12:34 · 4.1 GB · 保存しました」（長さ・サイズ）。バーは出さない。1 本もないときは「まだありません。」
+     - 同じ録画の前のファイルとのあいだに撮れていない時間（`gapSeconds`、1 秒以上）があれば、説明の後ろに小さく「途中で 12 秒抜けています」（英語 `12 s missing before this file`）。録画中・「録画したファイル」の一覧も同じ。
      - 下に「フォルダを開く」。「表示」は `/api/reveal`。
      - ほかの PC のブラウザーから開いたとき（localhost でないとき）は「表示」「フォルダを開く」を出さず、録画カードの下に一覧のカード「録画したファイル」（名前・サイズ・日時と「保存」）を出す。
   2. 画質: 「録画」の解像度（720p / 1080p / 4K）と fps（24 / 30 / 60）のセグメント（録画中は薄くして押せない）、「ライブ映像」の 1080p30 / 1080p60 / 4K30（3.4。選択は選んでいた画質。自動で下げているときは下に「録画が終わると 1080p60 に戻ります」などの注意書き、720p のときは「いまは 720p60」）。注意は録画中だけ「録画中は録画の画質を変えられません。」
@@ -455,7 +464,7 @@ JSON メッセージ:
   - 録画: 解像度、fps、保存の形式、ビットレート（自動のときは「自動 (約70Mbps)」と今の目安）、向き（横 / 縦）、レンズ切り替え（なめらか / すぐ）、手ぶれ補正、音声（「iPhone のマイクで録音」）。下に「iPhone と共有。録画中は変えられません。」（レンズ切り替えだけは録画中も変えられる）。
   - ライブ映像: 解像度（720p / 1080p / 4K）、fps（30 / 60）、ビットレート（「自動 (4Mbps)」など）、注意「Wi-Fi で途切れるときは 720p に。」、OBS に入れる URL とコピー。4K のときは 60 を薄く。録画中と Wi-Fi のときは 4K にできない。Wi-Fi で録画中は 1080p60 にできない。自動で下げているときは注意書きの前に「いつ元に戻るか」（3.4）。
   - PC アプリでは設定ウィンドウ（6 章）。ブラウザーでは別のウィンドウにせず、メイン画面の上に重ねて出す（中身は同じページを iframe で。`?overlay=1` で見出しと閉じるボタン。閉じるボタンか Esc で閉じる）。
-- **切断したとき**（`MadoViewerLost`）: そのページで一度でも映像が出たあとに iPhone と切れたら、canvas に最後のフレームを残し、ぼかして（blur 18px）少し暗くする。真ん中には「再接続中…」（小さなくるくると文字。黒の半透明の丸いチップ）だけ。接続バッジも「再接続中…」。操作バーは薄くして押せない（表示の回転と全画面は使える）。録画中だったなら左上の「録画中 00:12:34」は赤いまま進め続け（`startedAt` から）、録画カードの未送信も最後の値のまま出す。つながり直して最初の映像が届いたら 0.3 秒でぼかしを外す（届くまではチップ「映像を待っています…」）。30 秒たってもつながらなければ、ぼかした映像の上に接続待ちの案内を重ねる。OBS 用の画面（`?clean=1`）も同じようにぼかしたフレームを残すが、文字は出さない。一度もつながっていないときは今まで通りの接続待ちの画面。
+- **切断したとき**（`MadoViewerLost`）: そのページで一度でも映像が出たあとに iPhone と切れたら、canvas に最後のフレームを残し、ぼかして（blur 18px）少し暗くする。真ん中には「再接続中…」（小さなくるくると文字。黒の半透明の丸いチップ）だけ。接続バッジも「再接続中…」。操作バーは薄くして押せない（表示の回転と全画面は使える）。録画中だったなら左上の「録画中 00:12:34」は赤いまま進め続け（`startedAt` から）、録画カードの未送信も最後の値のまま出す。**録画中に切れたとき（PC に書きかけのファイルがある = `server.recording`）は「録画停止」だけは押せる**（`R` も確認つきで使える）。押すと PC に届いた分でファイルを閉じる（5 章「切れたまま止める」）。一度も映像が出ていなくても同じ。つながり直して最初の映像が届いたら 0.3 秒でぼかしを外す（届くまではチップ「映像を待っています…」）。30 秒たってもつながらなければ、ぼかした映像の上に接続待ちの案内（「iPhone で Mado クライアントを開いてください」）を重ね、接続バッジも「iPhone を待っています」にする。OBS 用の画面（`?clean=1`）も同じようにぼかしたフレームを残すが、文字は出さない。一度もつながっていないときは今まで通りの接続待ちの画面。
 - 接続待ち: 映像の場所に「iPhone で Mado クライアントを開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は「見つかった iPhone」（mDNS。初めての iPhone の名前・IP と「つなぐ」。5 章）と、iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
 - WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は「このブラウザでは映像を表示できません」と出す。安全なコンテキストでない（http の IP アドレスで開いた）ときは「この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。」と出す。
 - 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（受け取った時点の時刻と `st`、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。2026-12-01 まではサーバー→ビューアーをデコードが終わった時点で測っていて、デコードの時間を二重に数えていた（直した。同じ遅れでも表示は約 1 デコード分小さくなる）。
@@ -500,9 +509,9 @@ JSON メッセージ:
   - 開き方: PC アプリの中ではいつものブラウザー（`/app/open-url?u=…` をアプリが横取り。開けるのは足元のリンクだけ。フィードバックは `/app/feedback`）。ブラウザーでは新しいタブ。iPhone は `SFSafariViewController`。
 - ライセンス: リポジトリの一番上に `LICENSE`（MIT、`Copyright (c) 2026 yamamotoxqx`）。公開の前に確かめることは `docs/PUBLISHING.md`。
 - **バージョンの出どころは 1 つ**:
-  - Mac アプリ（Mado サーバー）: `desktop/src-tauri/tauri.conf.json` の `version`（CFBundleShortVersionString）と `bundle.macOS.bundleVersion`（CFBundleVersion）。サーバーは PC アプリから `MADO_VERSION` / `MADO_BUILD` で受け取る（`npm start` のときは tauri.conf.json を読む）。`/api/info` と `server` メッセージの `version` / `build`。
+  - Mac アプリ（Mado サーバー）: `desktop/src-tauri/tauri.conf.json` の `version`（CFBundleShortVersionString）。**ビルド番号（CFBundleVersion）は git のコミット数で自動で増える**（`git rev-list --count HEAD`。2026-12-03）。`build-app.mjs` が数えて、`tauri build --config` で Info.plist の CFBundleVersion に入れ、同じ値を `MADO_BUILD_NUMBER` で build.rs に渡す（メニューの「Mado について」・サーバーの `MADO_BUILD`・設定の足元に出る番号）。git が無いときは `bundle.macOS.bundleVersion`（"1"）。サーバーは PC アプリから `MADO_VERSION` / `MADO_BUILD` で受け取る（`npm start` のときは tauri.conf.json と git を読む）。`/api/info` と `server` メッセージの `version` / `build`。Mac のカメラ（拡張）の CFBundleVersion は別（2026-01-01 からの分。6.3）。
   - iPhone（Mado クライアント）: `CFBundleShortVersionString` と `CFBundleVersion`（`ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`）。
-  - 今の値はどちらも 1.0.0 (1)。
+  - 今の値: Mac は 1.0.0 (コミット数)、iPhone は 1.0.0 (1)。
 
 ### 9.3 フィードバック（2026-12-02）
 - iPhone・Mac アプリ・ブラウザーの設定から「フィードバックを送る」で Google フォームを開く。フォームの ID と項目の番号は 3 か所に同じ値で置く: `public/links.js`（`feedbackForm`・`feedbackEntries`）、`ios/Mado/Util/Links.swift`、`desktop/src-tauri/src/main.rs` の `mod links`（`npm run test:strings` が同じか確かめる）。**空のあいだは「フィードバックを送る」を出さない**（今は空。値を入れるだけで出る）。

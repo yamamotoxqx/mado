@@ -553,6 +553,8 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             "make": "Apple", "model": DeviceInfo.modelName, "machine": DeviceInfo.machine,
             "app": "Mado", "version": DeviceInfo.appVersion, "os": "iOS \(UIDevice.current.systemVersion)",
             "createdAt": iso.string(from: Date()),
+            // この part の撮り始め (ミリ秒)。前の part とのあいだの撮れていない時間をサーバーが出すのに使う (SPEC 4・5)
+            "startedAt": Int64(Date().timeIntervalSince1970 * 1000),
             "camera": snapshot.cameraId, "lens": snapshot.lens, "zoom": Double(snapshot.zoom), "focal35": snapshot.focal35,
             "width": width, "height": height, "fps": currentFps, "codec": recSettings.codec.rawValue,
             "bitrate": recSettings.bitrate, "stabilization": snapshot.stabilization, "rotation": snapshot.rotation,
