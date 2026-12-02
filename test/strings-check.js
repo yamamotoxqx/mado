@@ -82,9 +82,9 @@ for (const f of ['Localizable', 'InfoPlist']) {
   const rust = ['SITE', 'PRIVACY', 'GITHUB', 'LICENSE', 'REPO_PUBLIC', 'FEEDBACK_FORM', 'FEEDBACK_ENTRY_APP', 'FEEDBACK_ENTRY_DEVICE', 'FEEDBACK_ENTRY_CONNECTION'].map(rv);
   ok(JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust), `リンクとフォームの値が 3 か所で同じ${JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust) ? '' : `: js ${JSON.stringify(js)} / swift ${JSON.stringify(swift)} / rust ${JSON.stringify(rust)}`}`);
   ok(L.feedbackUrl({ app: 'a', device: 'b', connection: 'c' }) === '' || L.feedbackForm, 'フォームが未設定なら URL は空 (「フィードバックを送る」を出さない)');
-  // 値を入れたときの URL の形
+  // 値を入れたときの URL の形 (今の値にかかわらず、試しの値に差し替えて確かめる)
   const t = { window: {}, URLSearchParams };
-  vm.runInNewContext(fs.readFileSync(path.join(PUB, 'links.js'), 'utf8').replace("feedbackForm: ''", "feedbackForm: 'F'").replace("feedbackEntries: { app: '', device: '', connection: '' }", "feedbackEntries: { app: '1', device: '2', connection: '3' }"), t);
+  vm.runInNewContext(fs.readFileSync(path.join(PUB, 'links.js'), 'utf8').replace(/feedbackForm: '[^']*'/, "feedbackForm: 'F'").replace(/feedbackEntries: \{[^}]*\}/, "feedbackEntries: { app: '1', device: '2', connection: '3' }"), t);
   const u = t.window.MadoLinks.feedbackUrl({ app: 'Browser · Mado Server 1.0.0 (12)', device: 'macOS · ja', connection: 'USB · iPhone12,1' });
   ok(u.startsWith('https://docs.google.com/forms/d/e/F/viewform?usp=pp_url&entry.1=') && new URL(u).searchParams.get('entry.3') === 'USB · iPhone12,1', `値を入れると事前入力の URL になる (${u.slice(0, 70)}…)`);
 }
