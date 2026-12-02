@@ -169,7 +169,7 @@ JSON メッセージ:
 
 | 方向 | type | 内容 |
 | --- | --- | --- |
-| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ）。サーバーはつながった iPhone の `id` を覚える（5 章） |
+| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ。TXT の項目は `id`・`name`・`sim`（iOS シミュレーターで動いているときだけ `"1"`。実機では載せない））。サーバーはつながった iPhone の `id` を覚える（5 章） |
 | iPhone → サーバー | `status` | iPhone の今の状態。`actual`, `camera`, `codec`, `recording`, `pendingBytes`, `transport`, `thermal`, `torch`, `dimmed`, `preview`, `freeBytes`, `error` など（下の「`status` の主な項目」） |
 | iPhone → サーバー | `rec-end` | `{recId, part, lastSeq, log?, duration?}` |
 | iPhone → サーバー | `config` | iPhone 側で設定を変えたとき（下と同じ形）。サーバーが保存し、ほかのビューアーに配る |
@@ -224,6 +224,7 @@ JSON メッセージ:
 - Wi-Fi で 10 秒つながらないあいだは、`server` メッセージの `native.error` に理由を入れる（「つながりません: 接続が拒否されました」「つながりません: 応答がありません」「つながりません: この PC から届きません (ローカルネットワークの許可を確認)」など）。ビューアーは IP 欄の下に危険色で出す。接続先を変えたとき・つながったときに消える。再試行は続ける。
 - **Wi-Fi の iPhone を見つける**（`mdns.js`。Node 標準の `dgram` だけ。依存なし）:
   - iPhone は `NWListener.service` の TXT レコードに `id`（インストールごとの ID）と `name`（表示名。設定の「この iPhone の名前」、無ければ機種名）を載せる。
+  - iOS シミュレーターの Mado クライアントは TXT に `sim=1` も載せる（`#if targetEnvironment(simulator)`）。サーバーは `sim=1` の端末を「見つかった iPhone」の一覧と自動接続から外す（開発中の Mac で「iPhone (シミュレーター)」が 169.254.x で出ないように）。`MADO_SHOW_SIMULATOR=1` のときだけ出す（開発・スクリーンショット用）。IP を手で入れればシミュレーターにもつなげる。`sim` の無い古い版のシミュレーターは区別できないので出る。
   - サーバーは 3 秒ごとに `224.0.0.251:5353` へ `PTR _mado._tcp.local`（と、知っているインスタンスの `SRV` / `TXT`、ホストの `A`）を問い合わせる。問い合わせは使い捨てのポートから送る（5353 以外からの問い合わせには相手がユニキャストで答える決まりなので、macOS の mDNSResponder と 5353 を取り合わない）。5353 にも共有で入り、告知・さよなら（TTL 0）も聞く。出口（IPv4 のインターフェース）ごとに送る。アドレスはリンクローカル（169.254）より普通のものを使う。
   - 約 10 秒応答が無ければ一覧から消す。`serverState().native.found` に `[{id, name, ip, port, target, known, current}]` を出す。
   - **一度つないだ iPhone**（`hello.id` を `data/native.json` の `known` に覚える。USB でつないだときも）が見つかり、どこにもつながっていなければ、自動でその IP を Wi-Fi の接続先にしてつなぐ。USB 優先のルールはそのまま。

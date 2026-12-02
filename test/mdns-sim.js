@@ -62,7 +62,7 @@ function fakeResponder() {
         const inst = `${d.instance}.${TYPE}`, host = `${d.instance}.local`;
         recs.push({ name: TYPE, type: mdns.T.PTR, data: inst },
           { name: inst, type: mdns.T.SRV, data: { port: d.port, target: host } },
-          { name: inst, type: mdns.T.TXT, data: { id: d.id, name: d.name } },
+          { name: inst, type: mdns.T.TXT, data: { id: d.id, name: d.name, ...(d.sim ? { sim: '1' } : {}) } },
           { name: host, type: mdns.T.A, data: '127.0.0.1' });
       }
       if (recs.length) sock.send(mdns.encodeResponse(recs), r.port, r.address);
@@ -72,9 +72,9 @@ function fakeResponder() {
 }
 
 let server = null;
-function startServer(mdnsPort) {
+function startServer(mdnsPort, extraEnv = {}) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, NATIVE_USB: '0', NATIVE_CAMERA: '', REC_DIR: path.join(WORK, 'rec'), DATA_DIR: DATA, HTTP_PORT: String(HTTP_PORT),
+    env: { ...process.env, MADO_SHOW_SIMULATOR: '', ...extraEnv, NATIVE_USB: '0', NATIVE_CAMERA: '', REC_DIR: path.join(WORK, 'rec'), DATA_DIR: DATA, HTTP_PORT: String(HTTP_PORT),
       MDNS_ADDRESS: `127.0.0.1:${mdnsPort}`, MDNS_INTERVAL: '300' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -162,6 +162,27 @@ function viewer() {
   ok(!!gone, '一覧から消える (約 1 秒: 問い合わせ 0.3 秒ごと × 3 回)');
   v2.close();
   await stopServer();
+
+  console.log('\n[6] iOS シミュレーター (TXT に sim=1) は出さない。MADO_SHOW_SIMULATOR=1 なら出す');
+  {
+    const S = await fakeIphone('id-sim');
+    resp.answer = true;
+    resp.devices = [{ instance: 'iPhone-A', id: 'id-aaaa', name: '書斎の iPhone', port: A.port },
+      { instance: 'iPhone-Sim', id: 'id-sim', name: 'iPhone (シミュレーター)', port: S.port, sim: true }];
+    startServer(resp.port);
+    const v3 = viewer();
+    ok(!!await until(() => v3.last && v3.last.native.found.some(d => d.id === 'id-aaaa'), 5000), '実機は一覧に出る');
+    await sleep(1000);
+    ok(v3.last && !v3.last.native.found.some(d => d.id === 'id-sim'), 'sim=1 は一覧に出ない');
+    v3.close();
+    await stopServer();
+    startServer(resp.port, { MADO_SHOW_SIMULATOR: '1' });
+    const v4 = viewer();
+    ok(!!await until(() => v4.last && v4.last.native.found.some(d => d.id === 'id-sim'), 5000), 'MADO_SHOW_SIMULATOR=1 なら sim=1 も出る');
+    v4.close();
+    await stopServer();
+    S.wss.close();
+  }
 
   A.wss.close(); B.wss.close(); resp.sock.close();
   fs.rmSync(WORK, { recursive: true, force: true });

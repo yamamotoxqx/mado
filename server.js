@@ -856,7 +856,7 @@ const native = {
     if (process.env.MDNS === '0' || this.browser) return;
     const m = /^(.+):(\d+)$/.exec(process.env.MDNS_ADDRESS || '');
     const interval = parseInt(process.env.MDNS_INTERVAL || '3000', 10) || 3000;
-    const b = new mdns.Browser({ address: m ? m[1] : undefined, port: m ? +m[2] : undefined, interval, expire: interval * 3 + 500 });
+    const b = new mdns.Browser({ address: m ? m[1] : undefined, port: m ? +m[2] : undefined, interval, expire: interval * 3 + 500, showSimulator: process.env.MADO_SHOW_SIMULATOR === '1' });
     this.browser = b;
     b.on('change', list => {
       const added = list.filter(d => !this.found.some(f => f.id === d.id && f.ip === d.ip));
