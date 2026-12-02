@@ -2,7 +2,7 @@
 // iPhone アプリ Mado の代わりに録画断片を送り、server.js の受信を確かめるテスト。
 //   npm run test:native
 // 確認: hello/config、init・セグメントの ack、重複 seq、欠けの破棄、切断 → 再接続後の再送、
-//       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (cont)、ビューアーへの状態配信、
+//       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (前のファイルにつなぐ。init が違えば cont)、ビューアーへの状態配信、
 //       (フェーズ 2) main / preview の 2 本の接続、プレビューの中継と preview-ack、設定の共有 (deviceId ↔ nativeDeviceId)、
 //       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)、
 //       録画中に Wi-Fi → USB へ切り替わっても 1 本の mp4 になる (偽 usbmuxd)、
@@ -423,34 +423,83 @@ async function waitFile(pred, ms = 15000) {
   ws.send(JSON.stringify({ type: 'rec-end', recId: R, part: 1, lastSeq: SEGS.length - 1 }));
   ok(!!(await dupEnd.catch(() => null)), '確定後の rec-end の再送にも ack を返す');
 
-  console.log('\n[5] サーバー再起動をまたいだ続き');
+  console.log('\n[5] サーバー再起動をまたいだ続き (前のファイルにつなげて 1 本)');
   const R2 = 'rec-test-2';
+  const packets = f => Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, f)]).stdout).streams[0].nb_read_packets);
+  const before5 = new Set(fs.readdirSync(REC_DIR));
   ws.send(frame(1, { recId: R2, part: 2, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
   await waitMsg(ackOf(R2, 2, 'init', true));
   for (let i = 0; i < 3; i++) ws.send(frame(2, { recId: R2, part: 2, seq: i }, SEGS[i]));
   for (let i = 0; i < 3; i++) await waitMsg(ackOf(R2, 2, 'seq', i));
   await stopServer();
   ok(true, 'サーバーを停止 (受信済み分は確定される)');
+  const first5 = fs.readdirSync(REC_DIR).filter(n => !before5.has(n) && n.endsWith('.mp4'));
+  ok(first5.length === 1, `停止した時点のファイル ${first5.join(', ')}`);
+  // 書きかけ (ack していない途中までの断片) が残った場合をまねて、後ろにごみを足しておく。つなぐときに切り詰められること
+  const f5 = path.join(REC_DIR, first5[0]);
+  const size5 = fs.statSync(f5).size;
+  fs.appendFileSync(f5, SEGS[3].subarray(0, 1000));
+  const resumeJson = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'resume.json'), 'utf8'));
+  const ent = resumeJson[`${R2}:2`];
+  ok(ent && ent.size === size5 && ent.nextSeq === 3, `data/resume.json に書いた長さと次の seq を覚えている (${ent && `${ent.size} B, seq ${ent.nextSeq}`})`);
   startServer();
   ws = await waitConnection(ws, 15000);
   ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
   ws.send(frame(1, { recId: R2, part: 2, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
-  for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R2, part: 2, seq: i }, SEGS[i]));
+  await waitMsg(ackOf(R2, 2, 'init', true));
+  // iPhone は ack の無い断片から送り直す。ack が届かなかった seq 2 も来ることがある (重複は ack だけ)
+  for (let i = 2; i < SEGS.length; i++) ws.send(frame(2, { recId: R2, part: 2, seq: i }, SEGS[i]));
   ws.send(JSON.stringify({ type: 'rec-end', recId: R2, part: 2, lastSeq: SEGS.length - 1 }));
-  for (let i = 3; i < SEGS.length; i++) await waitMsg(ackOf(R2, 2, 'seq', i));
+  for (let i = 2; i < SEGS.length; i++) await waitMsg(ackOf(R2, 2, 'seq', i));
   await waitMsg(ackOf(R2, 2, 'end', true), 10000);
   await sleep(1500);
-  const files = fs.readdirSync(REC_DIR).filter(n => n.includes('part2') && n.endsWith('.mp4'));
-  ok(files.length === 2, `part2 が 2 ファイル (停止前 + 続き): ${files.join(', ')}`);
-  for (const f of files) {
-    const q = probe(path.join(REC_DIR, f));
-    const vv = q && q.streams.find(s => s.codec_type === 'video');
-    ok(vv && Number(vv.nb_read_frames) > 0, `${f}: 映像 ${vv && vv.nb_read_frames} フレーム`);
+  const files = fs.readdirSync(REC_DIR).filter(n => !before5.has(n) && n.endsWith('.mp4') && !n.includes('remux-tmp'));
+  ok(files.length === 1 && files[0] === first5[0], `1 本にまとまる (${files.join(', ')})`);
+  if (files.length === 1) {
+    const total = packets(files[0]);
+    ok(total === 180, `映像パケット ${total} (期待 180。欠け・重複・書きかけの残りなし)`);
+    const q = probe(path.join(REC_DIR, files[0]));
+    const dur = q && Number(q.format.duration);
+    ok(dur > 5.9 && dur < 6.3, `長さ ${dur} 秒 (6 秒)`);
+    // 時刻が飛ばずに続いているか (パケットの pts の間隔がそろっている)
+    const pts = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts_time', '-of', 'json', path.join(REC_DIR, files[0])]).stdout)
+      .packets.map(p => Number(p.pts_time)).sort((a, b) => a - b);
+    const gaps = pts.slice(1).map((t, i) => t - pts[i]);
+    ok(Math.max(...gaps) < 0.05, `pts が続いている (最大の間隔 ${Math.max(...gaps).toFixed(3)} 秒)`);
+    const remuxed = fs.readFileSync(path.join(REC_DIR, files[0]));
+    ok(remuxed.indexOf('moof') < 0, '確定後に再 mux 済み (1 本の普通の mp4)');
+    const j = JSON.parse(fs.readFileSync(path.join(REC_DIR, files[0].replace(/\.mp4$/, '.json')), 'utf8'));
+    ok(j.complete === true && Array.isArray(j.resumed) && j.resumed.length === 1 && j.events.some(e => e.state === 'resumed'), '撮影の記録も 1 つのまま、つないだことが残る');
   }
-  // 続きのファイルの先頭は前の GOP を参照するフレームがありデコード数は減るので、パケット数で欠けがないか見る
-  const packets = f => Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, f)]).stdout).streams[0].nb_read_packets);
-  const total = files.reduce((n, f) => n + packets(f), 0);
-  ok(total === 180, `2 ファイルの映像パケット合計 ${total} (期待 180)`);
+  const resumeAfter = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'resume.json'), 'utf8'));
+  ok(!resumeAfter[`${R2}:2`], '録画が終わったら覚え書きを消す');
+
+  console.log('\n[5b] 初期化部分が違う続きは、つながず 2 本 (cont)');
+  {
+    const R5 = 'rec-test-5';
+    const before = new Set(fs.readdirSync(REC_DIR));
+    ws.send(frame(1, { recId: R5, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT));
+    await waitMsg(ackOf(R5, 1, 'init', true));
+    for (let i = 0; i < 3; i++) { ws.send(frame(2, { recId: R5, part: 1, seq: i }, SEGS[i])); await waitMsg(ackOf(R5, 1, 'seq', i)); }
+    await stopServer();
+    const firstFile = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && n.endsWith('.mp4'))[0];
+    const firstBytes = fs.readFileSync(path.join(REC_DIR, firstFile));
+    startServer();
+    ws = await waitConnection(ws, 15000);
+    ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+    const INIT2 = Buffer.from(INIT); INIT2[15] ^= 1;   // ftyp の minor_version だけ変える (= 前と違う init)
+    ws.send(frame(1, { recId: R5, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT2));
+    await waitMsg(ackOf(R5, 1, 'init', true));
+    for (let i = 3; i < SEGS.length; i++) ws.send(frame(2, { recId: R5, part: 1, seq: i }, SEGS[i]));
+    ws.send(JSON.stringify({ type: 'rec-end', recId: R5, part: 1, lastSeq: SEGS.length - 1 }));
+    await waitMsg(ackOf(R5, 1, 'end', true), 10000);
+    await sleep(1500);
+    const fl = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && n.endsWith('.mp4') && !n.includes('remux-tmp'));
+    ok(fl.length === 2 && fl.some(n => /_cont\.mp4$/.test(n)), `2 本 (${fl.join(', ')})`);
+    ok(fs.readFileSync(path.join(REC_DIR, firstFile)).equals(firstBytes), '前のファイルは触らない');
+    const total = fl.reduce((n, f) => n + packets(f), 0);
+    ok(total === 180, `2 本の映像パケット合計 ${total} (期待 180)`);
+  }
 
   console.log('\n[6] アプリが落ちて欠けた part (recovered)');
   const R3 = 'rec-test-3';
