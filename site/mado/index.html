@@ -56,6 +56,10 @@
   }
 }
 * { box-sizing: border-box; }
+/* ページ内リンク (#privacy など) はなめらかに。視差効果を減らす設定なら一気に飛ぶ */
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+[id] { scroll-margin-top: 16px; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 var(--font); -webkit-text-size-adjust: 100%; }
 a { color: inherit; text-underline-offset: 3px; }
 img { display: block; max-width: 100%; height: auto; }
