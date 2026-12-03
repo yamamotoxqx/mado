@@ -1,0 +1,24 @@
+# Mado
+
+> Mado は、iPhone のカメラを「PC への高画質録画 (最大 4K・60fps)」と「PC の Webカメラ (遅れの少ないライブ映像)」の両方に使うための、個人開発のアプリです。iPhone アプリと PC 用アプリのセットで、USB ケーブルか Wi-Fi でつなぎます。録画は自分の PC にだけ保存され、iPhone には残りません。現在は開発中で、App Store にはまだ出ていません。
+
+Mado is a personal project that turns an iPhone camera into both a recorder (up to 4K at 60 fps, saved only on your computer) and a low-latency webcam source for your computer. It consists of an iPhone app and a desktop app, connected over USB or Wi-Fi. It is under development and not yet on the App Store.
+
+## できること
+
+- 録画: 最大 4K・60fps で PC に保存する。iPhone には送り終わったファイルが残らない。Wi-Fi が切れても録画は止まらず、つながり直すと続きを送る。
+- ライブ映像: 録画とは別の画質で、遅れの少ない映像を PC に出す。Mac では、Zoom などのビデオ通話アプリのカメラの選択で「Mado」を選ぶだけで使える (Windows・Linux は OBS のブラウザソースを使う)。
+- つなぎ方: USB 直結、または同じ Wi-Fi・有線 LAN。
+- 操作: iPhone と PC のどちらからでも、録画の開始・停止、レンズの切り替え、解像度・fps の変更ができる。
+- 対応: PC 用アプリは Mac が先。iPhone は iOS 17 以降。
+
+## プライバシー
+
+- アプリには、アカウント登録・広告・アクセス解析・トラッキングがない。映像・音声・端末名は、自分の PC にだけ送られる。
+- 紹介ページ (ウェブ) では、同意した人にだけ Google アナリティクスを使う。
+
+## リンク
+
+- [紹介ページ](https://mado.yam.im/): 概要とプライバシー
+- [プライバシー](https://mado.yam.im/#privacy)
+- [開発の記録 (Zenn)](https://zenn.dev/yamamotoxqx/articles/9b21e060d0f97f): コードが書けない人が Claude Code で作った経緯と、仕組み
