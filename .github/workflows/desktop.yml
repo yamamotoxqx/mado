@@ -81,6 +81,17 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # ダウンロードページ (mado.yam.im/download/) が版によらない URL で落とせるよう、固定の名前のコピーも上げる
+      #   /releases/latest/download/Mado-windows-setup.exe・Mado-linux.AppImage・Mado-linux.deb (Mac の Mado-mac.dmg と同じ考え方)
+      - name: 固定の名前のコピーを作る
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          one() { local n; n=$(ls $1 | wc -l); if [ "$n" -ne 1 ]; then echo "::error::$1 が $n 個ある"; exit 1; fi; ls $1; }
+          cp "$(one '*_x64-setup.exe')" Mado-windows-setup.exe
+          cp "$(one '*.AppImage')" Mado-linux.AppImage
+          cp "$(one '*.deb')" Mado-linux.deb
+          ls -l
       - uses: softprops/action-gh-release@v2
         with:
           draft: true

@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mado をダウンロード</title>
+<meta name="description" content="Mado の PC 用アプリのダウンロード。Mac は正式版、Windows・Linux はベータ版です。iPhone には Mado クライアントを入れ、USB か Wi-Fi でつなぎます。">
+<link rel="canonical" href="https://mado.yam.im/download/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mado">
+<meta property="og:title" content="Mado をダウンロード">
+<meta property="og:description" content="Mado の PC 用アプリのダウンロード。Mac は正式版、Windows・Linux はベータ版です。">
+<meta property="og:url" content="https://mado.yam.im/download/">
+<meta property="og:image" content="https://mado.yam.im/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
+<link rel="icon" href="../img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+<script>
+  // ===== 出すかどうかの設定 (ここだけ直す。トップの index.html の REPO_PUBLIC・VERSION も同じ値に) =====
+  // 公開したら true にする。false のあいだはボタンを「準備中」(押せない) にする。
+  // リポジトリが非公開のあいだは Releases がほかの人には 404 なので、Mac も公開してから true にする
+  const READY = { mac: false, windows: false, linux: false };
+  const REPO_PUBLIC = false;   // true で足元に GitHub (ソース) のリンク、MIT License を LICENSE へのリンクに
+  const VERSION = '';          // 例 '1.0.0'。空なら版の行を出さない
+
+  // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
+  (function () {
+    var q = new URLSearchParams(location.search).get('lang');
+    var l = q === 'en' || q === 'ja' ? q : ((navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+    document.documentElement.lang = l;
+    document.documentElement.dataset.l = l;
+    if (l === 'en') document.title = 'Download Mado';
+  })();
+</script>
+<style>
+/* Kasane「すみ」。トップ (../index.html) と同じ色・フォント。枠線・影は使わず面の色で区切る */
+:root {
+  --bg: #eeecea; --surface: #fbfaf8; --surface-2: #e4e3e0; --surface-3: #d7d5d2;
+  --ink: #201f1e; --muted: #646361; --accent: #2e2e2e; --on-accent: #ffffff;
+  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef;
+  --r14: 14px; --r18: 18px; --r28: 28px;
+  --font: "LINE Seed JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+  --font-head: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", var(--font);
+  --font-num: "Inter", var(--font);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171717; --surface: #222121; --surface-2: #2a2a29; --surface-3: #343433;
+    --ink: #e8e8e7; --muted: #939290; --accent: #d7d7d7; --on-accent: #171717;
+    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 var(--font); -webkit-text-size-adjust: 100%; }
+a { color: inherit; text-underline-offset: 3px; }
+h1, h2, h3 { font-family: var(--font-head); line-height: 1.35; margin: 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; background: var(--surface-2); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
+
+/* 言語の切り替え。JS が無いときは両方 (文の中の短いものは「/」で区切る) */
+html[data-l="ja"] [lang="en"]:not(html), html[data-l="en"] [lang="ja"]:not(html) { display: none !important; }
+html:not([data-l]) .both [lang="en"]::before { content: " / "; }
+
+.wrap { max-width: 880px; margin: 0 auto; padding: 0 16px; }
+header.top { display: flex; align-items: center; gap: 12px; padding: 20px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 26px/1 var(--font-head); text-decoration: none; }
+.brand svg { width: 32px; height: 32px; }
+.grow { flex: 1; }
+.lang { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--surface-2); }
+.lang a { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--muted); text-decoration: none; line-height: 1.2; }
+html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"] { background: var(--surface); color: var(--ink); }
+
+.chip { font-family: var(--font-num), var(--font); display: inline-flex; align-items: center; padding: 2px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; background: var(--surface-3); white-space: nowrap; vertical-align: middle; }
+.chip.info { background: var(--info-soft); color: var(--info); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 8px 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 17px; line-height: 1.4; text-align: center; text-decoration: none; }
+.btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
+.btn.sub { background: var(--surface-2); color: var(--ink); min-height: 44px; padding: 6px 20px; font-size: 15px; }
+.btn.sub[aria-disabled="true"] { background: var(--surface-2); color: var(--muted); }
+.btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.btn[aria-disabled="true"] svg { display: none; }
+
+main { padding: 24px 0 8px; }
+main > h1 { font-size: clamp(30px, 5vw, 44px); }
+.lead { color: var(--muted); margin: 10px 0 0; font-size: 17px; }
+.ver { font-family: var(--font-num), var(--font); color: var(--muted); font-size: 14px; margin: 4px 0 0; }
+
+/* スマホで開いたとき */
+.phone-note { background: var(--info-soft); color: var(--info); border-radius: var(--r18); padding: 14px 18px; font-weight: 700; margin: 24px 0 0; }
+.phone-note p { margin: 0; }
+
+/* OS のタブ (JS があるときだけ出す) */
+.tabs { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface-2); margin: 28px 0 0; }
+.tabs[hidden] { display: none; }
+.tabs button { border: 0; background: none; font: 700 15px/1.2 var(--font-num), var(--font); color: var(--muted); padding: 9px 20px; border-radius: 999px; cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
+
+.list { display: grid; gap: 14px; margin-top: 16px; }
+.others-h { font-size: 18px; margin: 36px 0 0; }
+.others-h[hidden] { display: none; }
+.list.others { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+
+/* OS のカード */
+.os { background: var(--surface); border-radius: var(--r28); padding: clamp(22px, 4vw, 36px); min-width: 0; }
+.os h2 { font-size: clamp(22px, 3.4vw, 28px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.os .acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
+.os .req { font-family: var(--font-num), var(--font); color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+.os .more { margin-top: 22px; }
+.os h3 { font-size: 16px; margin: 22px 0 6px; }
+.os p, .os li { font-size: 15px; }
+.os .more > p { margin: 10px 0 0; color: var(--muted); }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.steps li { counter-increment: s; background: var(--bg); border-radius: var(--r14); padding: 10px 14px 10px 52px; position: relative; }
+.steps li::before { content: counter(s); position: absolute; left: 12px; top: 10px; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font: 700 14px/1 var(--font-num), var(--font); }
+.notes { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.notes li + li { margin-top: 6px; }
+.notes b { color: var(--ink); }
+.box { background: var(--info-soft); color: var(--info); border-radius: var(--r18); padding: 14px 18px; }
+.box p { margin: 0; font-weight: 700; color: var(--info); }
+.box a { display: inline-block; margin-top: 6px; font-weight: 700; }
+
+/* 「ほかの OS」では小さく (見出し・ボタン・動作環境だけ) */
+.others .os { padding: 22px 22px 20px; border-radius: var(--r18); }
+.others .os h2 { font-size: 19px; }
+.others .os .acts { margin-top: 14px; gap: 8px; }
+.others .os .more { display: none; }
+.os .pick { display: none; }
+.others .os .pick { display: inline-block; margin-top: 10px; border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.others .os .pick:hover { color: var(--ink); }
+
+.all-rel { margin: 20px 0 0; font-size: 14px; color: var(--muted); }
+.all-rel[hidden] { display: none; }
+
+/* 足元 (アプリの設定の足元と同じ並び。面の色で区切る) */
+footer.site { background: var(--surface); margin-top: 56px; }
+footer.site .wrap { padding-top: 32px; padding-bottom: 48px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+footer.site p { margin: 0; }
+footer.site .fname { color: var(--ink); font: 700 16px/1.6 var(--font-head); }
+footer.site .num { font-family: var(--font-num), var(--font); }
+footer.site .links { margin-top: 8px; display: flex; flex-wrap: wrap; }
+footer.site .links > span:not(:first-child)::before { content: "·"; padding: 0 8px; text-decoration: none; }
+footer.site a { color: var(--muted); text-decoration: underline; }
+footer.site a:hover { color: var(--ink); }
+footer.site .by { margin-top: 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 100 100"><rect x="18.5" y="18.5" width="63" height="63" rx="10" fill="none" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" style="fill:var(--bg)" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></symbol>
+  <symbol id="dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../" data-keep-lang="../"><svg aria-hidden="true"><use href="#logo"/></svg><span>Mado</span></a>
+    <span class="grow"></span>
+    <nav class="lang" aria-label="Language"><a href="?lang=ja" data-to="ja">日本語</a><a href="?lang=en" data-to="en">English</a></nav>
+  </header>
+
+  <main>
+    <h1 class="both"><span lang="ja">Mado をダウンロード</span><span lang="en">Download Mado</span></h1>
+    <p class="lead" lang="ja">PC に入れるアプリです。iPhone には Mado クライアント (App Store、準備中) を入れて、USB か同じ Wi‑Fi でつなぎます。</p>
+    <p class="lead" lang="en">This is the app for your computer. On your iPhone, install Mado Client (App Store, coming soon) and connect over USB or the same Wi‑Fi.</p>
+    <p class="ver" id="ver" hidden></p>
+
+    <div class="phone-note" id="phoneNote" hidden>
+      <p lang="ja">PC でこのページを開いてください。iPhone には Mado クライアント (App Store、準備中) を入れます。</p>
+      <p lang="en">Open this page on your computer. On your iPhone, you’ll install Mado Client (App Store, coming soon).</p>
+    </div>
+
+    <nav class="tabs" id="tabs" aria-label="OS" hidden>
+      <button type="button" data-os="mac">Mac</button>
+      <button type="button" data-os="windows">Windows</button>
+      <button type="button" data-os="linux">Linux</button>
+    </nav>
+
+    <div class="list" id="primary">
+      <!-- Mac (正式版) -->
+      <article class="os" id="mac" data-os="mac">
+        <h2>Mac</h2>
+        <div class="acts both">
+          <a class="btn" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg"><svg aria-hidden="true"><use href="#dl"/></svg><span class="r"><span lang="ja">Mac 版をダウンロード</span><span lang="en">Download for Mac</span></span><span class="s" hidden><span lang="ja">Mac 版 (準備中)</span><span lang="en">Mac (coming soon)</span></span></a>
+        </div>
+        <p class="req both"><span lang="ja">macOS 12.3 以降 · Apple シリコン</span><span lang="en">macOS 12.3 or later · Apple silicon</span></p>
+        <button type="button" class="pick" data-pick="mac"><span lang="ja">手順を見る</span><span lang="en">See how to install</span></button>
+        <div class="more">
+          <ol class="steps" lang="ja">
+            <li>DMG を開いて、Mado を「アプリケーション」へ入れる</li>
+            <li>Mado を開く</li>
+            <li>iPhone に Mado クライアントを入れて、USB か同じ Wi‑Fi でつなぐ</li>
+          </ol>
+          <ol class="steps" lang="en">
+            <li>Open the DMG and drag Mado to Applications</li>
+            <li>Open Mado</li>
+            <li>Install Mado Client on your iPhone and connect over USB or the same Wi‑Fi</li>
+          </ol>
+          <p lang="ja">Zoom や FaceTime で「Mado」を選ぶと、ライブ映像が映ります。</p>
+          <p lang="en">Choose “Mado” in Zoom or FaceTime to show the live video.</p>
+        </div>
+      </article>
+
+      <!-- Windows (ベータ) -->
+      <article class="os" id="windows" data-os="windows">
+        <h2>Windows <span class="chip info both"><span lang="ja">ベータ</span><span lang="en">Beta</span></span></h2>
+        <div class="acts both">
+          <a class="btn" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-windows-setup.exe"><svg aria-hidden="true"><use href="#dl"/></svg><span class="r"><span lang="ja">Windows 版をダウンロード (ベータ)</span><span lang="en">Download for Windows (beta)</span></span><span class="s" hidden><span lang="ja">Windows 版 (準備中)</span><span lang="en">Windows (coming soon)</span></span></a>
+        </div>
+        <p class="req both"><span lang="ja">Windows 10 / 11 (64 ビット)</span><span lang="en">Windows 10 / 11 (64-bit)</span></p>
+        <button type="button" class="pick" data-pick="windows"><span lang="ja">手順と注意を見る</span><span lang="en">See notes</span></button>
+        <div class="more">
+          <div class="box" lang="ja">
+            <p>USB でつなぐには「Apple Devices」アプリが要ります (Microsoft Store、無料)。Wi‑Fi だけなら要りません。</p>
+            <a href="https://support.apple.com/118290">Apple Devices を入れる</a>
+          </div>
+          <div class="box" lang="en">
+            <p>To connect over USB, install the Apple Devices app (free, Microsoft Store). Not needed for Wi‑Fi only.</p>
+            <a href="https://support.apple.com/118290">Get Apple Devices</a>
+          </div>
+          <h3 lang="ja">ベータ版の注意</h3>
+          <h3 lang="en">About the beta</h3>
+          <ul class="notes" lang="ja">
+            <li>署名のないベータ版です。初回に「Windows によって PC が保護されました」が出たら、「詳細情報」→「実行」。</li>
+            <li><b>スマート アプリ コントロールがオンの PC では開けません</b> (署名のないアプリは止められます)。オフにすると、Windows の版によってはもとに戻せないので、無理にオフにしないでください。</li>
+            <li>Wi‑Fi で使うときは、初回のファイアウォールの確認で「許可」を選びます。</li>
+            <li>Webカメラとしては OBS のブラウザソースで使います (Mac のような「Mado」カメラはまだありません)。</li>
+          </ul>
+          <ul class="notes" lang="en">
+            <li>This beta is unsigned. If “Windows protected your PC” appears the first time, choose “More info” → “Run anyway”.</li>
+            <li><b>It won’t open while Smart App Control is on</b> (unsigned apps are blocked). On some versions of Windows, turning it off can’t be undone, so don’t turn it off just for Mado.</li>
+            <li>For Wi‑Fi, choose “Allow” when the firewall asks the first time.</li>
+            <li>To use it as a webcam, add it to OBS as a browser source (there’s no “Mado” camera like on the Mac yet).</li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Linux (ベータ) -->
+      <article class="os" id="linux" data-os="linux">
+        <h2>Linux <span class="chip info both"><span lang="ja">ベータ</span><span lang="en">Beta</span></span></h2>
+        <div class="acts both">
+          <a class="btn" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-linux.AppImage"><svg aria-hidden="true"><use href="#dl"/></svg><span class="r">AppImage</span><span class="s" hidden><span lang="ja">AppImage (準備中)</span><span lang="en">AppImage (coming soon)</span></span></a>
+          <a class="btn" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-linux.deb"><svg aria-hidden="true"><use href="#dl"/></svg><span class="r">.deb</span><span class="s" hidden><span lang="ja">.deb (準備中)</span><span lang="en">.deb (coming soon)</span></span></a>
+        </div>
+        <p class="req both"><span lang="ja">x86_64 (64 ビット)</span><span lang="en">x86_64 (64-bit)</span></p>
+        <button type="button" class="pick" data-pick="linux"><span lang="ja">注意を見る</span><span lang="en">See notes</span></button>
+        <div class="more">
+          <p lang="ja">USB でつなぐには usbmuxd が要ります (例 <code>sudo apt install usbmuxd</code>)。</p>
+          <p lang="en">To connect over USB, you need usbmuxd (e.g. <code>sudo apt install usbmuxd</code>).</p>
+          <p lang="ja">Webカメラとしては OBS のブラウザソースで使います。</p>
+          <p lang="en">To use it as a webcam, add it to OBS as a browser source.</p>
+        </div>
+      </article>
+    </div>
+
+    <h2 class="others-h" id="othersH" hidden><span lang="ja">ほかの OS</span><span lang="en">Other platforms</span></h2>
+    <div class="list others" id="others"></div>
+
+    <p class="all-rel" id="allRel" hidden><a href="https://github.com/yamamotoxqx/mado/releases"><span lang="ja">ほかの版 (リリースの一覧)</span><span lang="en">Other versions (all releases)</span></a></p>
+  </main>
+</div>
+
+<footer class="site">
+  <div class="wrap">
+    <p class="fname">Mado</p>
+    <p class="both"><span lang="ja">iPhone を PC の録画機と Web カメラに</span><span lang="en">Turn your iPhone into a recorder and webcam for your computer</span></p>
+    <p class="num" data-version hidden></p>
+    <p class="links both">
+      <span><a href="./" data-keep-lang="./"><span lang="ja">ダウンロード</span><span lang="en">Download</span></a></span>
+      <span><a href="../#privacy" data-keep-lang="../#privacy"><span lang="ja">プライバシー</span><span lang="en">Privacy</span></a></span>
+      <span><a href="https://docs.google.com/forms/d/e/1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA/viewform?usp=pp_url&amp;entry.1235439822=Web+%E3%82%B5%E3%82%A4%E3%83%88" target="_blank" rel="noopener"><span lang="ja">フィードバック</span><span lang="en">Feedback</span></a></span>
+      <span data-repo hidden><a href="https://github.com/yamamotoxqx/mado">GitHub</a></span>
+    </p>
+    <p><span data-license-text>MIT License</span><a data-license href="https://github.com/yamamotoxqx/mado/blob/main/LICENSE" hidden>MIT License</a></p>
+    <p class="by">Built with care by yamamotoxqx, assisted by Claude</p>
+  </div>
+</footer>
+
+<script>
+  var ORDER = ['mac', 'windows', 'linux'];
+  var params = new URLSearchParams(location.search);
+
+  // 足元: GitHub・LICENSE・版 (設定は <head> の REPO_PUBLIC・VERSION)
+  document.querySelectorAll('[data-repo], [data-license]').forEach(function (e) { e.hidden = !REPO_PUBLIC; });
+  document.querySelectorAll('[data-license-text]').forEach(function (e) { e.hidden = REPO_PUBLIC; });
+  if (VERSION) {
+    document.querySelectorAll('[data-version]').forEach(function (e) { e.textContent = 'Mado ' + VERSION; e.hidden = false; });
+    var ver = document.getElementById('ver');
+    ver.innerHTML = '<span lang="ja">最新版 ' + VERSION + '</span><span lang="en">Latest version ' + VERSION + '</span>';
+    ver.hidden = false;
+  }
+  document.getElementById('allRel').hidden = !REPO_PUBLIC;
+
+  // 準備中のボタン: href を外して押せなくする
+  ORDER.forEach(function (os) {
+    if (READY[os]) return;
+    document.querySelectorAll('#' + os + ' .acts a.btn').forEach(function (a) {
+      a.removeAttribute('href');
+      a.setAttribute('aria-disabled', 'true');
+      a.querySelector('.r').hidden = true;
+      a.querySelector('.s').hidden = false;
+    });
+  });
+
+  // OS を見分ける: ?os= > userAgentData.platform > UA。スマホ (iPad も) は別扱い
+  var ua = navigator.userAgent || '';
+  var isPhone = /iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || !!(navigator.userAgentData && navigator.userAgentData.mobile);
+  function detect() {
+    var p = (navigator.userAgentData && navigator.userAgentData.platform) || '';
+    if (p) {
+      if (/^mac/i.test(p)) return 'mac';
+      if (/^win/i.test(p)) return 'windows';
+      if (/^linux/i.test(p)) return 'linux';
+      return null;   // Chrome OS など
+    }
+    if (/Macintosh|Mac OS X/.test(ua)) return 'mac';
+    if (/Windows/.test(ua)) return 'windows';
+    if (/Linux/.test(ua) && !/Android|CrOS/.test(ua)) return 'linux';
+    return null;
+  }
+  var q = params.get('os');
+  var chosen = ORDER.indexOf(q) >= 0 ? q : null;   // 手で選んだ OS (URL に残す)
+  var current = chosen || (isPhone ? null : detect());
+  document.getElementById('phoneNote').hidden = !isPhone;
+
+  var primary = document.getElementById('primary');
+  var others = document.getElementById('others');
+  var othersH = document.getElementById('othersH');
+  var tabs = document.getElementById('tabs');
+  tabs.hidden = false;
+
+  // current があればそれを上に大きく、残りを「ほかの OS」に小さく。無ければ Mac → Windows → Linux で全部
+  function render() {
+    ORDER.forEach(function (os) {
+      var card = document.getElementById(os);
+      var main = !current || os === current;
+      (main ? primary : others).appendChild(card);
+      card.querySelectorAll('.acts .btn').forEach(function (b) { b.classList.toggle('sub', !main); });
+    });
+    othersH.hidden = !current;
+    tabs.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.os === current)); });
+  }
+  function url() {
+    var u = new URLSearchParams();
+    var l = params.get('lang');
+    if (l) u.set('lang', l);
+    if (chosen) u.set('os', chosen);
+    var s = u.toString();
+    return location.pathname + (s ? '?' + s : '');
+  }
+  function pick(os) {
+    chosen = current = os;
+    render();
+    history.replaceState(null, '', url());
+  }
+  tabs.querySelectorAll('button').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.os); }); });
+  document.querySelectorAll('[data-pick]').forEach(function (b) {
+    b.addEventListener('click', function () { pick(b.dataset.pick); window.scrollTo({ top: tabs.offsetTop - 16 }); });
+  });
+  render();
+
+  // サイトの中のリンクに ?lang= を引き継ぐ
+  function keepLang() {
+    var l = params.get('lang');
+    document.querySelectorAll('a[data-keep-lang]').forEach(function (a) {
+      var parts = a.dataset.keepLang.split('#');
+      a.setAttribute('href', parts[0] + (l ? '?lang=' + l : '') + (parts[1] ? '#' + parts[1] : ''));
+    });
+  }
+  keepLang();
+
+  // 言語の切り替えはページを読み直さずに。URL は ?lang= を残す (?os= も残す)
+  document.querySelectorAll('.lang a').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      var l = a.dataset.to;
+      document.documentElement.lang = l;
+      document.documentElement.dataset.l = l;
+      document.title = l === 'en' ? 'Download Mado' : 'Mado をダウンロード';
+      params.set('lang', l);
+      history.replaceState(null, '', url());
+      keepLang();
+    });
+  });
+</script>
+</body>
+</html>
