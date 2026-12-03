@@ -14,14 +14,14 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Mado
+      - path: Mado   # Mado.icon (Icon Composer) もここに入る
     settings:
       base:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Mado/Info.plist
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: Mado   # iOS 26 の Icon Composer 形式 (Mado/Mado.icon)。元の SVG は IconSource/。Assets.xcassets の AppIcon は予備として残す
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: NO
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "1.0.0"   # バージョンの出どころ (CFBundleShortVersionString)。CFBundleVersion は CURRENT_PROJECT_VERSION
