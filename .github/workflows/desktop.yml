@@ -69,9 +69,9 @@ jobs:
             desktop/src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
 
+  # 集めて固定の名前のコピーを作る (毎回動かし、手順を確かめられるようにする)。
   # v* のタグのときだけ: 下書きのリリース (ベータなので prerelease) に置く。公開は GitHub の画面で手で行う
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -81,8 +81,30 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      # ダウンロードページ (mado.yam.im/download/) が版によらない URL で落とせるよう、固定の名前のコピーも上げる
+      #   /releases/latest/download/Mado-windows-setup.exe・Mado-linux.AppImage・Mado-linux.deb (Mac の Mado-mac.dmg と同じ考え方)
+      # download-artifact は nsis/ appimage/ deb/ のようなサブフォルダーを作ることがあるので、find で探して dist 直下に置く
+      - name: 固定の名前のコピーを作る
+        run: |
+          set -euo pipefail
+          echo "--- artifact の中の配置"
+          find dist -type f | sort
+          one() {
+            local found n
+            found=$(find dist -type f -name "$1")
+            n=$(printf '%s' "$found" | grep -c . || true)
+            if [ "$n" -ne 1 ]; then echo "::error::$1 が $n 個ある"; printf '%s\n' "$found"; exit 1; fi
+            printf '%s' "$found"
+          }
+          win=$(one '*_x64-setup.exe'); appimage=$(one '*.AppImage'); deb=$(one '*.deb')
+          cp "$win" dist/Mado-windows-setup.exe
+          cp "$appimage" dist/Mado-linux.AppImage
+          cp "$deb" dist/Mado-linux.deb
+          echo "--- コピーのあと"
+          find dist -type f | sort
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
         with:
           draft: true
           prerelease: true
-          files: dist/*
+          files: dist/**/*
