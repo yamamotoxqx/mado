@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mado.yam.im/sitemap.xml

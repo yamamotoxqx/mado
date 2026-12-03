@@ -4,6 +4,14 @@ Mado の紹介ページ (静的ファイルのみ。ビルド不要。フォン�
 
 - `mado/index.html` 紹介とプライバシー (`#privacy`)。日本語/英語はブラウザーの言語で決まり、`?lang=en` / `?lang=ja` で固定できる
 - `mado/img/` 画像 (`docs/design/` から切り出した webp)
+- `mado/img/og.png` 共有のカード (1200×630、300KB 以下)。Playwright で書き出した PNG だけを置く (スクリプトは `site/` に入れない)。文字は端から 60px 以上内側
+- `mado/sitemap.xml` / `mado/robots.txt` 検索エンジン向け。ページを足したら sitemap にも足す
+
+## 検索 (Search Console)
+
+- `index.html` の `<meta name="google-site-verification">` は Search Console の所有権確認。**確認後も消さない** (消すと所有権が外れる)。JS で出さず、静的な HTML に書く
+- 日本語と英語は同じ URL (`?lang=en`) なので `hreflang` は付けない。`canonical` は `https://mado.yam.im/`
+- 構造化データ (JSON-LD の `SoftwareApplication`) は、アプリを公開してから足す
 
 ## アクセス解析 (このページだけ)
 
