@@ -387,14 +387,22 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
     function label() {
       box.setAttribute('aria-label', document.documentElement.dataset.l === 'en' ? 'Analytics consent' : 'アクセス解析の確認');
     }
+    // バナーが出ている間は、その高さぶんページの下に余白を足す (一番下のリンクがバナーに隠れないように)
+    function pad() {
+      document.body.style.paddingBottom = box.hidden ? '' : (box.offsetHeight + 24) + 'px';
+    }
+    function setShown(on) {
+      box.hidden = !on;
+      pad();
+    }
     function show(focus) {
       label();
-      box.hidden = false;
+      setShown(true);
       if (focus) box.querySelector('button').focus();
     }
     function choose(v) {
       try { localStorage.setItem(KEY, v); } catch (e) { /* 保存できなければ、この回だけ */ }
-      box.hidden = true;
+      setShown(false);
       if (v === 'granted') load(); else if (loaded) stop();
       if (opener) { opener.focus(); opener = null; }
     }
@@ -404,8 +412,10 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; display: fl
         b.addEventListener('click', function () { choose(b.dataset.consent); });
       });
       box.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && opener) { box.hidden = true; opener.focus(); opener = null; }
+        if (e.key === 'Escape' && opener) { setShown(false); opener.focus(); opener = null; }
       });
+      // 言語の切り替えや画面の幅でバナーの高さが変わったら、余白も合わせる
+      if (window.ResizeObserver) new ResizeObserver(pad).observe(box);
       opens.forEach(function (a) {
         a.hidden = false;
         a.addEventListener('click', function (e) { e.preventDefault(); opener = a; show(true); });
