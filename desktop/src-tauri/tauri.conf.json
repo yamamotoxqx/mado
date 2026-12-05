@@ -43,7 +43,13 @@
         "Resources/en.lproj/InfoPlist.strings": "./locales/en.lproj/InfoPlist.strings",
         "Resources/ja.lproj/InfoPlist.strings": "./locales/ja.lproj/InfoPlist.strings"
       },
-      "bundleVersion": "1"
+      "bundleVersion": "1",
+      "dmg": {
+        "background": "../dmg/background.png",
+        "windowSize": { "width": 640, "height": 432 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 460, "y": 170 }
+      }
     },
     "windows": {
       "nsis": {
