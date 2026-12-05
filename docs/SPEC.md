@@ -540,7 +540,7 @@ JSON メッセージ:
   ```
 
   - バージョンの行: PC は「Mado サーバー …」と、つながっているときだけ「 · Mado クライアント …」（`hello` の `version` と `build`）。iPhone は「Mado クライアント …」と、つながっていれば「 · Mado サーバー …」（main の `channel` の `version` と `build`）。
-  - リンク: サイト `https://mado.yam.im/`、プライバシー `https://mado.yam.im/#privacy`、フィードバックは 9.3 の URL（フォームが未設定なら出さない）。GitHub（`https://github.com/yamamotoxqx/mado`）は**リポジトリを公開するまで出さない**（`links.js` などの `repoPublic` / `REPO_PUBLIC`。今は false）。「MIT License」の文字は今から出し、GitHub を出すときから LICENSE へのリンクにする。
+  - リンク: サイト `https://mado.yam.im/`、プライバシー `https://mado.yam.im/#privacy`、フィードバックは 9.3 の URL（フォームが未設定なら出さない）。GitHub（`https://github.com/yamamotoxqx/mado`）は**リポジトリを公開するまで出さない**（`links.js` などの `repoPublic` / `REPO_PUBLIC`。2026-12-05 に公開したので true）。「MIT License」の文字は今から出し、GitHub を出すときから LICENSE へのリンクにする。
   - 開き方: PC アプリの中ではいつものブラウザー（`/app/open-url?u=…` をアプリが横取り。開けるのは足元のリンクだけ。フィードバックは `/app/feedback`）。ブラウザーでは新しいタブ。iPhone は `SFSafariViewController`。
 - ライセンス: リポジトリの一番上に `LICENSE`（MIT、`Copyright (c) 2026 yamamotoxqx`）。公開の前に確かめることは `docs/PUBLISHING.md`。
 - **バージョンの出どころは 1 つ**:
