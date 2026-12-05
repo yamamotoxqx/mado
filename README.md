@@ -223,7 +223,8 @@ Tauri のアプリで、Node のサーバーを単体実行ファイルにして
 
 - Mado の画面を閉じてもサーバーは止まりません。メニューバーのアイコンから「Mado を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を選べます。録画中に終了しようとすると確認が出ます。
 - 保存先: 録画は `~/Movies/Mado`、設定は `~/Library/Application Support/Mado`、サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
-- ffmpeg は同梱していません。Homebrew などで入れてあれば (`/opt/homebrew/bin` / `/usr/local/bin`) 自動で使います。
+- ffmpeg は同梱していません。Homebrew などで入れてあれば (`/opt/homebrew/bin` / `/usr/local/bin`) 自動で使います。無くても録画は先頭 0 秒の fMP4 として保存します。
+- 以前の版で ffmpeg なしに録った、長さがおかしく見えるファイルは `node tools/fix-recording.js <file.mp4>...` で直せます (時刻だけをその場で書き換え。ffmpeg があれば普通の mp4 にも整える)。
 - 配る版 ([mado.yam.im/download/](https://mado.yam.im/download/)) は Apple の公証を通しているので、警告は出ません。ダブルクリックで開けます。Apple シリコンの Mac (macOS 12.3 以降) だけです。
 
 ビルド (Mac。Rust と Node が要る):
