@@ -22,6 +22,8 @@ desktop/             PC アプリ (Tauri)。src-tauri/ (Rust。sysext/ は Mac �
 docs/SPEC.md         設計書 (仕様の正)
 docs/strings-en.md   英語の訳の一覧 (node tools/strings-en.js で作り直す)
 docs/PUBLISHING.md   リポジトリを公開する前に確かめること
+docs/RELEASING.md    Mac 版を出す手順 (バージョン・npm run release・GitHub の Release)
+site/mado/           紹介ページ (mado.yam.im)。download/ はダウンロードページ (OS ごと。Releases の最新の固定の名前を指す。site/README.md)
 LICENSE              MIT License
 docs/PROMPTS.md      フェーズごとの指示文
 docs/design/         UI デザインの書き出し画像 (claude.ai のキャンバスから)。一覧は docs/design/README.md
@@ -45,7 +47,8 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
 - バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
-- PC アプリのビルド (Mac): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)
+- PC アプリのビルド (Mac、開発用): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)
+- PC アプリの配る版 (Mac、Developer ID + 公証 + staple): `cd desktop && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run release` → 同じ場所に `Mado-mac.dmg` と `.sha256`。`desktop/Local.env` の `APPLE_RELEASE_IDENTITY` と `APPLE_NOTARY_PROFILE` が要る。出し方は `docs/RELEASING.md` (SPEC 6.2)
 - Mac のカメラ (拡張) だけビルド: `cd desktop && node scripts/build-camera.mjs` (XcodeGen → `xcodebuild -allowProvisioningUpdates`。`npm run build` の中でも作って Mado.app に入れる。チーム ID と証明書が無ければ作らない。SPEC 6.3)
 - Mac のカメラのログ: `log stream --predicate 'subsystem == "im.yam.mado.desktop.camera"'` / 状態: `systemextensionsctl list`
 - 実機インストール: `xcrun devicectl list devices` → `xcrun devicectl device install app --device <ID> <path>.app`
@@ -59,7 +62,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 録画データは必ず順序番号付きで送り、サーバーの ack を受けるまで iPhone 側で保持する (再送できること)。接続が切れても録画は止めない。
 - プロトコルを変えたら `docs/SPEC.md` の「4. プロトコル」も同じコミットで更新する。
 - 依存パッケージは最小限。サーバーは `ws` 以外を足す前に理由を書いて許可を取る。iOS は Apple 標準フレームワークのみ (AVFoundation / VideoToolbox / Network / SwiftUI / UIKit)。
-- 署名は有料の Apple Developer Program のチームで行う (SPEC 12 章。実機のアプリは約 1 年有効で、7 日ごとの入れ直しは不要)。System Extension と App Groups は Mac アプリ (Mac のカメラ、4b) で使用中。それ以外の Capabilities・エンタイトルメント (Push、iCloud、Network Extension など) の追加や、公証 (6.2) への着手は、着手前に止めて相談する。
+- 署名は有料の Apple Developer Program のチームで行う (SPEC 12 章。実機のアプリは約 1 年有効で、7 日ごとの入れ直しは不要)。System Extension と App Groups は Mac アプリ (Mac のカメラ、4b) で使用中。公証は済み (6.2。配る版は `npm run release`)。それ以外の Capabilities・エンタイトルメント (Push、iCloud、Network Extension など) の追加は、着手前に止めて相談する。
 - 署名 (Team ID・Bundle ID) や証明書・鍵・プロビジョニングプロファイルはコミットしない。`ios/Local.xcconfig` / `desktop/Local.env` (gitignore 済み) に置き、例を `ios/Local.xcconfig.example` / `desktop/Local.env.example` に置く。
 - 動作確認できない部分 (実機・USB・Wi-Fi の実測) は「未確認」と明記して報告する。推測で「動く」と書かない。
 - フェーズの完了条件 (SPEC 10 章) を満たしたら、そこで止めて報告する。勝手に次のフェーズへ進まない。

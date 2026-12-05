@@ -8,6 +8,15 @@
 
 ---
 
+**Mado** turns your iPhone camera into a high-quality recorder for your computer (up to 4K / 60fps) and a low-latency live camera (webcam). It works only on your local network and USB — no cloud, no account.
+
+- **Install (Mac)**: download from [mado.yam.im/download/](https://mado.yam.im/download/) (macOS 12.3 or later, Apple silicon), open the `.dmg` and drag Mado to Applications. The app is notarized by Apple. The iPhone app (Mado client) is not on the App Store yet; build it from `ios/` with Xcode.
+- **License**: [MIT License](LICENSE)
+
+(The rest of this README is in Japanese.)
+
+---
+
 ## Mado でできること
 
 - **録画**: 最大 4K / 60fps のフル画質を PC に保存する。iPhone には送り終えた録画を残さない。
@@ -49,7 +58,7 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 | 2b | iPhone の残りの画面 (ようこそ・使い方・設定の全項目・発熱・ライト・共有) | これから |
 | 3a / 3b | USB 直結 (iproxy → usbmuxd 直接) | 3a 済み / 3b 作業中 |
 | 4a | OBS で Web カメラ化 (手順は下の「Web カメラとして使う」) | 手順を書いた (OBS での実機確認は未) |
-| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | 5a 作業中 (Mac 用の .dmg ができる。Developer ID 署名・公証なし) / 5b 下ごしらえ (Windows・Linux のベータを GitHub Actions で作る。実機では未確認) |
+| 5a / 5b | PC アプリ化 (Tauri、Mac → 3 OS の自動ビルド) | 5a 作業中 (Mac 用の .dmg ができる。配る版は Developer ID 署名・公証済み。`npm run release`) / 5b 下ごしらえ (Windows・Linux のベータを GitHub Actions で作る。実機では未確認) |
 | 4b | Mac のカメラ「Mado」(CoreMediaIO Camera Extension。OBS なしで Zoom などのカメラの一覧に出る) | 作業中 (.dmg に入る。実機の Zoom・Meet・FaceTime での確認は未) |
 
 完了条件は SPEC.md の 10 章、各フェーズで Claude Code に渡す指示文は [docs/PROMPTS.md](docs/PROMPTS.md) にあります。
@@ -215,7 +224,7 @@ Tauri のアプリで、Node のサーバーを単体実行ファイルにして
 - Mado の画面を閉じてもサーバーは止まりません。メニューバーのアイコンから「Mado を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を選べます。録画中に終了しようとすると確認が出ます。
 - 保存先: 録画は `~/Movies/Mado`、設定は `~/Library/Application Support/Mado`、サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
 - ffmpeg は同梱していません。Homebrew などで入れてあれば (`/opt/homebrew/bin` / `/usr/local/bin`) 自動で使います。
-- 公証していないので、初回は「開発元を確認できません」と出ます。Finder で右クリック →「開く」か、システム設定 → プライバシーとセキュリティ →「このまま開く」。
+- 配る版 ([mado.yam.im/download/](https://mado.yam.im/download/)) は Apple の公証を通しているので、警告は出ません。ダブルクリックで開けます。Apple シリコンの Mac (macOS 12.3 以降) だけです。
 
 ビルド (Mac。Rust と Node が要る):
 
@@ -224,12 +233,16 @@ brew install rustup   # 初回だけ
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # Homebrew の rustup は PATH に入らない (keg-only)。ビルドする端末で毎回
 rustup default stable   # 初回だけ
 cd desktop && npm install
-npm run build    # → src-tauri/target/release/bundle/dmg/Mado_1.0.0_aarch64.dmg
+npm run build    # 開発用 (自分の Mac で試す) → src-tauri/target/release/bundle/dmg/Mado_1.0.0_aarch64.dmg
+npm run release  # 配る版 (Developer ID で署名・公証・staple) → 同じ場所に Mado-mac.dmg と .sha256 も
 ```
 
 Mac のカメラ (Camera Extension、`desktop/camera-extension/`) も `npm run build` の中で作って `Mado.app/Contents/Library/SystemExtensions/` に入れます (XcodeGen と、Xcode に Apple ID のチームが入っていることが要る)。チーム ID (`desktop/Local.env` の `APPLE_TEAM_ID`、無ければ `ios/Local.xcconfig` の `DEVELOPMENT_TEAM`) と証明書が無いビルド (ad-hoc 署名) には入りません。System Extension のエンタイトルメントに要るプロビジョニングプロファイルは、Xcode の自動署名 (`-allowProvisioningUpdates`) が作ったものを使います (詳しくは SPEC 6.2 / 6.3)。
 
-署名: `desktop/Local.env.example` を `desktop/Local.env` にコピーし、`APPLE_SIGNING_IDENTITY` に Developer ID Application 証明書の名前を書くと、その証明書で署名します (公証はしない)。`Local.env` は Git 管理しません。無ければ ad-hoc 署名でビルドします (その場合、ビルドし直すたびに macOS のローカルネットワークの許可が出直すことがあります)。
+署名: `desktop/Local.env.example` を `desktop/Local.env` にコピーして使います (`Local.env` は Git 管理しません)。
+
+- 開発用 (`npm run build`): `APPLE_SIGNING_IDENTITY` に Apple Development 証明書の名前を書くと、その証明書とこの Mac を登録した開発プロファイルで署名します (公証しない。登録した Mac でだけ Mac のカメラが動く)。無ければ ad-hoc 署名でビルドします (その場合、ビルドし直すたびに macOS のローカルネットワークの許可が出直すことがあります)。
+- 配る版 (`npm run release`): `APPLE_RELEASE_IDENTITY` (Developer ID Application 証明書) と `APPLE_NOTARY_PROFILE` (notarytool のキーチェーンプロファイル) が要ります。出し方は [docs/RELEASING.md](docs/RELEASING.md)。
 
 ### Windows・Linux (ベータ)
 
@@ -261,7 +274,7 @@ Mac が正式版で、Windows・Linux はベータです (実機ではまだ確�
 
 Mado は Capabilities なしで動くので、無料の Apple ID でも入れられます。開発者本人は有料の Apple Developer Program のチームで署名しています。
 
-- 有料チーム: 実機のアプリは約 1 年有効で、7 日ごとの入れ直しは要りません。Mac 用の仮想カメラ (4b) と PC アプリの公証も、この登録があれば進められます。
+- 有料チーム: 実機のアプリは約 1 年有効で、7 日ごとの入れ直しは要りません。Mac 用の仮想カメラ (4b) と PC アプリの公証 (配る版) もこの登録で行っています。
 - 無料の Apple ID: **7 日で起動できなくなります**。ビルドして入れ直せば直り、設定は消えません。自作アプリは同時に 3 つまで、App ID は 7 日に 10 個までなので、**Bundle ID は一度決めたら変えない**でください。
 - どちらでも Mado が使う機能 (カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket) は使えます。
 

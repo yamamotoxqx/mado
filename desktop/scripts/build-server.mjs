@@ -71,7 +71,9 @@ execFileSync(nodeBin, ['--build-sea', seaConfig], { stdio: 'inherit' });
 if (process.platform === 'darwin') {
   const id = signingIdentity();
   console.log('署名:', identityLabel(id));
-  execFileSync('codesign', ['--force', '--sign', id, '--options', 'runtime', '--entitlements', ENTITLEMENTS, seaOut], { stdio: 'inherit' });
+  // 配る版 (npm run release が MADO_RELEASE=1 を付ける) は公証のため安全なタイムスタンプを付ける (SPEC 6.2)
+  const ts = process.env.MADO_RELEASE === '1' ? ['--timestamp'] : [];
+  execFileSync('codesign', ['--force', '--sign', id, '--options', 'runtime', ...ts, '--entitlements', ENTITLEMENTS, seaOut], { stdio: 'inherit' });
 }
 
 // 4. sidecar の場所へ

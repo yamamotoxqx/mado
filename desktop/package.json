@@ -7,6 +7,7 @@
     "build:server": "node scripts/build-server.mjs",
     "dev": "npm run build:server && tauri dev",
     "build": "node scripts/build-app.mjs",
+    "release": "node scripts/build-app.mjs --release",
     "tauri": "tauri"
   },
   "devDependencies": {

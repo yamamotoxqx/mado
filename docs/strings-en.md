@@ -287,7 +287,6 @@
 | 再接続中 | Reconnecting |
 | 切り替え | Switch |
 | 初回は「詳細情報」→「実行」 | First time: “More info” → “Run anyway” |
-| 初回は右クリック →「開く」 | First time: right-click → Open |
 | 前面 | Front |
 | 向き | Orientation |
 | 実際: %lld×%lld · %lldfps | Actual: %lld×%lld · %lldfps |
@@ -321,6 +320,7 @@
 | 設定でカメラをオンにしてください。 | Turn on Camera in Settings. |
 | 設定を開く | Open Settings |
 | 許可する | Allow |
+| 警告は出ません。ダブルクリックで開けます | No warning. Just double-click to open |
 | 超広角 | Ultra Wide |
 | 録画 | Recording |
 | 録画が終わると %@ に戻ります | Back to %@ after recording |

@@ -304,7 +304,7 @@ JSON メッセージ:
 
 | OS | 形式 | USB 直結に要るもの |
 | --- | --- | --- |
-| Mac (Apple シリコン / Intel) | `.dmg` | なし（usbmuxd は OS に入っている） |
+| Mac（Apple シリコン。Intel の Mac 向けは今は作らない） | `.dmg`（Developer ID で署名・公証済み。6.2） | なし（usbmuxd は OS に入っている） |
 | Windows（**ベータ**） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内 |
 | Linux（**ベータ**） | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
 
@@ -320,22 +320,47 @@ JSON メッセージ:
 - 初回の警告（署名していないため）: Windows は SmartScreen の「Windows によって PC が保護されました」→「詳細情報」→「実行」。Linux の AppImage は実行権限を付ける（`chmod +x Mado_*.AppImage`）。`.deb` は `sudo apt install ./Mado_*.deb`。
 - 未確認（実機が無い）: Windows・Linux での起動・トレイ・Wi-Fi の自動検出（Windows はファイアウォールの許可のダイアログ）・USB（Apple Devices / usbmuxd）・映像の表示・ログイン時に起動・アンインストール。
 
-### 6.2 署名
-- Mac アプリは、開発者の Mac では有料チームの **Developer ID Application** 証明書で署名する（公証はまだしない）。ID は環境変数 `APPLE_SIGNING_IDENTITY` か `desktop/Local.env`（Git 管理しない。例は `desktop/Local.env.example`）から渡し、`tauri.conf.json` には書かない。証明書が無い環境（ほかの人・CI）では ad-hoc 署名（`-`）でビルドする（`desktop/scripts/signing.mjs`）。
-  - どちらでも bundle 全体を署名する（識別子 = Bundle ID、Info.plist も署名に結び付く）。リンカーが付ける署名だけだと、macOS のローカルネットワークの許可が効かず、Wi-Fi で iPhone につながらない（`EHOSTUNREACH`）。
-  - sidecar（`mado-server`）も同じ ID で署名し、Hardened Runtime を有効にする。V8 の JIT のため `com.apple.security.cs.allow-jit` と `allow-unsigned-executable-memory` を付ける（`src-tauri/entitlements.plist`）。
+### 6.2 署名と公証
+- Mac アプリの作り方は 2 つ（`desktop/scripts/build-app.mjs`。2026-12-03 から）:
+
+  | | 開発用 `npm run build` | 配る版 `npm run release` |
+  | --- | --- | --- |
+  | 使いみち | 開発者の Mac で試す | ほかの Mac に配る（`.dmg`） |
+  | 証明書 | Apple Development（`APPLE_SIGNING_IDENTITY`。無ければ ad-hoc） | Developer ID Application（`APPLE_RELEASE_IDENTITY`） |
+  | Mac のカメラのプロファイル | この Mac を登録した開発プロファイル（`xcodebuild build`） | Developer ID のプロファイル（端末の登録なし。`xcodebuild archive` → `-exportArchive`） |
+  | タイムスタンプ | なし（`--timestamp=none`） | 安全なタイムスタンプ（`--timestamp`） |
+  | 公証 | しない | アプリと `.dmg` をそれぞれ公証して staple |
+  | 対象 | この Mac | Apple シリコン（aarch64）だけ |
+
+- ID などは環境変数か `desktop/Local.env`（Git 管理しない。例と説明は `desktop/Local.env.example`）から渡し、`tauri.conf.json` やコミットするファイルには書かない（`desktop/scripts/signing.mjs`）。ログには種類だけ出す（`identityLabel`）。
+  - `APPLE_SIGNING_IDENTITY`: 開発用の証明書。証明書が無い環境（ほかの人・CI）では ad-hoc 署名（`-`）でビルドする。
+  - `APPLE_RELEASE_IDENTITY`: 配る版の Developer ID Application 証明書（名前か SHA-1）。
+  - `APPLE_NOTARY_PROFILE`: 公証の資格情報の notarytool のキーチェーンプロファイルの名前（`mado-notary`。`xcrun notarytool store-credentials` で作る。Apple ID とアプリ用パスワードはキーチェーンにだけ入れ、ファイルに書かない）。
+  - 配る版は、この 2 つ・キーチェーンの証明書・資格情報が使えること（`notarytool history`）・Apple シリコンであることを最初に確かめ、無ければビルドの前に止める。
+- どちらでも bundle 全体を署名する（識別子 = Bundle ID、Info.plist も署名に結び付く）。リンカーが付ける署名だけだと、macOS のローカルネットワークの許可が効かず、Wi-Fi で iPhone につながらない（`EHOSTUNREACH`）。
+  - sidecar（`mado-server`）も同じ ID で署名し、Hardened Runtime を有効にする（`--options runtime`）。V8 の JIT のため `com.apple.security.cs.allow-jit` と `allow-unsigned-executable-memory` を付ける（`src-tauri/entitlements.plist`）。配る版は `build-server.mjs` の署名も `--timestamp`（`MADO_RELEASE=1`）。
   - Info.plist に `NSLocalNetworkUsageDescription`「同じネットワークの iPhone の Mado クライアントにつなぐために使います。」（`src-tauri/Info.plist`。英語は `src-tauri/locales/en.lproj/InfoPlist.strings`）。
-  - ad-hoc 署名はビルドのたびに身元が変わるので、ローカルネットワークの許可が出直すことがある。Developer ID なら続く。
-- 公証していないので、初回だけ OS の警告が出る:
-  - Mac: 「開発元を確認できません」→ Finder で右クリック →「開く」、または システム設定 → プライバシーとセキュリティ →「このまま開く」。
-  - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。
+  - ad-hoc 署名はビルドのたびに身元が変わるので、ローカルネットワークの許可が出直すことがある。証明書で署名すれば続く。
+- **配る版の流れ**（`npm run release`）:
+  1. サーバーの単体実行化（Developer ID・`--timestamp`）→ Mac のカメラ（`build-camera.mjs` の配る版。下）→ `tauri build --bundles app`。
+  2. 署名は内側から: 拡張（Xcode の書き出しのまま）→ sidecar → アプリ。どれにも `com.apple.security.get-task-allow` が無いことを確かめる（あれば止める）。
+  3. 公証 ①: アプリを `ditto -c -k --keepParent` で zip にし、`xcrun notarytool submit --keychain-profile <APPLE_NOTARY_PROFILE> --wait` → `xcrun stapler staple Mado.app`。
+  4. 公証 ②: staple したアプリから `hdiutil` で `.dmg` を作り、`codesign --timestamp` で `.dmg` も署名 → `notarytool submit --wait` → `stapler staple` で `.dmg` に。
+     公証が `Accepted` でなければ `notarytool log <id>` の `issues` を出して止める。
+  5. 出すもの（`desktop/src-tauri/target/release/bundle/dmg/`）: `Mado_<version>_aarch64.dmg`、名前を固定したコピー `Mado-mac.dmg`、その SHA-256 `Mado-mac.dmg.sha256`（`<hash>  Mado-mac.dmg`）。
+  6. 最後に確かめる（どれか違えば止める）: `spctl -a -vvv -t exec Mado.app` が `source=Notarized Developer ID`、`spctl -a -vvv -t open --context context:primary-signature` で `.dmg` も同じ、`xcrun stapler validate` を両方、`codesign --verify --deep --strict`、`codesign -dv` でアプリ・sidecar・拡張・`.dmg` に Developer ID と `Timestamp`。
+- 公証した Mac 版は、ダウンロードして開いても「開発元を確認できません」が出ない（ダブルクリックで開ける。Mac のカメラも入れられる）。
+- **ダウンロードの経路**: アプリ・サイトのリンクは `https://mado.yam.im/download/`（`site/mado/download/index.html`）に向け、そこは OS ごとのカードを出すふつうのページ（日英）で、Mac のボタンが `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg`（このリポジトリの Releases の最新）を指す。ページの頭の `READY.mac` が true になるまでボタンは「準備中」（`site/README.md`）。置き場所を変えるときはこのページだけ直す。Release の作り方は `docs/RELEASING.md`。
+- Windows・Linux は署名していないので、初回だけ OS の警告が出る:
+  - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。警告をなくすにはコード署名証明書が要る（着手前に相談）。
   - Linux: 警告なし（AppImage は実行権限を付ける）。
-- 警告をなくすには、Mac は公証、Windows はコード署名証明書が要る。どちらも着手前に相談する。
 - **Mac のカメラ（6.3）のプロファイルとエンタイトルメント**:
   - アプリ（`im.yam.mado.desktop`）: `com.apple.developer.system-extension.install`、App Group `<Team ID>.im.yam.mado.desktop`、`com.apple.application-identifier` / `com.apple.developer.team-identifier`（いつもの JIT の 2 つに足す。チーム ID は Git に入れないので `build-app.mjs` が `desktop/build/entitlements.app.plist` を作る）。System Extension のエンタイトルメントにはプロビジョニングプロファイル（`Contents/embedded.provisionprofile`）が要る。
   - 拡張（`im.yam.mado.desktop.camera`）: App Sandbox、同じ App Group、`com.apple.security.network.client`。`CMIOExtensionMachServiceName` は App Group を頭に付けた `<Team ID>.im.yam.mado.desktop.camera`。
-  - プロファイルは Xcode の自動署名に作らせる: `desktop/camera-extension/` の入れ物のアプリ `MadoCameraHost`（Bundle ID は PC アプリと同じ `im.yam.mado.desktop`、同じエンタイトルメント。配らない）をいっしょにビルドすると、App ID の System Extension・App Groups と、この Mac を登録した開発プロファイル（約 1 年有効）ができる。それを Tauri のアプリに入れる。Apple Developer のサイトで手で作ったものを使うときは `desktop/Local.env` の `MAC_PROVISION_PROFILE` に場所を書く（Git に入れない）。チーム ID は `APPLE_TEAM_ID`（無ければ `ios/Local.xcconfig` の `DEVELOPMENT_TEAM`）。プロファイルにアプリを署名する証明書が入っていなければ、ビルドを止める。
-  - 今は Apple Development 証明書と開発プロファイル（登録した Mac でだけ動く）。ほかの Mac に配るには Developer ID と公証が要る（着手前に相談）。
+  - プロファイルは Xcode の自動署名に作らせる: `desktop/camera-extension/` の入れ物のアプリ `MadoCameraHost`（Bundle ID は PC アプリと同じ `im.yam.mado.desktop`、同じエンタイトルメント。配らない）をいっしょにビルドすると、App ID の System Extension・App Groups と、プロファイルができる。それを Tauri のアプリに入れる。
+    - 開発用（`npm run build`）: `xcodebuild build -allowProvisioningUpdates -allowProvisioningDeviceRegistration` で、この Mac を登録した開発プロファイル（約 1 年有効）。
+    - 配る版（`npm run release`）: `xcodebuild archive`（scheme `MadoCameraHost`、Release）→ `xcodebuild -exportArchive`（`method` developer-id、`signingStyle` automatic、`teamID`）を `-allowProvisioningUpdates` で。Xcode が `im.yam.mado.desktop` の **Developer ID のプロファイル**（「Mac Team Direct Provisioning Profile」。System Extension・App Groups 入り、端末の登録なし）を作り、拡張を Developer ID で署名する。拡張（Sandbox・チーム ID を頭に付けた App Group・network.client）はプロファイルの要るエンタイトルメントを持たないので、拡張のプロファイルはふつう作られない（あれば同じように確かめる）。書き出した `MadoCameraHost.app` の中の拡張と `Contents/embedded.provisionprofile` を使う。プロファイルが Developer ID 用（`ProvisionedDevices` が無く `ProvisionsAllDevices` が true）で `APPLE_RELEASE_IDENTITY` の証明書が入っていること、拡張が Developer ID で署名され `get-task-allow` が無いことを確かめ、違えば止める。Apple Developer のサイトで手で作ったものを使うときは `desktop/Local.env` の `MAC_PROVISION_PROFILE` に場所を書く（Git に入れない）。チーム ID は `APPLE_TEAM_ID`（無ければ `ios/Local.xcconfig` の `DEVELOPMENT_TEAM`）。プロファイルにアプリを署名する証明書が入っていなければ、ビルドを止める。
+  - 開発用は Apple Development 証明書と開発プロファイル（登録した Mac でだけ動く）。ほかの Mac に配るのは配る版（Developer ID + 公証）。
   - System Extension は、アプリが `/Applications` にあるときだけ入れられる（macOS の決まり）。
 
 ### 6.3 Mac のカメラ「Mado」（Camera Extension。フェーズ 4b）
@@ -357,7 +382,7 @@ JSON メッセージ:
 
   - 画質はライブ映像の設定（`config.webcam`）のまま。拡張から画質は変えない。音声（Mac のマイクとして使う）は今はやらない。
   - 遅れの目安: 5 秒ごとに `lat + net + (送った時刻 − st)` と内訳（サーバー→拡張・デコード・送るまで）を、拡張のログ（`log stream --predicate 'subsystem == "im.yam.mado.desktop.camera"'`）と、サーバーへの `stats`（`where:"vcam"`。`MADO_LOG_LATENCY=1` のときサーバーのログに `[遅れ Mac のカメラ]`）に出す。
-- 同梱: `npm run build`（`desktop/scripts/build-app.mjs`）が `scripts/build-camera.mjs` で拡張をビルドし（`xcodebuild -allowProvisioningUpdates -allowProvisioningDeviceRegistration`）、`tauri build --bundles app` のあと `Mado.app/Contents/Library/SystemExtensions/im.yam.mado.desktop.camera.systemextension` に入れる。拡張の `CFBundleVersion` はビルドごとに増やす（2026-01-01 からの分。増えないと入れ直しても置き換わらない）。PC アプリは起動時（状態の確認のとき）に、入っている拡張の版がアプリの中のものと違えば、自動で activation を出して置き換える（1 回の起動につき 1 回。同じチームの置き換えは macOS の許可が要らない）。署名は内側から: 拡張（Xcode が署名）→ sidecar（JIT のエンタイトルメントだけ。Tauri はアプリと同じものを付けるので署名し直す）→ アプリ。`.dmg` は署名し直したアプリから `hdiutil` で作る。チーム ID と証明書が無いビルド（ad-hoc・CI）には入れない（設定にも行を出さない）。
+- 同梱: `npm run build` / `npm run release`（`desktop/scripts/build-app.mjs`）が `scripts/build-camera.mjs` で拡張をビルドし（開発用は `xcodebuild -allowProvisioningUpdates -allowProvisioningDeviceRegistration`、配る版は archive → Developer ID の書き出し。6.2）、`tauri build --bundles app` のあと `Mado.app/Contents/Library/SystemExtensions/im.yam.mado.desktop.camera.systemextension` に入れる。拡張の `CFBundleVersion` はビルドごとに増やす（2026-01-01 からの分。増えないと入れ直しても置き換わらない）。PC アプリは起動時（状態の確認のとき）に、入っている拡張の版がアプリの中のものと違えば、自動で activation を出して置き換える（1 回の起動につき 1 回。同じチームの置き換えは macOS の許可が要らない）。署名は内側から: 拡張（Xcode が署名）→ sidecar（JIT のエンタイトルメントだけ。Tauri はアプリと同じものを付けるので署名し直す）→ アプリ。`.dmg` は署名し直したアプリから `hdiutil` で作る。チーム ID と証明書が無いビルド（ad-hoc・CI）には入れない（設定にも行を出さない）。
 - 入れる・外す（PC アプリ。`desktop/src-tauri/sysext/SystemExtension.swift` を build.rs が静的ライブラリにしてリンク）: `OSSystemExtensionRequest` の activation / deactivation。置き換えの確認（`actionForReplacingExtension`）は常に置き換える。状態は `propertiesRequest` で起動時・設定ウィンドウを開いたとき・許可待ちのあいだ（設定ウィンドウに戻ったときと 3 秒ごと）に確かめる。
 - 設定ウィンドウ「この PC」の「Mac のカメラ」（ログイン時に起動の下に線を引く。Mac のアプリで拡張が入っているときだけ `&mac=1&vcam=<状態>` で出す。ブラウザー・Windows・Linux では出さない）:
 
@@ -447,8 +472,9 @@ JSON メッセージ:
 
 ### 8.4 使い方
 - 上で PC の種類（Mac / Windows / Linux）を選ぶと手順の文言が変わる。初期値は前回選んだもの。
-- PC の準備: ① PC に Mado を入れる ② 開く（初回の警告の越え方を OS 別に。6.2）③ iPhone とつなぐ（Windows は Apple Devices、Linux は usbmuxd が要る）。
-- 「ダウンロードリンクを送る」: 共有シートで配布ページ（GitHub Releases）の URL を送る。**URL は `Links.download`（`ios/Mado/Util/Links.swift`）の仮の値**。配布ページができたら差し替える（TODO）。
+- PC の準備: ① PC に Mado を入れる ② 開く（Mac は警告なし。Windows・Linux は初回の警告の越え方。6.2）③ iPhone とつなぐ（Windows は Apple Devices、Linux は usbmuxd が要る）。
+- 「ダウンロードリンクを送る」: 共有シートでダウンロードの入り口 `https://mado.yam.im/download/`（`Links.download`、`ios/Mado/Util/Links.swift`。そのページから Releases の最新の `.dmg` を落とす。6.2）を送る。
+- ② 開くの文言: Mac は公証済みなので「警告は出ません。ダブルクリックで開けます」。Windows は「初回は「詳細情報」→「実行」」（SmartScreen）、Linux は「AppImageは実行権限をつけて開く」。
 - Webカメラにする: Mac なら、Zoom などのカメラで「Mado」を選ぶだけ（Mado サーバーの設定 →「この PC」で入れる。6.3）。Windows・Linux は OBS のブラウザソースに Mado サーバーの URL → 仮想カメラ開始。
 
 ## 9. PC ビューアー（public/viewer.*）
@@ -561,5 +587,6 @@ JSON メッセージ:
 - iPhone アプリの機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）は Capabilities なしで動く。
 - **使っているエンタイトルメント**（2026-12-01 から。Mac アプリだけ。6.2・6.3）: System Extension（`com.apple.developer.system-extension.install`、PC アプリ）と App Groups（`<Team ID>.im.yam.mado.desktop`、PC アプリと Mac のカメラ）、拡張の App Sandbox・`network.client`。Push、iCloud、Network Extension などはほかには使わない。新しく足すときは着手前に相談する。
 - 初回だけ: iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオン、Xcode に Apple ID でサインインして Team を選ぶ、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼する。
-- 有料登録で可能になること: Mac のカメラ（4b。着手済み）、PC アプリの公証（6.2）、TestFlight / App Store 配布。公証と配布は着手前に相談する。
+- 有料登録で可能になること: Mac のカメラ（4b。着手済み）、PC アプリの Developer ID 署名と公証（6.2。2026-12-02 に決めて着手済み。配る版は `npm run release`）、TestFlight / App Store 配布（着手前に相談する）。
+- 証明書: 開発用は Apple Development、配る Mac アプリは Developer ID Application（キーチェーンに入れる。証明書・鍵・プロファイルは Git に入れない）。公証の資格情報は notarytool のキーチェーンプロファイル（6.2）。
 - プロファイルが無料時代のまま残って有効期限が 7 日のときは、`~/Library/Developer/Xcode/UserData/Provisioning Profiles/` の該当ファイルを退避してから `-allowProvisioningUpdates` でビルドし直すと作り直される。
