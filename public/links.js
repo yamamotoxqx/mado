@@ -8,7 +8,7 @@ window.MadoLinks = {
   privacy: 'https://mado.yam.im/#privacy',
   github: 'https://github.com/yamamotoxqx/mado',
   license: 'https://github.com/yamamotoxqx/mado/blob/main/LICENSE',
-  repoPublic: false,
+  repoPublic: true,
   feedbackForm: '1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA',
   feedbackEntries: { app: '1235439822', device: '578293657', connection: '912961709' },
 };

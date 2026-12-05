@@ -1254,7 +1254,7 @@ mod links {
     pub const GITHUB: &str = "https://github.com/yamamotoxqx/mado";
     pub const LICENSE: &str = "https://github.com/yamamotoxqx/mado/blob/main/LICENSE";
     /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
-    pub const REPO_PUBLIC: bool = false;
+    pub const REPO_PUBLIC: bool = true;
     /// Google フォームの「事前入力した URL」の ID。空のあいだは「フィードバックを送る」を出さない
     pub const FEEDBACK_FORM: &str = "1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA";
     /// 事前入力の項目の番号 (entry.<番号>): アプリ・端末・つなぎ方
