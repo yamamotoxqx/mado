@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-12-05（録画していないあいだはライブ映像の 4K30 のためにカメラを 4K30 で動かす・ビューアーの形式のバッジは録画中だけ。以前: 2026-12-02 英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
+最終更新: 2026-12-05（App Store 配布の準備（13 章）・録画していないあいだはライブ映像の 4K30 のためにカメラを 4K30 で動かす・ビューアーの形式のバッジは録画中だけ。以前: 2026-12-02 英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
 
 > **呼び名**: iPhone のアプリを「**Mado クライアント**」（英語 Mado Client）、PC のアプリ（サーバーを含む）を「**Mado サーバー**」（Mado Server）と呼ぶ。これは**使う人から見た役割で、通信の向きとは逆**（通信では iPhone 側が WebSocket の待ち受け = 技術的なサーバーで、PC 側がつなぎに行く。4 章のプロトコルとコードの名前 `CameraServer` などはこのまま）。この設計書の「iPhone アプリ」は Mado クライアント、「PC アプリ」「サーバー」は Mado サーバーのこと。
 
@@ -592,7 +592,7 @@ JSON メッセージ:
 
 ## 11. やらないこと（今は）
 
-- App Store での配布、複数台の iPhone の同時接続、インターネット越しの公開（認証なし）、Android 版、120fps・高画質モード。
+- 複数台の iPhone の同時接続、インターネット越しの公開（認証なし）、Android 版、120fps・高画質モード。
 
 ## 12. Apple Developer Program（有料）での署名
 
@@ -601,6 +601,16 @@ JSON メッセージ:
 - iPhone アプリの機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）は Capabilities なしで動く。
 - **使っているエンタイトルメント**（2026-12-01 から。Mac アプリだけ。6.2・6.3）: System Extension（`com.apple.developer.system-extension.install`、PC アプリ）と App Groups（`<Team ID>.im.yam.mado.desktop`、PC アプリと Mac のカメラ）、拡張の App Sandbox・`network.client`。Push、iCloud、Network Extension などはほかには使わない。新しく足すときは着手前に相談する。
 - 初回だけ: iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオン、Xcode に Apple ID でサインインして Team を選ぶ、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼する。
-- 有料登録で可能になること: Mac のカメラ（4b。着手済み）、PC アプリの Developer ID 署名と公証（6.2。2026-12-02 に決めて着手済み。配る版は `npm run release`）、TestFlight / App Store 配布（着手前に相談する）。
+- 有料登録で可能になること: Mac のカメラ（4b。着手済み）、PC アプリの Developer ID 署名と公証（6.2。2026-12-02 に決めて着手済み。配る版は `npm run release`）、TestFlight / App Store 配布（iPhone アプリ。2026-11-30 に決定。13 章）。
 - 証明書: 開発用は Apple Development、配る Mac アプリは Developer ID Application（キーチェーンに入れる。証明書・鍵・プロファイルは Git に入れない）。公証の資格情報は notarytool のキーチェーンプロファイル（6.2）。
 - プロファイルが無料時代のまま残って有効期限が 7 日のときは、`~/Library/Developer/Xcode/UserData/Provisioning Profiles/` の該当ファイルを退避してから `-allowProvisioningUpdates` でビルドし直すと作り直される。
+
+## 13. App Store 配布（2026-12-05）
+
+- iPhone アプリ（Mado クライアント）を App Store で無料配信する（2026-11-30 決定）。PC アプリ（Mado サーバー）は App Store ではなく、サイト（`https://mado.yam.im/download/`）から .dmg で配る（6.1・6.2）。
+- 輸出コンプライアンス: 暗号化なし。`ios/Mado/Info.plist` に `ITSAppUsesNonExemptEncryption` = NO（iPhone ⇄ PC は暗号化しない WebSocket（ws、8765）だけで、HTTPS も独自の暗号も使わない）。通信を TLS にするなど暗号を足したら見直す。
+- App のプライバシー: 「データの収集なし」（映像・音声・端末名は利用者自身の PC にだけ送るので、Apple の言う「収集」にあたらない）。プライバシーマニフェストは `ios/Mado/PrivacyInfo.xcprivacy`（トラッキングなし・収集するデータなし。Required Reason API は UserDefaults = CA92.1、空き容量 = E174.1（空き 2 GB を切ったら録画を止める。3.2）、起動からの時間 = 35F9.1（`CACurrentMediaTime` で経過時間を測る。念のため））。Required Reason API を新しく使ったら追記する。`Mado/` の中にあるので XcodeGen が Copy Bundle Resources に入れる。
+- 外部 SDK・解析・広告を入れない（入れると App のプライバシーの回答が変わる）。サイトの解析（site/README.md）はページだけで、アプリには入れない。
+- App Store Connect の URL: サポート `https://mado.yam.im/#support`、プライバシーポリシー `https://mado.yam.im/#privacy`。問い合わせ先は `mado@yam.im`。
+- 審査には公証済みの Mac アプリ（6.2、`https://mado.yam.im/download/`）とデモ動画が要る（iPhone だけでは動かないため）。
+- バージョン: `MARKETING_VERSION`（最初は 1.0.0）。`CURRENT_PROJECT_VERSION`（ビルド番号）はアップロードのたびに 1 ずつ上げる（9.2）。アップロードの手順は `ios/README.md`。
