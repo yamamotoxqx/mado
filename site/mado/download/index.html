@@ -25,9 +25,9 @@
   // ===== 出すかどうかの設定 (ここだけ直す。トップの index.html の REPO_PUBLIC・VERSION も同じ値に) =====
   // 公開したら true にする。false のあいだはボタンを「準備中」(押せない) にする。
   // リポジトリが非公開のあいだは Releases がほかの人には 404 なので、Mac も公開してから true にする
-  const READY = { mac: false, windows: false, linux: false };
-  const REPO_PUBLIC = false;   // true で足元に GitHub (ソース) のリンク、MIT License を LICENSE へのリンクに
-  const VERSION = '';          // 例 '1.0.0'。空なら版の行を出さない
+  const READY = { mac: true, windows: true, linux: true };
+  const REPO_PUBLIC = true;    // true で足元に GitHub (ソース) のリンク、MIT License を LICENSE へのリンクに
+  const VERSION = '1.0.0';     // 例 '1.0.0'。空なら版の行を出さない
 
   // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
   (function () {
