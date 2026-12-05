@@ -10,7 +10,7 @@ enum Links {
     static let github = "https://github.com/yamamotoxqx/mado"
     static let license = "https://github.com/yamamotoxqx/mado/blob/main/LICENSE"
     /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
-    static let repoPublic = false
+    static let repoPublic = true
     /// Google フォームの「事前入力した URL」の ID (https://docs.google.com/forms/d/e/<ID>/viewform)
     static let feedbackForm = "1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA"
     /// 事前入力の項目の番号 (entry.<番号>)
