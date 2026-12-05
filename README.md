@@ -69,7 +69,6 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 - Mac (iPhone アプリのビルドに Xcode が要る。PC サーバーは macOS / Windows / Linux で動く)
 - Node.js 18 以上
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
-- ffmpeg (推奨。録画を確定するときに再 mux する) — `brew install ffmpeg`
 - Apple ID (無料でも入れられるが 7 日で失効する。下の「Apple ID と署名」を参照)
 
 ## セットアップ
@@ -223,8 +222,8 @@ Tauri のアプリで、Node のサーバーを単体実行ファイルにして
 
 - Mado の画面を閉じてもサーバーは止まりません。メニューバーのアイコンから「Mado を開く」「ブラウザーで開く」「ログイン時に起動」「終了」を選べます。録画中に終了しようとすると確認が出ます。
 - 保存先: 録画は `~/Movies/Mado`、設定は `~/Library/Application Support/Mado`、サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
-- ffmpeg は同梱していません。Homebrew などで入れてあれば (`/opt/homebrew/bin` / `/usr/local/bin`) 自動で使います。無くても録画は先頭 0 秒の fMP4 として保存します。
-- 以前の版で ffmpeg なしに録った、長さがおかしく見えるファイルは `node tools/fix-recording.js <file.mp4>...` で直せます (時刻だけをその場で書き換え。ffmpeg があれば普通の mp4 にも整える)。
+- 録画は、確定したときにサーバーが自分で普通の mp4 (moov が先頭) に仕上げます。ffmpeg は要りません (Mac・Windows・Linux で同じファイルになります)。
+- 以前の版で録った、長さがおかしく見えるファイル・fMP4 のまま残ったファイルは `node tools/fix-recording.js <file.mp4>...` で直せます (時刻を 0 起点に直して普通の mp4 に仕上げる。ffmpeg は使わない)。
 - 配る版 ([mado.yam.im/download/](https://mado.yam.im/download/)) は Apple の公証を通しているので、警告は出ません。ダブルクリックで開けます。Apple シリコンの Mac (macOS 12.3 以降) だけです。
 
 ビルド (Mac。Rust と Node が要る):
@@ -267,8 +266,7 @@ Mac が正式版で、Windows・Linux はベータです (実機ではまだ確�
 | `USBMUXD_SOCKET_ADDRESS` | | OS ごと | usbmuxd の場所 (`UNIX:/path` か `host:port`) |
 | `HTTP_PORT` | `--http-port` | 8080 | ビューアー・OBS 用 |
 | `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json`) の保存先 |
-| `REMUX` | `--remux` | auto | `off` で再 mux しない |
-| `FFMPEG_PATH` | | `ffmpeg` | ffmpeg の場所 |
+| `REMUX` | `--remux` | on | `off` で録画を普通の mp4 に仕上げない (fMP4 のまま) |
 | `PUBLIC_DIR` | | `./public` | ビューアーのファイルの場所 (PC アプリが同梱分を指す) |
 
 ## Apple ID と署名
@@ -301,7 +299,7 @@ test/          サーバーのテスト (npm run test:native / test:usbmux)
 ## 開発
 
 ```bash
-npm run test:native   # 偽の iPhone で ack・重複・再接続・mp4 生成を確認 (swift と ffmpeg が要る)
+npm run test:native   # 偽の iPhone で ack・重複・再接続・mp4 の仕上げを確認 (swift と、確かめる用の ffmpeg/ffprobe が要る)
 npm run test:usbmux   # 偽の usbmuxd で USB の検出・端末名・接続・抜き差しを確認
 node --check server.js && for f in public/*.js; do node --check "$f"; done
 ```

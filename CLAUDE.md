@@ -9,8 +9,8 @@ Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web 
 server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone アプリへの接続・ビューアー配信
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
 mdns.js              mDNS (dgram だけ) で同じネットワークの iPhone (_mado._tcp) を見つける
-fmp4.js              fMP4 の小さな box の読み書き (断片の tfdt を 0 起点に書き換える。issue #19) と ffmpeg の再 mux の引数
-tools/fix-recording.js  保存済みの録画の時刻を直す (先頭が 0 秒でない fMP4。SPEC 3.2)
+fmp4.js              fMP4 の小さな box の読み書き (断片の tfdt を 0 起点に書き換える) と、普通の mp4 への仕上げ (finalize。ffmpeg を使わない。issue #19)
+tools/fix-recording.js  保存済みの録画を直す (先頭が 0 秒でない・fMP4 のままのファイルを普通の mp4 に。SPEC 3.2)
 public/              ブラウザ側
   viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用、?app=1 は PC アプリ (Mado の画面)
   settings.html/js/css  設定 (/settings)。PC アプリでは設定ウィンドウ、ブラウザーではメイン画面に重ねる
@@ -38,14 +38,14 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - サーバー起動: `npm install && npm start` (保存先変更: `REC_DIR=~/Movies/Mado npm start`)
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
 - iOS シミュレーターの Mado クライアントも「見つかった iPhone」に出して起動 (開発・スクリーンショット用): `MADO_SHOW_SIMULATOR=1 npm start`
-- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・mp4 生成・プレビュー中継・設定共有・撮影情報・ffmpeg なしで先頭 0 秒を確認。swift と ffmpeg が要る)
+- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・普通の mp4 への仕上げ (co64・撮影情報・B フレームのある 30/60fps の音ずれ・AVFoundation で全フレームにシークできる)・プレビュー中継・設定共有・fix-recording を確認。swift と、確かめる用の ffmpeg/ffprobe が要る)
 - サーバーの USB 経路テスト: `npm run test:usbmux` (偽 usbmuxd で検出・端末名・接続・抜き差し・usbmuxd が無いときの案内を確認)
 - サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示・/settings・/api/reveal・保存先の変更と記憶・新しい共有設定)
 - 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
 - Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・初めての端末は自動でつながない・消える)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
-- 先頭が 0 秒でない以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (ffmpeg があれば最後に整える。`REMUX=off` で整えない)
+- 先頭が 0 秒でない・fMP4 のままの以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (普通の mp4 に仕上げる。ffmpeg 不要。`REMUX=off` で時刻だけ直す)
 - 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / guide / camera / settings。`-madoScrollBottom` で設定の一番下)

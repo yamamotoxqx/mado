@@ -72,27 +72,48 @@ final class SegmentWriter: NSObject, AVAssetWriterDelegate, @unchecked Sendable 
         w.delegate = self
     }
 
-    /// キャプチャのキューから呼ぶ
+    /// キャプチャのキューから呼ぶ (映像・音声とも同じキュー)。
+    /// 断片の時刻は 0 秒から始める: part の最初の映像フレームの PTS (startPTS) を映像・音声の両方から引いて書く
+    /// (音ずれしないよう同じ基準。どの PC でも先頭が 0 秒のファイルになるように。issue #19)
     func appendVideo(_ sb: CMSampleBuffer) {
         if finishing { return }
         let t = CMSampleBufferGetPresentationTimeStamp(sb)
         if !started {
-            writer.initialSegmentStartTime = t
+            writer.initialSegmentStartTime = .zero
             guard writer.startWriting() else { error = writer.error; finishing = true; return }
-            writer.startSession(atSourceTime: t)
+            writer.startSession(atSourceTime: .zero)
             lock.lock(); startPTS = t; lock.unlock()
             started = true
         }
         if writer.status == .failed { error = writer.error; return }
-        if videoInput.isReadyForMoreMediaData {
-            videoInput.append(sb)
+        if videoInput.isReadyForMoreMediaData, let s = Self.retimed(sb, minus: startPTS) {
+            videoInput.append(s)
             lock.lock(); lastPTS = t; lock.unlock()
         }
     }
 
     func appendAudio(_ sb: CMSampleBuffer) {
         guard started, !finishing, let a = audioInput, writer.status == .writing, a.isReadyForMoreMediaData else { return }
-        a.append(sb)
+        // 最初の映像より前の音声は入れない (全体が基準より前なら捨てる。またがる分は AVAssetWriter が 0 秒で切る。今までと同じ)
+        let end = CMSampleBufferGetPresentationTimeStamp(sb) + CMSampleBufferGetDuration(sb)
+        if end.isValid, end <= startPTS { return }
+        if let s = Self.retimed(sb, minus: startPTS) { a.append(s) }
+    }
+
+    /// サンプルの時刻 (PTS・DTS) から base を引いたコピー
+    private static func retimed(_ sb: CMSampleBuffer, minus base: CMTime) -> CMSampleBuffer? {
+        var count: CMItemCount = 0
+        guard CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count) == noErr, count > 0 else { return nil }
+        var timing = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
+        guard CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: count, arrayToFill: &timing, entriesNeededOut: &count) == noErr else { return nil }
+        for i in 0..<count {
+            if timing[i].presentationTimeStamp.isValid { timing[i].presentationTimeStamp = timing[i].presentationTimeStamp - base }
+            if timing[i].decodeTimeStamp.isValid { timing[i].decodeTimeStamp = timing[i].decodeTimeStamp - base }
+        }
+        var out: CMSampleBuffer?
+        guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sb, sampleTimingEntryCount: count,
+                                                    sampleTimingArray: &timing, sampleBufferOut: &out) == noErr else { return nil }
+        return out
     }
 
     /// 撮影の記録を 1 件足す (どのスレッドからでも)。t はこのファイルの先頭からの秒数 (ホストクロック基準)
