@@ -87,6 +87,8 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     var onInterrupted: ((Bool) -> Void)?
     /// 録画系のエラー (メインスレッド)
     var onError: ((String) -> Void)?
+    /// 録画の最初のフレームが入った時刻 (メインスレッド。録画の開始時刻をこれに合わせる)
+    var onRecordingStarted: ((Date) -> Void)?
 
     // 設定の状態 (sessionQueue でだけ触る)
     private var applied: RecSettings?
@@ -119,6 +121,9 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var lastSample: [String: Double] = [:]
     private var lastSampleAt: CFTimeInterval = 0
     private var lastActiveLens = ""
+    /// 録画の開始直後、この寸法のフレームが来るまで最初の part を作らない (startRecording)
+    private var waitDims: (w: Int, h: Int)?
+    private var waitUntil: CFTimeInterval = 0
 
     init(outbox: Outbox) {
         self.outbox = outbox
@@ -211,10 +216,12 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     // MARK: セッション
 
     /// 設定を当ててセッションを動かす (録画中のカメラ切替もここ。part を分けるかはフレームの寸法・fps で決める)
-    func apply(_ s: RecSettings) {
+    /// `capture`: カメラを動かす形式。録画していないあいだにライブ映像が 4K30 のときは、録画の設定 `s` と違って 4K30 になる
+    /// (AppModel.captureSettings。SPEC 3.4)。録画に使う値 (形式・ビットレートなど) は `s` のまま
+    func apply(_ s: RecSettings, capture: RecSettings? = nil) {
         outputQueue.async { self.recSettings = s }
         // ライブ映像の画質は AppModel.updatePreview が経路 (Wi-Fi なら 1080p30 まで) を見て決める
-        sessionQueue.async { self.configure(s) }
+        sessionQueue.async { self.configure(capture ?? s) }
     }
 
     /// プレビュー (ライブ映像) の有効/無効と画質・ビットレート (bps)
@@ -491,12 +498,24 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     // MARK: 録画 (SPEC 3.2)
 
-    func startRecording(recId: String) {
-        outputQueue.async {
-            self.recId = recId
-            self.part = 0
-            self.writer = nil
-            self.startSampler()
+    /// 録画を始める。`s` は録画の設定 (カメラも録画の形式で動かす)。
+    /// 録画していないあいだはライブ映像のために 4K30 で動いていることがある (SPEC 3.4) ので、先にカメラを録画の形式に戻し、
+    /// その形式のフレームが届いてから最初の part を作る (前の形式のフレームが最初の part に入ったり、開始直後に part が分かれたりしないように)。
+    /// 最初のフレームが入った時刻を onRecordingStarted で返す
+    func startRecording(recId: String, settings s: RecSettings) {
+        sessionQueue.async {
+            self.configure(s)
+            // configure のあとの実際の寸法 (向きを反映済み)。fps は configure が outputQueue に先に送っている
+            let want = (w: self.actual.width, h: self.actual.height)
+            self.outputQueue.async {
+                self.recSettings = s
+                self.recId = recId
+                self.part = 0
+                self.writer = nil
+                self.waitDims = want
+                self.waitUntil = CACurrentMediaTime() + 2   // 届かなくても 2 秒で始める (念のため)
+                self.startSampler()
+            }
         }
     }
 
@@ -526,6 +545,12 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             preview.encode(sb)
             guard let recId, let pb = CMSampleBufferGetImageBuffer(sb) else { return }
             let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+            // 録画の開始直後: 録画の形式に戻したフレームが来るまで待つ (向きの違いは問わない)
+            if let want = waitDims {
+                let match = want.w == 0 || (min(w, h) == min(want.w, want.h) && max(w, h) == max(want.w, want.h))
+                if !match && CACurrentMediaTime() < waitUntil { return }
+                waitDims = nil
+            }
             // 寸法か fps が変わった (切り替え先で同じ形式が使えない など) → 新しい part
             if let cur = writer, cur.width != w || cur.height != h || cur.fps != currentFps { splitPartLocked() }
             if writer == nil {
@@ -533,6 +558,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 writer = SegmentWriter(recId: recId, part: part, width: w, height: h, fps: currentFps, settings: recSettings,
                                        audio: audioAvailable, info: fileInfo(width: w, height: h), outbox: outbox)
                 if writer == nil { report(String(localized: "録画を始められません")) }
+                if part == 1, writer != nil {
+                    let at = Date()
+                    DispatchQueue.main.async { self.onRecordingStarted?(at) }
+                }
                 writer?.appendVideo(sb)
                 logSnapshot()
             } else {

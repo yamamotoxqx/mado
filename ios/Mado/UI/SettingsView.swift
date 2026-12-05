@@ -55,7 +55,8 @@ struct SettingsSheet: View {
                           selection: Binding(get: { model.settings.stabilization }, set: { v in model.update { $0.stabilization = v } }),
                           disabled: model.isRecording)
                 Text("オフにすると画角が広くなります").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                if model.actual.width > 0 {
+                // 録画していないあいだライブ映像のためにカメラを 4K30 にしているときは出さない (録画は設定どおりの画質になるため。SPEC 3.4)
+                if model.actual.width > 0, !model.liveRaisesCamera {
                     Text("実際: \(model.actual.width)×\(model.actual.height) · \(Int(model.actual.fps.rounded()))fps")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }
@@ -86,7 +87,7 @@ struct SettingsSheet: View {
                 } else if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) {
                     Text("いまは \(model.settings.webcam.label)").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
                 }
-                Text("PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません")
+                Text("PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません")
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // この iPhone の名前

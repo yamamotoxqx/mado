@@ -98,7 +98,10 @@ window.CamCommon = (() => {
     if (curCam && Array.isArray(curCam.modes) && curCam.modes.length && !curCam.modes.includes(want)) warn.push(T('warn.unsupported', { cam: camLabel(curCam), mode: label }));
     const a = st.actual || {};
     const wantShort = { '720p': 720, '1080p': 1080, '4k': 2160 }[cfg.resolution];
-    if (a.width && (Math.min(a.width, a.height) !== wantShort || Math.round(a.frameRate || 0) !== cfg.fps)) {
+    // 録画していないあいだにライブ映像が 4K30 なら、iPhone はカメラを 4K30 で動かす (SPEC 3.4)。録画の設定との違いではないので出さない
+    const liveRaised = !st.recording && cfg.webcam === '4k30' && cfg.resolution !== '4k'
+      && Math.min(a.width || 0, a.height || 0) === 2160 && Math.round(a.frameRate || 0) === 30;
+    if (a.width && !liveRaised && (Math.min(a.width, a.height) !== wantShort || Math.round(a.frameRate || 0) !== cfg.fps)) {
       warn.push(T('warn.actual', { mode: `${resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` }));
     }
     if (a.seamless === false && curCam && curCam.position === 'back') warn.push(T('warn.seamless'));
