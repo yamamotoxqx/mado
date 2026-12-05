@@ -70,6 +70,52 @@ function sampleCounts(segs) {
 }
 const SENT = sampleCounts(SEGS);
 
+// 送った断片での「映像の最初のフレーム」と「音声の中身 (priming のあと)」の時刻の差 (秒、映像 − 音声)。
+// 映像は最小の表示時刻 = tfdt から積んだ DTS + composition offset (trun version 1 は符号付き。ISO 14496-12 の意味どおり)。
+// 音声は最初の tfdt + AAC の priming (2112 サンプル)。init の 1 が映像、2 が音声
+function srcOffset(init, segs) {
+  const ts = fmp4.parseInit(init);
+  let vFirst = Infinity, aFirst = Infinity;
+  for (const seg of segs) for (const moof of fmp4.boxes(seg).filter(b => b.type === 'moof')) {
+    for (const traf of fmp4.boxes(seg, moof.start + 8, moof.start + moof.size).filter(b => b.type === 'traf')) {
+      const kids = fmp4.boxes(seg, traf.start + 8, traf.start + traf.size);
+      const tfhd = kids.find(b => b.type === 'tfhd');
+      const tf = seg.readUIntBE(tfhd.start + 9, 3);
+      const id = seg.readUInt32BE(tfhd.start + 12);
+      let o = tfhd.start + 16 + (tf & 0x01 ? 8 : 0) + (tf & 0x02 ? 4 : 0);
+      const defDur = tf & 0x08 ? seg.readUInt32BE(o) : 0;
+      const tfdt = kids.find(b => b.type === 'tfdt');
+      let dts = Number(seg[tfdt.start + 8] === 1 ? seg.readBigUInt64BE(tfdt.start + 12) : seg.readUInt32BE(tfdt.start + 12));
+      if (id === 2) { aFirst = Math.min(aFirst, (dts + 2112) / ts.get(2)); continue; }
+      for (const t of kids.filter(b => b.type === 'trun')) {
+        let q = t.start + 8;
+        const ver = seg[q], rf = seg.readUIntBE(q + 1, 3), n = seg.readUInt32BE(q + 4);
+        q += 8 + (rf & 0x01 ? 4 : 0) + (rf & 0x04 ? 4 : 0);
+        for (let i = 0; i < n; i++) {
+          const du = rf & 0x100 ? seg.readUInt32BE((q += 4) - 4) : defDur;
+          if (rf & 0x200) q += 4;
+          if (rf & 0x400) q += 4;
+          const ct = rf & 0x800 ? (ver === 1 ? seg.readInt32BE((q += 4) - 4) : seg.readUInt32BE((q += 4) - 4)) : 0;
+          vFirst = Math.min(vFirst, (dts + ct) / ts.get(1));
+          dts += du;
+        }
+      }
+    }
+  }
+  return vFirst - aFirst;
+}
+const SRC_OFF = srcOffset(INIT, SEGS);
+const SRC_OFF0 = srcOffset(INIT0, SEGS0);
+// 仕上げた mp4 で、映像・音声の最初のフレームの表示時刻 (ffprobe の best_effort_timestamp。編集リストを通した時刻)
+function firstFrameTimes(file) {
+  const first = s => {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', `${s}:0`, '-read_intervals', '%+1', '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'csv=p=0', file]);
+    const l = r.stdout.toString().split('\n').find(x => x.trim() !== '' && x.trim() !== 'N/A');
+    return l === undefined ? NaN : Number(l.split(',')[0]);
+  };
+  return { v: first('v'), a: first('a') };
+}
+
 function frame(kind, header, payload) {
   const h = Buffer.from(JSON.stringify(header));
   const b = Buffer.alloc(5);
@@ -219,7 +265,7 @@ async function waitFile(pred, ms = 15000) {
 }
 
 // サーバー (fmp4.finalize) が仕上げた mp4 の確認。ffprobe・ffmpeg・AVFoundation は確かめるためだけに使う
-function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], tags = null } = {}) {
+function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], tags = null, src = SRC_OFF, truth = 0.125 } = {}) {
   const buf = fs.readFileSync(file);
   const top = fmp4.boxes(buf).map(b => b.type);
   ok(top[0] === 'ftyp' && top[1] === 'moov' && top.includes('mdat') && !top.includes('moof'), `${label}: 普通の mp4 (${top.join(' ')})`);
@@ -231,8 +277,12 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
   const v = st.find(x => x.codec_type === 'video'), a = st.find(x => x.codec_type === 'audio');
   ok(v && Number(v.nb_read_packets) === video && a && Number(a.nb_read_packets) === audio,
     `${label}: 映像 ${v && v.nb_read_packets} / 音声 ${a && a.nb_read_packets} サンプル (送ったのは ${video} / ${audio})`);
-  ok(v && a && Math.abs(Number(v.start_time) - Number(a.start_time) - (label.startsWith('[9]') ? 0 : 0.125)) < 0.01,
-    `${label}: 映像は音声の ${(Number(v && v.start_time) - Number(a && a.start_time)).toFixed(3)} 秒あと (送った断片どおり。音ずれなし)`);
+  // 音ずれ: 撮った時刻どおり (make-fmp4 は映像を音声の 0.125 秒あとから、0 起点のものは同時に撮る) と、
+  // 送った断片の (映像の最初の表示時刻) − (音声の tfdt + priming) どおりを、最初のフレームどうしで比べる
+  const want = src;
+  const ff = firstFrameTimes(file);
+  ok(Math.abs(ff.v - ff.a - want) < 0.001 && Math.abs(ff.v - ff.a - truth) < 0.002,
+    `${label}: 映像の最初のフレームは音声の中身の ${(ff.v - ff.a).toFixed(4)} 秒あと (送った断片では ${want.toFixed(4)}・撮ったのは ${truth}。音ずれなし)`);
   const dec = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 'null', '-']);
   ok(dec.status === 0 && dec.stderr.toString().trim() === '', `${label}: ffmpeg でデコードしてエラーなし${dec.stderr.length ? ` (${dec.stderr.toString().slice(0, 200)})` : ''}`);
   if (tags) {
@@ -245,6 +295,11 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
   const av = A && A.tracks && A.tracks.find(x => x.type === 'vide');
   ok(A && !A.error && Math.abs(A.duration - secs) < 0.3 && av && av.samples === video && av.readerOK && A.firstFrame && A.lastFrame,
     `${label}: AVFoundation で長さ ${A && A.duration && A.duration.toFixed(3)} 秒・映像 ${av && av.samples} サンプル・最初と最後のフレームが読める${A && A.error ? ` (${A.error})` : ''}`);
+  ok(A && A.frames === video && A.badFrames && !A.badFrames.length,
+    `${label}: AVFoundation で映像の全 ${A && A.frames} フレームを表示時刻ちょうどで画像にできる (シークしても出ない所が無い)${A && A.badFrames && A.badFrames.length ? ` (出ない: ${A.badFrames.slice(0, 8).map(t => t.toFixed(3)).join(', ')})` : ''}`);
+  const aa = A && A.tracks && A.tracks.find(x => x.type === 'soun');
+  const avOff = av && aa ? av.contentStart - aa.contentStart : NaN;
+  ok(Math.abs(avOff - want) < 0.001, `${label}: AVFoundation でも映像は音声の中身の ${avOff.toFixed(4)} 秒あと (送った断片どおり)`);
 }
 
 (async () => {
@@ -880,7 +935,7 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     await sleep(1000);
     let fl = newMp4(before);
     ok(fl.length === 1, `1 本 (${fl.join(', ')})`);
-    if (fl.length === 1) checkFinal(path.join(REC_DIR, fl[0]), '[9] 0 起点の断片', { video: SENT0[1], audio: SENT0[2] });
+    if (fl.length === 1) checkFinal(path.join(REC_DIR, fl[0]), '[9] 0 起点の断片', { video: SENT0[1], audio: SENT0[2], src: SRC_OFF0, truth: 0 });
 
     // [9b] 切れたまま PC で止めた → fMP4 のまま待つ → 続きが来ないので仕上げる (MADO_DEFERRED_REMUX_MS)
     const R12 = 'rec-test-12';
@@ -900,10 +955,30 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     ok(f12 && fs.readFileSync(f12).indexOf('moof') > 0, `PC で止めたときは fMP4 のまま (続きを待つ) ${fl.join(', ')}`);
     await sleep(2500);
     const s3 = sampleCounts(SEGS0.slice(0, 3));
-    if (f12) checkFinal(f12, '[9] 続きが来ないので仕上げた', { secs: 3, video: s3[1], audio: s3[2] });
+    if (f12) checkFinal(f12, '[9] 続きが来ないので仕上げた', { secs: 3, video: s3[1], audio: s3[2], src: SRC_OFF0, truth: 0 });
     v9.close();
     listenPhone();
     await stopServer();
+  }
+
+  console.log('\n[10] B フレームのある 60fps の断片の音ずれ (0 起点 / 100 秒から。サーバーを通さず fmp4.finalize を直接)');
+  {
+    // B フレームの並べ替えで composition offset は負にもなる (Apple は最初のフレームを cto 0 にして、前に出すフレームを負で書く)。
+    // 映像の位置は表示時刻 (DTS + cto) で決めること。ffmpeg 流に負の分を足して読むと映像が 2 フレーム遅れる
+    // 30fps は FX (100 秒から) と FX0 (0 起点) で上の [4] [9] などが確かめているので、ここでは 60fps
+    const fps = 60;
+    for (const start of [0, T0]) {
+      const dir = path.join(WORK, `fx${fps}-${start}`);
+      const g = spawnSync('swift', [path.join(__dirname, 'make-fmp4.swift'), dir, '3', '1280', '720', String(fps), 'hevc', String(start)], { stdio: ['ignore', 'pipe', 'pipe'] });
+      if (g.status !== 0) { ok(false, `${fps}fps の断片を作れない: ${g.stderr}`); continue; }
+      const init = fs.readFileSync(path.join(dir, 'init.mp4'));
+      const segs = fs.readdirSync(dir).filter(n => n.startsWith('seg-')).sort().map(n => fs.readFileSync(path.join(dir, n)));
+      const frag = path.join(dir, 'frag.mp4'), out = path.join(dir, 'out.mp4');
+      fs.writeFileSync(frag, Buffer.concat([init, ...segs]));
+      await fmp4.finalize(frag, out, {});
+      const n = sampleCounts(segs);
+      checkFinal(out, `[10] ${fps}fps・${start ? `${start} 秒から` : '0 起点'}`, { secs: 3, video: n[1], audio: n[2], src: srcOffset(init, segs), truth: start ? 0.125 : 0 });
+    }
   }
   wss.close();
   console.log(failures ? `\n失敗 ${failures} 件 (作業フォルダ ${WORK})` : '\nすべて成功');

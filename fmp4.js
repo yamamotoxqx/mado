@@ -253,7 +253,7 @@ async function finalize(input, output, metadata = {}) {
         trackId, trak, timescale: moov.readUInt32BE(m + (moov[m] === 1 ? 20 : 12)),
         handler: hdlr ? moov.toString('latin1', hdlr.start + hdlr.header + 8, hdlr.start + hdlr.header + 12) : '',
         trex: trex.get(trackId) || { sdi: 1, dur: 0, size: 0, flags: 0 },
-        dts: [], dur: [], size: [], sync: [], cto: [], chunks: [], end: 0,
+        dts: [], dur: [], size: [], sync: [], dep: [], cto: [], chunks: [], end: 0,
       });
     }
     if (!tracks.size) throw new Error('トラックがありません');
@@ -300,7 +300,7 @@ async function finalize(input, output, metadata = {}) {
           if (rf & 0x04) { firstFlags = buf.readUInt32BE(q); q += 4; }
           const per = ((rf & 0x100) ? 4 : 0) + ((rf & 0x200) ? 4 : 0) + ((rf & 0x400) ? 4 : 0) + ((rf & 0x800) ? 4 : 0);
           if (q + per * n > trun.start + trun.size) { ok = false; break; }
-          const c = { tr, src: dataPos, bytes: 0, count: n, sdi: D.sdi, s: { dts: [], dur: [], size: [], sync: [], cto: [] } };
+          const c = { tr, src: dataPos, bytes: 0, count: n, sdi: D.sdi, s: { dts: [], dur: [], size: [], sync: [], dep: [], cto: [] } };
           for (let i = 0; i < n; i++) {
             const du = rf & 0x100 ? buf.readUInt32BE((q += 4) - 4) : D.dur;
             const sz = rf & 0x200 ? buf.readUInt32BE((q += 4) - 4) : D.size;
@@ -308,6 +308,7 @@ async function finalize(input, output, metadata = {}) {
             const ct = rf & 0x800 ? (ver === 1 ? buf.readInt32BE((q += 4) - 4) : buf.readUInt32BE((q += 4) - 4)) : 0;
             c.s.dts.push(dts); c.s.dur.push(du); c.s.size.push(sz); c.s.cto.push(ct);
             c.s.sync.push(!(fl & 0x01010000));   // is_non_sync でも sample_depends_on=1 でもない (ffmpeg と同じ見方)
+            c.s.dep.push((fl >>> 20) & 0xff);   // is_leading・depends_on・is_depended_on・has_redundancy (sdtp の 1 バイトと同じ並び)
             dts += du; c.bytes += sz;
           }
           if (dataPos < 0 || dataPos + c.bytes > validEnd) { ok = false; break; }
@@ -322,7 +323,7 @@ async function finalize(input, output, metadata = {}) {
       for (const c of adds) {
         const tr = c.tr;
         c.first = tr.dts.length;
-        for (const k of ['dts', 'dur', 'size', 'sync', 'cto']) for (const x of c.s[k]) tr[k].push(x);
+        for (const k of ['dts', 'dur', 'size', 'sync', 'dep', 'cto']) for (const x of c.s[k]) tr[k].push(x);
         delete c.s;
         tr.chunks.push(c);
         chunks.push(c);
@@ -335,7 +336,10 @@ async function finalize(input, output, metadata = {}) {
 
     // mdat の中の並び: 元のファイルの順 (映像と音声が交互のまま)
     chunks.sort((a, b) => a.src - b.src);
-    // 映像と音声の開始のずれは tfdt どおりに保つ。映画の 0 秒 = いちばん早く表示するトラックの最初の表示時刻
+    // HEVC の同期サンプルの NAL の種類 (IDR か CRA か)。'sync' サンプルグループに書く
+    for (const tr of tracks.values()) await hevcSyncTypes(fh, moov, tr);
+    // 映像と音声の開始のずれは表示時刻どおりに保つ (映像は DTS + composition offset、音声は priming のあと)。
+    // 映画の 0 秒 = いちばん早く表示するトラックの最初の表示時刻
     for (const tr of tracks.values()) trackTiming(moov, tr);
     const live = [...tracks.values()].filter(t => t.dts.length);
     const origin = Math.min(...live.map(t => t.firstSec));
@@ -467,6 +471,40 @@ function trackTiming(moov, tr) {
   Object.assign(tr, { durs: dur, mediaDur, shift, ctoOut: cto, P, lead, firstSec: n ? (tr.dts[0] + P - shift + lead) / ts : Infinity });
 }
 
+// HEVC のトラックなら、同期サンプルごとに最初の VCL の NAL の種類 (19・20 = IDR、21 = CRA など) を読んで
+// tr.syncNal (サンプルの番号 → 種類) に入れる。同期サンプルの頭の数バイトだけ読む
+async function hevcSyncTypes(fh, moov, tr) {
+  if (tr.handler !== 'vide' || !tr.sync.some(s => !s)) return;
+  let stsdBox = tr.trak;
+  for (const t of ['mdia', 'minf', 'stbl', 'stsd']) stsdBox = stsdBox && child(moov, stsdBox, t);
+  if (!stsdBox) return;
+  const stsd = moov.subarray(stsdBox.start, stsdBox.start + stsdBox.size);
+  const fmt = stsd.toString('latin1', 20, 24);
+  if (fmt !== 'hvc1' && fmt !== 'hev1') return;
+  const c = stsd.indexOf('hvcC');
+  if (c < 0 || c + 4 + 22 > stsd.length) return;
+  const lenSize = (stsd[c + 4 + 21] & 3) + 1;
+  const syncNal = new Map();
+  const head = Buffer.alloc(6);
+  for (const ch of tr.chunks) {
+    let pos = ch.src;
+    for (let k = 0; k < ch.count; k++) {
+      const i = ch.first + k, size = tr.size[i];
+      if (tr.sync[i]) {
+        for (let p = pos; p + lenSize + 2 <= pos + size;) {
+          await fh.read(head, 0, lenSize + 2, p);
+          const len = head.readUIntBE(0, lenSize);
+          const type = (head[lenSize] >> 1) & 0x3f;
+          if (type < 32) { syncNal.set(i, type); break; }   // VCL
+          p += lenSize + len;
+        }
+      }
+      pos += size;
+    }
+  }
+  tr.syncNal = syncNal;
+}
+
 // 1 つのトラックの trak を作る関数を返す (co64 の値は moov の大きさが決まってから入れる)。
 // origin: 映画の 0 秒 = いちばん早く表示するトラックの最初の表示時刻 (秒)。ほかのトラックは空の編集でそのぶん後ろに置く
 function buildTrak(moov, tr, movieTs, origin, mvhdDur) {
@@ -515,6 +553,20 @@ function buildTrak(moov, tr, movieTs, origin, mvhdDur) {
     const idx = [];
     tr.sync.forEach((s, i) => { if (s) idx.push(u32(i + 1)); });
     tables.push(fullBox('stss', 0, 0, u32(idx.length), ...idx));
+  }
+  // サンプルの依存関係 (断片の sample flags のまま)。HEVC の同期サンプルの前に表示する leading のフレームが分かり、
+  // AVFoundation がその辺りへシークしてもフレームを出せる (無いと出せないことがある。Apple の普通の mp4 にもある)
+  if (tr.handler !== 'soun' && tr.dep.some(d => d !== 0)) tables.push(fullBox('sdtp', 0, 0, Buffer.from(tr.dep)));
+  // HEVC の同期サンプルが IDR か CRA か (Apple の普通の mp4 と同じ 'sync' サンプルグループ)。
+  // CRA の前に表示するフレーム (RASL) は CRA より前から復号しないと出せないので、これが無いと AVFoundation が
+  // その辺りへシークしたときにフレームを出せない
+  if (tr.syncNal && tr.syncNal.size) {
+    const kinds = [...new Set(tr.syncNal.values())];
+    const group = new Array(n).fill(0);
+    for (const [i, t] of tr.syncNal) group[i] = kinds.indexOf(t) + 1;
+    const g = runs(group);
+    tables.push(fullBox('sgpd', 1, 0, Buffer.from('sync'), u32(1), u32(kinds.length), Buffer.from(kinds)));
+    tables.push(fullBox('sbgp', 0, 0, Buffer.from('sync'), u32(g.length), ...g.map(([c, d]) => [u32(c), u32(d)])));
   }
   const same = n > 0 && tr.size.every(s => s === tr.size[0]);
   tables.push(same ? fullBox('stsz', 0, 0, u32(tr.size[0]), u32(n)) : fullBox('stsz', 0, 0, u32(0), u32(n), ...tr.size.map(u32)));

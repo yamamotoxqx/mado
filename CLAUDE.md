@@ -38,7 +38,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - サーバー起動: `npm install && npm start` (保存先変更: `REC_DIR=~/Movies/Mado npm start`)
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
 - iOS シミュレーターの Mado クライアントも「見つかった iPhone」に出して起動 (開発・スクリーンショット用): `MADO_SHOW_SIMULATOR=1 npm start`
-- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・普通の mp4 への仕上げ (co64・撮影情報・AVFoundation で開く)・プレビュー中継・設定共有・fix-recording を確認。swift と、確かめる用の ffmpeg/ffprobe が要る)
+- サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・普通の mp4 への仕上げ (co64・撮影情報・B フレームのある 30/60fps の音ずれ・AVFoundation で全フレームにシークできる)・プレビュー中継・設定共有・fix-recording を確認。swift と、確かめる用の ffmpeg/ffprobe が要る)
 - サーバーの USB 経路テスト: `npm run test:usbmux` (偽 usbmuxd で検出・端末名・接続・抜き差し・usbmuxd が無いときの案内を確認)
 - サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示・/settings・/api/reveal・保存先の変更と記憶・新しい共有設定)
 - 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
