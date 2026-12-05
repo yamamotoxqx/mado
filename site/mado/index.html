@@ -138,6 +138,13 @@ section > p.sub { color: var(--muted); margin: 0 0 28px; }
 .privacy ul { margin: 6px 0 0; padding-left: 1.2em; }
 .privacy ul + p { margin-top: 8px; }
 .privacy .date { margin-top: 28px; font-size: 13px; }
+.privacy .contact { margin-top: 24px; }
+.privacy .contact a, .support a { color: var(--ink); }
+
+/* サポート (できること のカードと同じ面) */
+.support .mail { background: var(--surface); border-radius: var(--r18); padding: 16px 18px; margin: 0 0 14px; }
+.support .card h3 { font-size: 17px; }
+.support .more { margin: 18px 0 0; color: var(--muted); font-size: 15px; }
 
 /* アクセス解析の同意 (本番のホストでだけ出す。下のスクリプト) */
 button.btn { border: 0; font-family: inherit; cursor: pointer; }
@@ -282,6 +289,37 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
       </ol>
     </section>
 
+    <section id="support" class="support">
+      <h2 lang="ja">サポート</h2>
+      <h2 lang="en">Support</h2>
+      <p class="sub" lang="ja">困ったときはこちら。</p>
+      <p class="sub" lang="en">Need help? Start here.</p>
+      <p class="mail" lang="ja">質問や不具合の報告は <a href="mailto:mado@yam.im">mado@yam.im</a> へ。</p>
+      <p class="mail" lang="en">For questions or bug reports, email <a href="mailto:mado@yam.im">mado@yam.im</a>.</p>
+      <div class="grid">
+        <div class="card">
+          <h3 lang="ja">Mac のアプリは必要？</h3>
+          <h3 lang="en">Do I need the Mac app?</h3>
+          <p lang="ja">必要です。iPhone のアプリだけでは録画できません。PC の Mado が映像を受け取って保存します。</p>
+          <p lang="en">Yes. The iPhone app can’t record on its own. Mado on your computer receives the video and saves it.</p>
+        </div>
+        <div class="card">
+          <h3 lang="ja">インターネットは要る？</h3>
+          <h3 lang="en">Do I need an internet connection?</h3>
+          <p lang="ja">要りません。同じネットワーク (Wi‑Fi · 有線 LAN) か USB ケーブルでつなぐだけです。</p>
+          <p lang="en">No. Just connect over the same network (Wi‑Fi or wired LAN) or a USB cable.</p>
+        </div>
+        <div class="card">
+          <h3 lang="ja">録画はどこに保存される？</h3>
+          <h3 lang="en">Where are recordings saved?</h3>
+          <p lang="ja">PC の「ムービー」の「Mado」フォルダです (設定で変えられます)。iPhone には残りません。</p>
+          <p lang="en">In the “Mado” folder inside your computer’s Movies folder (you can change it in Settings). Nothing is kept on the iPhone.</p>
+        </div>
+      </div>
+      <p class="more" lang="ja">PC のアプリは<a href="download/">ダウンロードページ</a>から。</p>
+      <p class="more" lang="en">Get the computer app from the <a href="download/?lang=en">download page</a>.</p>
+    </section>
+
     <section id="privacy">
       <div class="privacy" lang="ja">
         <h2>プライバシー</h2>
@@ -312,7 +350,8 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
           <li>Google のサービスでの扱いは、<a href="https://policies.google.com/privacy?hl=ja">Google のプライバシーポリシー</a>によります。</li>
         </ul>
         <p>同意はいつでも変えられます。<a href="#analytics" data-consent-open hidden>アクセス解析の設定を変える</a></p>
-        <p class="date">2026-12-03</p>
+        <p class="contact">お問い合わせ: <a href="mailto:mado@yam.im">mado@yam.im</a></p>
+        <p class="date">2026-12-05</p>
       </div>
 
       <div class="privacy" lang="en">
@@ -344,7 +383,8 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
           <li>Google’s handling of data is covered by the <a href="https://policies.google.com/privacy?hl=en">Google Privacy Policy</a>.</li>
         </ul>
         <p>You can change your choice at any time. <a href="#analytics-en" data-consent-open hidden>Change analytics setting</a></p>
-        <p class="date">Last updated: December 3, 2026</p>
+        <p class="contact">Contact: <a href="mailto:mado@yam.im">mado@yam.im</a></p>
+        <p class="date">Last updated: December 5, 2026</p>
       </div>
     </section>
   </main>
@@ -359,6 +399,7 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
     <p class="links both">
       <span><a href="download/" data-keep-lang="download/"><span lang="ja">ダウンロード</span><span lang="en">Download</span></a></span>
       <span><a href="#privacy"><span lang="ja">プライバシー</span><span lang="en">Privacy</span></a></span>
+      <span><a href="#support"><span lang="ja">サポート</span><span lang="en">Support</span></a></span>
       <span><a href="https://docs.google.com/forms/d/e/1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA/viewform?usp=pp_url&amp;entry.1235439822=Web+%E3%82%B5%E3%82%A4%E3%83%88" target="_blank" rel="noopener"><span lang="ja">フィードバック</span><span lang="en">Feedback</span></a></span>
       <span data-repo hidden><a href="https://github.com/yamamotoxqx/mado">GitHub</a></span>
     </p>
