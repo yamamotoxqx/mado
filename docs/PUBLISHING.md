@@ -28,10 +28,10 @@
 ## 2. 公開するものの中身
 
 - `site/` を含めるか (サイトは別に公開している)。`docs/design/` の画像・`docs/PROMPTS.md` などの作業メモを残すか。
-- README に英語があるか (今は日本語だけ)。少なくとも冒頭の説明・インストール・ライセンスの英語を足すと、英語の人にも分かる。
+- README に英語があるか。冒頭に英語の説明・インストール (mado.yam.im/download/)・ライセンスの一行がある (2026-12-03)。ほかは日本語。
 - `LICENSE` (MIT、Copyright (c) 2026 yamamotoxqx) があり、README の最後にライセンスの一行があること。
 
 ## 3. 公開したら
 
 - `public/links.js`・`ios/Mado/Util/Links.swift`・`desktop/src-tauri/src/main.rs` の `mod links` の `repoPublic` / `REPO_PUBLIC` を true にする (設定の足元に GitHub のリンクが出て、「MIT License」が LICENSE へのリンクになる)。`npm run test:strings` で 3 か所が同じか確かめる。
-- 使い方の「ダウンロードリンクを送る」の仮の URL (`Links.download`) を本物にする。
+- Releases に Mac 版を置く (`docs/RELEASING.md`)。使い方の「ダウンロードリンクを送る」(`Links.download`) は `https://mado.yam.im/download/` で、そのページの Mac のボタンが Releases の最新の `Mado-mac.dmg` を指す (非公開のあいだはほかの人には 404。`READY.mac` は公開してから true。`site/README.md`)。

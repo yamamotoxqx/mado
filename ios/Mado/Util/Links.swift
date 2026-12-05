@@ -3,9 +3,8 @@ import Foundation
 /// 外へのリンクとフィードバックのフォーム (SPEC 9.3)。public/links.js・desktop/src-tauri/src/main.rs の mod links と同じ値にする
 /// (npm run test:strings が確かめる)。feedbackForm が空のあいだは「フィードバックを送る」を出さない
 enum Links {
-    /// 使い方の「ダウンロードリンクを送る」(SPEC 8.4)
-    // TODO: 配布ページ (GitHub Releases) がまだ無いので仮の URL。ページができたら本物に差し替える。
-    static let download = URL(string: "https://github.com/OWNER/mado/releases")!
+    /// 使い方の「ダウンロードリンクを送る」(SPEC 8.4)。サイトのダウンロードページ (yamamotoxqx/mado の Releases の最新を指す)
+    static let download = URL(string: "https://mado.yam.im/download/")!
     static let site = "https://mado.yam.im/"
     static let privacy = "https://mado.yam.im/#privacy"
     static let github = "https://github.com/yamamotoxqx/mado"

@@ -847,16 +847,6 @@
         }
       }
     },
-    "初回は右クリック →「開く」" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "First time: right-click → Open"
-          }
-        }
-      }
-    },
     "前面" : {
       "localizations" : {
         "en" : {
@@ -1183,6 +1173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Allow"
+          }
+        }
+      }
+    },
+    "警告は出ません。ダブルクリックで開けます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No warning. Just double-click to open"
           }
         }
       }

@@ -82,6 +82,12 @@ for (const f of ['Localizable', 'InfoPlist']) {
   const rust = ['SITE', 'PRIVACY', 'GITHUB', 'LICENSE', 'REPO_PUBLIC', 'FEEDBACK_FORM', 'FEEDBACK_ENTRY_APP', 'FEEDBACK_ENTRY_DEVICE', 'FEEDBACK_ENTRY_CONNECTION'].map(rv);
   ok(JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust), `リンクとフォームの値が 3 か所で同じ${JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust) ? '' : `: js ${JSON.stringify(js)} / swift ${JSON.stringify(swift)} / rust ${JSON.stringify(rust)}`}`);
   ok(L.feedbackUrl({ app: 'a', device: 'b', connection: 'c' }) === '' || L.feedbackForm, 'フォームが未設定なら URL は空 (「フィードバックを送る」を出さない)');
+  // ダウンロードの入り口は iPhone の Links.download だけが使う。サイトの /download/ (site/mado/download/index.html) と同じ
+  {
+    const dl = (/static let download = URL\(string: "([^"]*)"\)/.exec(sw) || [])[1];
+    ok(dl === `${L.site}download/`, `iPhone の Links.download がサイトの /download/ (${dl})`);
+    ok(fs.existsSync(path.join(__dirname, '..', 'site/mado/download/index.html')), 'サイトに download/index.html がある');
+  }
   // 値を入れたときの URL の形 (今の値にかかわらず、試しの値に差し替えて確かめる)
   const t = { window: {}, URLSearchParams };
   vm.runInNewContext(fs.readFileSync(path.join(PUB, 'links.js'), 'utf8').replace(/feedbackForm: '[^']*'/, "feedbackForm: 'F'").replace(/feedbackEntries: \{[^}]*\}/, "feedbackEntries: { app: '1', device: '2', connection: '3' }"), t);

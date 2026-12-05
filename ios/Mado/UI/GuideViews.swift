@@ -5,10 +5,10 @@ import UIKit
 enum GuideOS: String, CaseIterable {
     case mac, windows, linux
     var label: String { switch self { case .mac: return "Mac"; case .windows: return "Windows"; case .linux: return "Linux" } }
-    /// ② 開く (初回の警告の越え方。SPEC 6.2)
+    /// ② 開く (Mac は公証済みなので警告は出ない。Windows・Linux は初回の警告の越え方。SPEC 6.2)
     var openHint: String {
         switch self {
-        case .mac: return String(localized: "初回は右クリック →「開く」")
+        case .mac: return String(localized: "警告は出ません。ダブルクリックで開けます")
         case .windows: return String(localized: "初回は「詳細情報」→「実行」")
         case .linux: return String(localized: "AppImageは実行権限をつけて開く")
         }
