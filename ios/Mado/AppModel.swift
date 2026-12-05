@@ -76,6 +76,12 @@ final class AppModel: ObservableObject {
 
         camera.onActual = { [weak self] a in self?.actualChanged(a) }
         camera.onError = { [weak self] e in self?.lastError = e }
+        // 録画の開始時刻は、録画の形式に戻したあと最初のフレームが入った時刻にする (SPEC 3.4)
+        camera.onRecordingStarted = { [weak self] at in
+            guard let self, self.recStartedAt != nil else { return }
+            self.recStartedAt = at
+            if self.connected { self.server.sendJSON(self.statusJSON()) }
+        }
         server.onConnectedChange = { [weak self] c in
             guard let self else { return }
             self.connected = c
@@ -184,7 +190,7 @@ final class AppModel: ObservableObject {
         started = true
         if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { settings.audio = false }
         UIApplication.shared.isIdleTimerDisabled = true
-        camera.apply(settings)
+        applyCamera()
         server.start()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-madoDumpFormats") { camera.dumpFormats() }
@@ -229,8 +235,10 @@ final class AppModel: ObservableObject {
         f.locale = Locale(identifier: "en_US_POSIX")
         let id = "\(f.string(from: Date()))-\(UUID().uuidString.prefix(6))"
         recId = id
-        recStartedAt = Date()
-        camera.startRecording(recId: id)
+        recStartedAt = Date()   // 最初のフレームが入ったら onRecordingStarted で合わせ直す
+        // 先にカメラを録画の形式に戻してから録画する (ライブ映像の 4K30 で動いていることがある。SPEC 3.4)
+        appliedCapture = settings
+        camera.startRecording(recId: id, settings: settings)
         updatePreview()   // Wi-Fi で 1080p60 なら録画の開始と同時に 1080p30 に (録画の送信を優先)
         if connected { server.sendJSON(statusJSON()) }
     }
@@ -240,7 +248,7 @@ final class AppModel: ObservableObject {
         camera.stopRecording()
         recStartedAt = nil
         recId = nil
-        updatePreview()   // 録画を止めたら選んでいた画質に戻す
+        updatePreview()   // 録画を止めたら選んでいた画質に戻す (4K30 ならカメラも 4K30 に)
         if connected { server.sendJSON(statusJSON()) }
     }
 
@@ -259,7 +267,7 @@ final class AppModel: ObservableObject {
         if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
         settings = s
         s.save()
-        camera.apply(s)
+        applyCamera(force: true)
         updatePreview()
         server.sendJSON(["type": "config", "config": s.asConfig])
     }
@@ -322,7 +330,7 @@ final class AppModel: ObservableObject {
         if s != settings {
             settings = s
             s.save()
-            camera.apply(s)
+            applyCamera(force: true)
             updatePreview()
         }
         server.sendJSON(["type": "config", "config": s.asConfig])
@@ -330,9 +338,37 @@ final class AppModel: ObservableObject {
 
     // MARK: プレビュー (SPEC 3.4)
 
+    /// ライブ映像の画質を決め直す。カメラの形式 (captureSettings) も合わせて決め直す
     private func updatePreview() {
         let q = liveQuality
         camera.setPreview(enabled: previewChannel && previewWanted, quality: q, bitrate: settings.liveBitrate(for: q))
+        applyCamera()
+    }
+
+    /// カメラを動かす形式 (SPEC 3.4)。録画していないあいだに実際に流すライブ映像が 4K30 なら、カメラを 4K30 で動かす
+    /// (録画の形式が 1080p などでもライブ映像を 4K にできるように)。liveQuality は Wi-Fi・録画中・高温では 1080p30 に下がるので、
+    /// 4K30 になるのは有線・録画していない・冷えている・4K30 を選んでいるときだけ。PC に映像を送っていないあいだは上げない (電池・発熱)。
+    /// 録画の形式がもともと 4K なら変えない。レンズ・手ぶれ補正などほかの値は録画の設定のまま。
+    /// settings (保存する値・PC に送る config) は変えない
+    var captureSettings: RecSettings {
+        var c = settings
+        if liveRaisesCamera { c.resolution = .k4; c.fps = 30 }
+        return c
+    }
+    /// ライブ映像のためにカメラを 4K30 に上げているか
+    var liveRaisesCamera: Bool {
+        !isRecording && previewChannel && previewWanted && liveQuality == .k4x30 && settings.resolution != .k4
+    }
+
+    /// 最後にカメラに当てた形式 (同じなら当て直さない)
+    private var appliedCapture: RecSettings?
+    /// カメラに今の形式を当てる。`force`: 設定を変えたとき (レンズ・ライトなど形式以外も当てる)
+    private func applyCamera(force: Bool = false) {
+        guard started else { return }   // 起動前 (enterMain より前) は当てない
+        let c = captureSettings
+        guard force || c != appliedCapture else { return }
+        appliedCapture = c
+        camera.apply(settings, capture: c)
     }
 
     /// Wi-Fi でつながっているか (つながっていないときは制限しない)
@@ -525,7 +561,9 @@ final class AppModel: ObservableObject {
 
     var recElapsed: String { Fmt.duration(recStartedAt.map { now.timeIntervalSince($0) } ?? 0) }
 
+    /// 撮影画面のバッジ = 録画される画質。録画していないあいだライブ映像のためにカメラを 4K30 にしているときは録画の設定を出す
     var formatBadge: String {
+        if liveRaisesCamera { return "\(settings.resolution.label) · \(settings.fps)fps" }
         let h = min(actual.width, actual.height)
         let res = h >= 2160 ? "4K" : h > 0 ? "\(h)p" : settings.resolution.label
         let fps = actual.fps > 0 ? Int(actual.fps.rounded()) : settings.fps

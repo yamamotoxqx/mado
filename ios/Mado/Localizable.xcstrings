@@ -197,12 +197,12 @@
         }
       }
     },
-    "PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません" : {
+    "PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording and is never larger than the camera video. 4K30 isn't available while recording."
+            "value" : "Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording."
           }
         }
       }

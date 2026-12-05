@@ -14,7 +14,7 @@ enum VideoCodec: String, CaseIterable, Codable {
     var label: String { self == .hevc ? String(localized: "HEVC（小さい）") : String(localized: "H.264（互換性）") }
 }
 
-/// ライブ映像 (プレビュー) の画質 (SPEC 3.4。既定 1080p60)。カメラの映像より大きくはしない (拡大しない)。
+/// ライブ映像 (プレビュー) の画質 (SPEC 3.4。既定 1080p60)。拡大はしない。録画していないあいだの 4K30 はカメラを 4K30 にして流す (AppModel.captureSettings)。
 /// 720p30 / 720p60 は PC の設定の窓からだけ選ぶ (iPhone の設定は 1080p30 / 1080p60 / 4K30 の 3 つ。`iPhoneChoices`)
 enum PreviewQuality: String, CaseIterable, Codable {
     case p720x30 = "720p30", p720x60 = "720p60", p1080x30 = "1080p30", p1080x60 = "1080p60", k4x30 = "4k30"

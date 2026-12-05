@@ -275,8 +275,9 @@ function render() {
   const elapsed = startedAt ? C.fmtDuration(Date.now() - startedAt) : '00:00:00';
   $('recChip').classList.toggle('hidden', !recNow);
   $('recChipText').textContent = T('stage.rec', { t: elapsed });
+  // 録画の形式は録画中だけ出す (録画していないあいだはライブ映像のためにカメラが 4K30 のことがある。今の画質は下のライブ映像の表示。SPEC 9)
   const a = st.actual || {};
-  $('fmtChip').classList.toggle('hidden', !a.width);
+  $('fmtChip').classList.toggle('hidden', !(recNow && a.width));
   $('fmtChip').textContent = a.width ? `${C.resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` : '';
   $('thermChip').classList.toggle('hidden', !(src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical')));
   const pend = st.pendingBytes || 0;

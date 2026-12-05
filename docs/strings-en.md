@@ -222,7 +222,7 @@
 | PCに保存します | Saves to your computer |
 | PCの準備 | Set Up Your Computer |
 | PCの準備を見る | How to Set Up Your Computer |
-| PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響せず、カメラの映像より大きくはなりません。録画中は4K30にできません | Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording and is never larger than the camera video. 4K30 isn't available while recording. |
+| PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません | Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording. |
 | PCの画面に出る名前。空なら機種名（%@） | Name shown on your computer. If empty, the model name (%@). |
 | USBかWi-Fi。PCに Mado サーバーを入れて使います | Over USB or Wi-Fi. Install Mado Server on your computer. |
 | USBは Apple Devices アプリが必要。Wi-Fiは同じネットワークに | USB needs the Apple Devices app. For Wi-Fi, use the same network. |
