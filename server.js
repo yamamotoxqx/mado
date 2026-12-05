@@ -28,6 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 const usbmux = require('./usbmux');
 const mdns = require('./mdns');
+const fmp4 = require('./fmp4');
 
 // ---------------------------------------------------------------- 設定
 function arg(name, envName, def) {
@@ -702,14 +703,7 @@ function remux(rec) {
   return new Promise((resolve, reject) => {
     const ext = path.extname(rec.filePath);
     const tmp = rec.filePath.replace(new RegExp(`${ext.replace('.', '\\.')}$`), `.remux-tmp${ext}`);
-    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', rec.filePath, '-map', '0', '-c', 'copy'];
-    const meta = Object.entries(rec.metadata || {});
-    if (meta.length) {
-      // 撮影情報 (SPEC 3.2)。use_metadata_tags で QuickTime の mdta として書く (あとで ffmpeg で再 mux するときも同じ指定で残る)
-      args.push('-map_metadata', '0', '-movflags', '+faststart+use_metadata_tags');
-      for (const [k, v] of meta) args.push('-metadata', `${k}=${v}`);
-    } else if (ext === '.mp4' || ext === '.mov') args.push('-movflags', '+faststart');
-    args.push(tmp);
+    const args = fmp4.remuxArgs(rec.filePath, tmp, rec.metadata);   // tools/fix-recording.js と同じ引数
     const p = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     p.stderr.on('data', d => { err += d; });
@@ -811,23 +805,7 @@ function parseNativeFrame(buf) {
 }
 
 // mp4 に入れる撮影情報 (SPEC 3.2)。iPhone の init ヘッダーの info から。位置情報は入れない
-function nativeMetadata(info) {
-  if (!info || typeof info !== 'object') return {};
-  const s = v => String(v).replace(/[\r\n]/g, ' ').slice(0, 200);
-  const m = { 'com.apple.quicktime.make': 'Apple' };
-  if (info.model) m['com.apple.quicktime.model'] = s(info.model);
-  m['com.apple.quicktime.software'] = s(`Mado ${info.version || ''}`.trim());
-  if (info.createdAt) m['com.apple.quicktime.creationdate'] = s(info.createdAt);
-  if (info.lens) m['com.mado.lens'] = s(info.lens);
-  if (info.camera) m['com.mado.camera'] = s(info.camera);
-  if (info.focal35) m['com.mado.focal_length_35mm'] = s(info.focal35);
-  if (info.zoom) m['com.mado.zoom_factor'] = s(info.zoom);
-  if (info.width && info.height) m['com.mado.resolution'] = `${info.width | 0}x${info.height | 0}`;
-  if (info.fps) m['com.mado.fps'] = s(info.fps);
-  if (info.codec) m['com.mado.codec'] = s(info.codec);
-  if (info.os) m['com.mado.os'] = s(info.os);
-  return m;
-}
+const nativeMetadata = fmp4.nativeMetadata;   // mp4 のメタデータ (SPEC 3.2。fmp4.js)
 
 // 録画ごとの撮影記録 (mp4 と同じ名前の .json。SPEC 3.2)
 function logEvents(rec, events) {
@@ -853,7 +831,8 @@ function writeLog(rec, final = false) {
 // ---------------------------------------------------------------- 続きを前のファイルにつなぐ (SPEC 5「録画の保存」)
 // サーバーを終了・再起動しても、iPhone は同じ録画 (recId・part) の init と ack の無い断片から送り直す。
 // それを前のファイル (fMP4 のまま。終了時は再 mux しない) の後ろに足して 1 本にするための覚え書き。
-//   data/resume.json: { "<recId>:<part>": {file, initHash, nextSeq, size, at} }
+//   data/resume.json: { "<recId>:<part>": {file, initHash, nextSeq, size, tfdtBase, at} }
+//   tfdtBase は断片の tfdt から引いている秒数 (下の onSegment)。続きにも同じ値を引けば時刻がつながる
 //   ack を返す前に「どの seq まで・何バイトまで書いたか」を書く。つなぐときはファイルをその長さに切り詰めてから足す
 //   (ack していない途中までの書きかけは捨てる。iPhone が送り直す)。
 // つながない (今まで通り 'cont' の別ファイル) とき: init が違う (画質・向きなど)、ファイルが無い・短い・先頭が init でない (再 mux 済み)、保存先が変わった
@@ -884,7 +863,7 @@ const resume = {
   // 書き込みが終わった分を覚える (ack の前に呼ぶ)
   note(rec) {
     if (!rec.resumeKey) return;
-    this.load()[rec.resumeKey] = { file: rec.filePath, initHash: rec.initHash, nextSeq: rec.writtenSeq, size: rec.written, at: Date.now() };
+    this.load()[rec.resumeKey] = { file: rec.filePath, initHash: rec.initHash, nextSeq: rec.writtenSeq, size: rec.written, tfdtBase: rec.tfdtBase, at: Date.now() };
     this.save();
   },
   forget(key) {
@@ -915,7 +894,7 @@ const resume = {
       fs.closeSync(fd);
       if (!head.equals(initPayload)) return { reason: '前のファイルが fMP4 のままでない (再 mux 済みなど)' };
     } catch (err) { return { reason: `前のファイルを読めない (${err.message})` }; }
-    return { filePath: e.file, size: e.size, nextSeq: Number.isInteger(e.nextSeq) ? e.nextSeq : null };
+    return { filePath: e.file, size: e.size, nextSeq: Number.isInteger(e.nextSeq) ? e.nextSeq : null, tfdtBase: Number.isFinite(e.tfdtBase) ? e.tfdtBase : null };
   },
 };
 
@@ -1434,6 +1413,18 @@ const native = {
       // init は前のファイルの先頭にある。覚えた長さより後ろ (ack していない書きかけ) は切り詰めて捨てる (iPhone が送り直す)
       try { fs.truncateSync(r.filePath, r.size); } catch (e) { r = { reason: `切り詰められない (${e.message})` }; }
     }
+    if (r && r.filePath && r.tfdtBase === null) {
+      // 基準 (tfdtBase) を覚えていない古い覚え書き = 前のサーバーが tfdt をそのまま書いたファイル。
+      // 前のファイルの最初の moof から基準を読み、前の分も 0 起点に直してから続きを足す (moof の中の同じ長さの書き換えだけ)
+      try {
+        const b = fmp4.inspectFile(r.filePath).base;
+        if (b > 0) {
+          const s = fmp4.shiftFile(r.filePath, b);
+          console.log(`  ${path.basename(r.filePath)}: 前の分の時刻を 0 起点に直しました (${b.toFixed(3)} 秒を引く。${s.changed} か所)`);
+        }
+        r.tfdtBase = b === null ? null : Math.max(0, b);   // moof がまだ無ければ、続きの最初の断片で決める
+      } catch (e) { r = { reason: `前のファイルの時刻を読めない (${e.message})` }; }
+    }
     if (r && r.reason) console.warn(`  ${h.recId} part${part}: 続きを前のファイルにつなげないので別のファイルにします (${r.reason})`);
     const join = r && r.filePath ? r : null;
     const continued = !!rec || !!r;
@@ -1458,6 +1449,10 @@ const native = {
     rec.initHash = initHash;
     rec.written = join ? join.size : 0;
     rec.writtenSeq = rec.nextSeq;
+    // 断片の tfdt を part の先頭が 0 秒になるように書き換える (iPhone の tfdt はキャプチャの時計のまま。issue #19)。
+    // 基準はこの part の最初に書く断片で決める。前のファイルにつなぐときは前と同じ基準を引く
+    rec.tracks = fmp4.parseInit(payload);
+    rec.tfdtBase = join ? join.tfdtBase : null;
     // 撮影情報: mp4 のメタデータ (再 mux 時) と同じ名前の .json
     rec.metadata = nativeMetadata(info);
     rec.jsonPath = rec.filePath.replace(/\.mp4$/, '.json');
@@ -1513,6 +1508,7 @@ const native = {
       rec.nextSeq = seq;
     }
     rec.nextSeq++;
+    this.zeroTimes(rec, payload);
     rec.bytes += payload.length;
     if (Array.isArray(h.log)) logEvents(rec, h.log);
     rec.stream.write(payload, () => {
@@ -1522,6 +1518,21 @@ const native = {
       this.send({ type: 'ack', recId: h.recId, part, seq });
       if (rec.pendingEnd !== undefined && rec.nextSeq > rec.pendingEnd) this.finishPart(rec);
     });
+  },
+
+  // 断片の tfdt から基準の秒数を引く (payload をその場で。長さは変わらない)
+  zeroTimes(rec, payload) {
+    if (!rec.tracks || !rec.tracks.size) return;
+    try {
+      if (rec.tfdtBase === null) {
+        const b = fmp4.baseSeconds(payload, rec.tracks);
+        if (b === null) return;
+        rec.tfdtBase = b;
+        if (b > 0) console.log(`  ${rec.fileName}: 断片の時刻を 0 起点にします (${b.toFixed(3)} 秒を引く)`);
+      }
+      const r = fmp4.shiftSegment(payload, rec.tracks, rec.tfdtBase);
+      if (r.clamped && !rec.clampWarned) { rec.clampWarned = true; console.warn(`  ${rec.fileName}: 基準より前の時刻の断片があります (0 にしました)`); }
+    } catch (e) { console.warn(`  ${rec.fileName}: 断片の時刻を読めません (そのまま書きます)`, e.message); }
   },
 
   onRecEnd(msg) {

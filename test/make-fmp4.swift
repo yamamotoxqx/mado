@@ -1,6 +1,8 @@
 // テスト用: iPhone アプリと同じ設定の AVAssetWriter (mpeg4AppleHLS, 1 秒ごと) で
 // 合成映像 + 無音の fMP4 断片を作り、指定フォルダに init.mp4 / seg-0000.m4s ... を書き出す。
-// 使い方: swift test/make-fmp4.swift <出力フォルダ> [秒数=6] [幅=1280] [高さ=720] [fps=30] [hevc|h264]
+// 使い方: swift test/make-fmp4.swift <出力フォルダ> [秒数=6] [幅=1280] [高さ=720] [fps=30] [hevc|h264] [開始秒=0]
+// 開始秒を 0 より大きくすると、iPhone と同じく映像の時刻がその秒数から始まり、音声はその 0.125 秒前から始まる
+// (iPhone はキャプチャの時計のまま startSession するので、断片の tfdt は 0 起点にならない。issue #19)
 import AVFoundation
 import CoreVideo
 import Foundation
@@ -14,6 +16,11 @@ let width = args.count > 3 ? Int(args[3])! : 1280
 let height = args.count > 4 ? Int(args[4])! : 720
 let fps = args.count > 5 ? Int(args[5])! : 30
 let codec: AVVideoCodecType = (args.count > 6 && args[6] == "h264") ? .h264 : .hevc
+let startSec = args.count > 7 ? Double(args[7])! : 0
+// 音声の始まり (サンプル数) と映像の始まり。開始秒が 0 なら両方 0
+let audioStart = startSec > 0 ? Int((startSec - 0.125) * 48000) : 0
+let videoStart = CMTime(seconds: startSec, preferredTimescale: 600)
+let sessionStart = startSec > 0 ? CMTime(value: CMTimeValue(audioStart), timescale: 48000) : .zero
 try? FileManager.default.removeItem(at: outDir)
 try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
@@ -29,7 +36,7 @@ final class Delegate: NSObject, AVAssetWriterDelegate {
 let writer = AVAssetWriter(contentType: UTType(AVFileType.mp4.rawValue)!)
 writer.outputFileTypeProfile = .mpeg4AppleHLS
 writer.preferredOutputSegmentInterval = CMTime(seconds: 1, preferredTimescale: 1)
-writer.initialSegmentStartTime = .zero
+writer.initialSegmentStartTime = sessionStart
 let delegate = Delegate()
 writer.delegate = delegate
 
@@ -51,7 +58,7 @@ let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sour
     kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
 ])
 guard writer.startWriting() else { print("startWriting failed:", writer.error!); exit(1) }
-writer.startSession(atSourceTime: .zero)
+writer.startSession(atSourceTime: sessionStart)
 
 // 無音 AAC 用の PCM サンプル (1024 サンプル単位)
 var asbd = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
@@ -69,9 +76,9 @@ func silence(at sampleIndex: Int, count: Int) -> CMSampleBuffer {
 }
 
 let total = seconds * fps
-var audioSamples = 0
+var audioSamples = 0   // audioStart からのサンプル数
 for i in 0..<total {
-    let t = CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps))
+    let t = CMTimeAdd(videoStart, CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps)))
     while !video.isReadyForMoreMediaData { usleep(1000) }
     var pb: CVPixelBuffer?
     CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &pb)
@@ -86,10 +93,10 @@ for i in 0..<total {
     CVPixelBufferUnlockBaseAddress(pb!, [])
     adaptor.append(pb!, withPresentationTime: t)
     // 音声をこのフレームの終わりまで足す
-    let until = (i + 1) * 48000 / fps
+    let until = (i + 1) * 48000 / fps + (startSec > 0 ? Int(0.125 * 48000) : 0)
     while audioSamples + 1024 <= until {
         while !audio.isReadyForMoreMediaData { usleep(1000) }
-        audio.append(silence(at: audioSamples, count: 1024))
+        audio.append(silence(at: audioStart + audioSamples, count: 1024))
         audioSamples += 1024
     }
 }
