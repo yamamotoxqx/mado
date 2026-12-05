@@ -19,6 +19,7 @@ Mac 版 (Mado サーバー) は、Developer ID で署名して Apple の公証�
   APPLE_NOTARY_PROFILE="mado-notary"
   ```
 - Xcode → Settings → Accounts にチームの Apple ID (Account Holder か Admin) が入っている。Mac のカメラの Developer ID のプロファイルは、`npm run release` の中で Xcode が作る。
+- `.dmg` の背景と並びは Finder に書かせる (`osascript`)。初回のビルドで「(ターミナルなど、ビルドを動かしているアプリ) が Finder を制御しようとしています」の許可が出るので「許可」。断ったときは システム設定 → プライバシーとセキュリティ → オートメーション で、そのアプリの「Finder」をオンにする。`npm run release` は許可が無いと止まる (無地の `.dmg` を配らないため。開発用の `npm run build` は警告して無地で続ける)。ビルドの前に「Mado」のボリューム (前の `.dmg`) をつないでいたら取り出しておく。
 
 ## 1. バージョンを上げる
 
@@ -36,7 +37,7 @@ npm install
 PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run release
 ```
 
-- 中でやること: サーバーの単体実行化 → Mac のカメラ (archive → Developer ID で書き出し) → `tauri build` → 署名 (拡張 → sidecar → アプリ、`--timestamp`) → アプリを公証して staple → `.dmg` を作って署名 → `.dmg` を公証して staple → 確認。公証は 2 回で、それぞれ数分かかる。
+- 中でやること: サーバーの単体実行化 → Mac のカメラ (archive → Developer ID で書き出し) → `tauri build` → 署名 (拡張 → sidecar → アプリ、`--timestamp`) → アプリを公証して staple → `.dmg` を作って (Finder で背景と並びを付ける) 署名 → `.dmg` を公証して staple → 確認。公証は 2 回で、それぞれ数分かかる。
 - 公証が通らないときは `notarytool log` の `issues` を出して止まる。
 - 最後に「配る版の確認」がすべて OK になること (Gatekeeper の判定が `Notarized Developer ID`・staple・署名・各部のタイムスタンプ・`get-task-allow` が無いこと)。
 - できるもの (`desktop/src-tauri/target/release/bundle/dmg/`):

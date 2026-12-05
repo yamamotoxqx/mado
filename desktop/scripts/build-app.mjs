@@ -7,7 +7,7 @@
 //   - 拡張を Contents/Library/SystemExtensions/、プロファイルを Contents/embedded.provisionprofile に入れる
 //   - 署名は内側から: 拡張 (Xcode が署名済み) → sidecar (JIT のエンタイトルメントだけ) → アプリ (System Extension・App Group も)
 //     Tauri は sidecar にもアプリと同じエンタイトルメントを付けるので、System Extension のものを付けたアプリはここで署名し直す
-//   - .dmg は署名し直したアプリから hdiutil で作る (tauri の dmg は署名し直す前のアプリになるため)
+//   - .dmg は署名し直したアプリから hdiutil で作る (tauri の dmg は署名し直す前のアプリになるため)。背景と並びは Finder に書かせる (makeStyledDmg)
 //
 // 2 つのモード (SPEC 6.2):
 //   npm run build   … 開発用。Apple Development + この Mac を登録した開発プロファイル。自分の Mac で試す。公証しない
@@ -25,6 +25,13 @@ import { buildCamera, hasGetTaskAllow, EXT_ID, APP_ID } from './build-camera.mjs
 
 const DESKTOP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RELEASE = process.argv.includes('--release');
+
+// .dmg の見た目 (SPEC 6.2)。ウィンドウの中身 640×400 ポイント、アイコン 128、文字 13。
+// 座標はアイコンの中心。背景 (desktop/dmg/background*.png) のタイルと矢印に合わせてある。tauri.conf.json の bundle.macOS.dmg も同じ値
+const DMG_WINDOW = { width: 640, height: 400 };
+const DMG_APP_POS = [180, 170];
+const DMG_APPS_POS = [460, 170];
+const DMG_TITLEBAR = 32;   // Finder の bounds はタイトルバーを含むので、その分を足す (macOS 26 で 32 ポイント)
 
 if (RELEASE) {
   // 配る版は Mac (Apple シリコン) だけ。足りないものがあれば、ビルドの前に止める
@@ -139,16 +146,17 @@ if (process.platform === 'darwin') {
   }
 
   if (camera) {
-    // .dmg (アプリと「アプリケーション」へのリンク)
+    // .dmg (Mado.app を左、「アプリケーション」へのリンクを右。矢印の背景つき。SPEC 6.2)
     fs.rmSync(dmgDir, { recursive: true, force: true });
     fs.mkdirSync(dmgDir, { recursive: true });
-    const stage = path.join(DESKTOP, 'build', 'dmg-stage');
-    fs.rmSync(stage, { recursive: true, force: true });
-    fs.mkdirSync(stage, { recursive: true });
-    execFileSync('ditto', [app, path.join(stage, 'Mado.app')]);
-    fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
-    execFileSync('hdiutil', ['create', '-volname', 'Mado', '-srcfolder', stage, '-ov', '-format', 'UDZO', dmg], { stdio: 'ignore' });
-    fs.rmSync(stage, { recursive: true, force: true });
+    try {
+      makeStyledDmg(app, dmg);
+    } catch (e) {
+      // 配る版は無地の .dmg を出さない。開発用は警告して無地で続ける
+      if (RELEASE) throw new Error(`.dmg の見た目を付けられませんでした: ${e.message}`);
+      console.warn(`\n警告: .dmg の見た目を付けられませんでした (無地の .dmg で続けます): ${e.message}`);
+      makePlainDmg(app, dmg);
+    }
   }
 
   if (RELEASE) {
@@ -225,6 +233,117 @@ function notarize(file, what) {
     console.error(issues || log.stderr);
     throw new Error(`公証が通りませんでした (${what}: ${res.status})`);
   }
+}
+
+/** 作業用のフォルダーに Mado.app と /Applications へのリンクを置く */
+function stageDmg(app, withBackground) {
+  const stage = path.join(DESKTOP, 'build', 'dmg-stage');
+  fs.rmSync(stage, { recursive: true, force: true });
+  fs.mkdirSync(stage, { recursive: true });
+  execFileSync('ditto', [app, path.join(stage, 'Mado.app')]);
+  fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
+  if (withBackground) {
+    // 1x と 2x を 1 つの tiff にする (Retina でぼけない)
+    const bg = path.join(stage, '.background');
+    fs.mkdirSync(bg);
+    execFileSync('tiffutil', ['-cathidpicheck', path.join(DESKTOP, 'dmg', 'background.png'), path.join(DESKTOP, 'dmg', 'background@2x.png'),
+      '-out', path.join(bg, 'background.tiff')], { stdio: 'ignore' });
+    execFileSync('chflags', ['hidden', bg]);
+  }
+  return stage;
+}
+
+/** 今までどおりの無地の .dmg (開発用で見た目を付けられなかったとき) */
+function makePlainDmg(app, dmg) {
+  const stage = stageDmg(app, false);
+  execFileSync('hdiutil', ['create', '-volname', 'Mado', '-srcfolder', stage, '-ov', '-format', 'UDZO', dmg], { stdio: 'ignore' });
+  fs.rmSync(stage, { recursive: true, force: true });
+}
+
+/**
+ * 背景と並びを付けた .dmg を作る。書き込める .dmg をつなぎ、Finder に見た目 (.DS_Store) を書かせてから圧縮する。
+ * 初回は「(ターミナルなど) が Finder を制御しようとしています」の許可が出る (システム設定 → プライバシーとセキュリティ → オートメーション)
+ */
+function makeStyledDmg(app, dmg) {
+  if (fs.existsSync('/Volumes/Mado')) {
+    throw new Error('「Mado」というボリュームが既につながっています。Finder で取り出してから、もう一度ビルドしてください');
+  }
+  const stage = stageDmg(app, true);
+  const tmp = path.join(DESKTOP, 'build', 'Mado-rw.dmg');
+  fs.rmSync(tmp, { force: true });
+  let mount = null;
+  try {
+    // 中身 + 余白 (.DS_Store とファイルシステムの分)
+    const mb = Math.ceil(Number(execFileSync('du', ['-sk', stage], { encoding: 'utf8' }).split(/\s/)[0]) / 1024) + 20;
+    execFileSync('hdiutil', ['create', '-volname', 'Mado', '-srcfolder', stage, '-format', 'UDRW', '-fs', 'HFS+', '-size', `${mb}m`, '-ov', tmp], { stdio: 'ignore' });
+    // Finder から見えるよう -nobrowse は付けない
+    const out = execFileSync('hdiutil', ['attach', '-readwrite', '-noverify', '-noautoopen', tmp], { encoding: 'utf8' });
+    mount = (out.split('\n').map(l => l.split('\t').pop().trim()).find(l => l.startsWith('/Volumes/'))) || null;
+    if (!mount) throw new Error(`hdiutil attach のマウント先が分かりません: ${out.trim()}`);
+    const disk = path.basename(mount);
+    // macOS が作る .fseventsd も隠す。隠しファイルを表示する設定の Mac でも並びを崩さないよう、下でウィンドウの外へ置く
+    // (重なっていると、Finder が開き直すときにアイコンをずらす)
+    for (const n of ['.background', '.fseventsd', '.Trashes']) if (fs.existsSync(path.join(mount, n))) spawnSync('chflags', ['hidden', path.join(mount, n)]);
+
+    const [L, T] = [200, 120];
+    const bounds = [L, T, L + DMG_WINDOW.width, T + DMG_WINDOW.height + DMG_TITLEBAR];
+    const script = `
+tell application "Finder"
+  tell disk "${disk}"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set pathbar visible of container window to false
+    set sidebar width of container window to 0
+    set the bounds of container window to {${bounds.join(', ')}}
+    set opts to the icon view options of container window
+    set arrangement of opts to not arranged
+    set icon size of opts to 128
+    set text size of opts to 13
+    set background picture of opts to file ".background:background.tiff"
+    set position of item "Mado.app" of container window to {${DMG_APP_POS.join(', ')}}
+    set position of item "Applications" of container window to {${DMG_APPS_POS.join(', ')}}
+    repeat with n in {".background", ".fseventsd", ".Trashes"}
+      if exists item n of container window then set position of item n of container window to {${DMG_WINDOW.width + 200}, ${DMG_APP_POS[1]}}
+    end repeat
+    close
+    open
+    update without registering applications
+    delay 2
+    close
+  end tell
+end tell`;
+    const r = spawnSync('osascript', ['-e', script], { encoding: 'utf8', timeout: 180000 });
+    if (r.status !== 0) {
+      throw new Error(`Finder の操作 (osascript) に失敗しました: ${(r.stderr || r.error?.message || '').trim()}\n` +
+        '  初回は「(ターミナルなど) が Finder を制御しようとしています」の許可が出ます。許可していなければ、' +
+        'システム設定 → プライバシーとセキュリティ → オートメーションで、使っているアプリの「Finder」をオンにしてください');
+    }
+    // Finder が .DS_Store を書き終えるのを待つ
+    const ds = path.join(mount, '.DS_Store');
+    for (let i = 0; i < 20 && !fs.existsSync(ds); i++) execFileSync('sleep', ['0.5']);
+    if (!fs.existsSync(ds)) throw new Error('.DS_Store ができませんでした (Finder が見た目を保存していない)');
+    execFileSync('sleep', ['1']);
+    execFileSync('sync');
+    detach(mount);
+    mount = null;
+    execFileSync('hdiutil', ['convert', tmp, '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-ov', '-o', dmg], { stdio: 'ignore' });
+  } finally {
+    if (mount) { try { detach(mount); } catch { /* 下の rm だけ行う */ } }
+    fs.rmSync(tmp, { force: true });
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+/** 取り出す (新しい macOS では hdiutil detach が非推奨なので diskutil eject)。Finder や Spotlight がつかんでいて外れないことがあるので数回やり直し、最後は force */
+function detach(mount) {
+  for (let i = 0; i < 5; i++) {
+    const r = spawnSync('diskutil', i === 4 ? ['eject', 'force', mount] : ['eject', mount], { encoding: 'utf8' });
+    if (r.status === 0) return;
+    execFileSync('sleep', ['2']);
+  }
+  throw new Error(`${mount} を外せませんでした`);
 }
 
 function staple(file) {

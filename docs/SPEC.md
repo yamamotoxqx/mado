@@ -345,10 +345,13 @@ JSON メッセージ:
   1. サーバーの単体実行化（Developer ID・`--timestamp`）→ Mac のカメラ（`build-camera.mjs` の配る版。下）→ `tauri build --bundles app`。
   2. 署名は内側から: 拡張（Xcode の書き出しのまま）→ sidecar → アプリ。どれにも `com.apple.security.get-task-allow` が無いことを確かめる（あれば止める）。
   3. 公証 ①: アプリを `ditto -c -k --keepParent` で zip にし、`xcrun notarytool submit --keychain-profile <APPLE_NOTARY_PROFILE> --wait` → `xcrun stapler staple Mado.app`。
-  4. 公証 ②: staple したアプリから `hdiutil` で `.dmg` を作り、`codesign --timestamp` で `.dmg` も署名 → `notarytool submit --wait` → `stapler staple` で `.dmg` に。
+  4. 公証 ②: staple したアプリから `hdiutil` で `.dmg` を作り（背景と並びを付ける。下の「`.dmg` の見た目」）、`codesign --timestamp` で `.dmg` も署名 → `notarytool submit --wait` → `stapler staple` で `.dmg` に。
      公証が `Accepted` でなければ `notarytool log <id>` の `issues` を出して止める。
   5. 出すもの（`desktop/src-tauri/target/release/bundle/dmg/`）: `Mado_<version>_aarch64.dmg`、名前を固定したコピー `Mado-mac.dmg`、その SHA-256 `Mado-mac.dmg.sha256`（`<hash>  Mado-mac.dmg`）。
   6. 最後に確かめる（どれか違えば止める）: `spctl -a -vvv -t exec Mado.app` が `source=Notarized Developer ID`、`spctl -a -vvv -t open --context context:primary-signature` で `.dmg` も同じ、`xcrun stapler validate` を両方、`codesign --verify --deep --strict`、`codesign -dv` でアプリ・sidecar・拡張・`.dmg` に Developer ID と `Timestamp`。
+- **`.dmg` の見た目**: 開くと Mado.app が左、「アプリケーション」が右に並び、間に矢印の背景（`desktop/dmg/background.png` と `@2x`、Kasane すみのライト `#eeecea`、アイコンの下に淡いタイル、下に「Mado を Applications へドラッグ / Drag Mado to Applications」）。ウィンドウの中身は 640×400 ポイント、アイコン 128、文字 13、アイコンの中心は Mado.app (180, 170)・Applications (460, 170)。ツールバー・サイドバー・ステータスバー・パスバーは出さない。
+  - **背景はライトだけ**: Finder は背景画像があるとダークモードでもラベルを黒で描くので、明るい地にしている（ダーク用は作らない）。
+  - 作り方（`build-app.mjs`）: stage に `.background/background.tiff`（`tiffutil -cathidpicheck` で 1x と 2x を 1 つに）を置き、書き込める UDRW の `.dmg` を `hdiutil attach` して、`osascript` で Finder に並びと背景を書かせる（`.DS_Store`）→ `hdiutil detach` → UDZO に変換。Finder の操作は初回に macOS の許可（オートメーション）が要る。失敗したとき、配る版は止め、開発用は警告して無地の `.dmg` で続ける。Mac のカメラを入れないビルド（tauri が `.dmg` を作る）は `tauri.conf.json` の `bundle.macOS.dmg` に同じ並び（`windowSize` はタイトルバー込みなので高さ 432。背景は 1x の png だけで、文字の大きさは指定できない）。背景を作り直すときの元は `desktop/dmg/background-source.html`（Zen Maru Gothic。フォントはリポジトリに入れない）。
 - 公証した Mac 版は、ダウンロードして開いても「開発元を確認できません」が出ない（ダブルクリックで開ける。Mac のカメラも入れられる）。
 - **ダウンロードの経路**: アプリ・サイトのリンクは `https://mado.yam.im/download/`（`site/mado/download/index.html`）に向け、そこは OS ごとのカードを出すふつうのページ（日英）で、Mac のボタンが `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg`（このリポジトリの Releases の最新）を指す。ページの頭の `READY.mac` が true になるまでボタンは「準備中」（`site/README.md`）。置き場所を変えるときはこのページだけ直す。Release の作り方は `docs/RELEASING.md`。
 - Windows・Linux は署名していないので、初回だけ OS の警告が出る:

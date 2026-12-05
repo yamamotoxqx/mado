@@ -19,6 +19,7 @@ public/              ブラウザ側
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。src-tauri/ (Rust。sysext/ は Mac のカメラを入れる・外す Swift)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
   camera-extension/  Mac のカメラ「Mado」(CoreMediaIO Camera Extension、Swift)。XcodeGen の project.yml。SPEC 6.3
+  dmg/               .dmg の背景 (background.png・@2x。ライトだけ) と作り直す用の元 background-source.html。SPEC 6.2
 docs/SPEC.md         設計書 (仕様の正)
 docs/strings-en.md   英語の訳の一覧 (node tools/strings-en.js で作り直す)
 docs/PUBLISHING.md   リポジトリを公開する前に確かめること
