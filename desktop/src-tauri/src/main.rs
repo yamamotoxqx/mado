@@ -142,7 +142,7 @@ fn start_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let rec_dir = app.path().video_dir().unwrap_or_else(|_| app.path().home_dir().unwrap_or_default()).join("Mado");
     let data_dir = app.path().data_dir()?.join("Mado");
 
-    let mut cmd = app
+    let cmd = app
         .shell()
         .sidecar("mado-server")?
         .env("PUBLIC_DIR", resources.join("public"))
@@ -155,10 +155,6 @@ fn start_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         // バージョンの出どころは tauri.conf.json だけ (SPEC 9.2)
         .env("MADO_VERSION", app.package_info().version.to_string())
         .env("MADO_BUILD", env!("MADO_BUILD"));
-    // Finder から開いたアプリには Homebrew などの PATH が通っていないので、ffmpeg (任意。再mux 用) を探して渡す
-    if let Some(ff) = find_ffmpeg() {
-        cmd = cmd.env("FFMPEG_PATH", ff);
-    }
 
     let (mut rx, child) = cmd.spawn()?;
     state.log(&format!("[app] サーバーを起動しました (pid {})", child.pid()));
@@ -180,13 +176,6 @@ fn start_server(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     Ok(())
-}
-
-fn find_ffmpeg() -> Option<PathBuf> {
-    ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
 }
 
 /// サーバーの /api/app/* を呼ぶ (localhost だけなので標準ライブラリの TCP で足りる)。

@@ -2,14 +2,15 @@
 // iPhone アプリ Mado の代わりに録画断片を送り、server.js の受信を確かめるテスト。
 //   npm run test:native
 // 確認: hello/config、init・セグメントの ack、重複 seq、欠けの破棄、切断 → 再接続後の再送、
-//       rec-end → 確定 → ffmpeg 再 mux 済み mp4、サーバー再起動をまたいだ続き (前のファイルにつなぐ。init が違えば cont)、ビューアーへの状態配信、
+//       rec-end → 確定 → サーバーが自分で仕上げた普通の mp4 (moov が先頭・co64・撮影情報。ffmpeg は使わない。ffprobe・ffmpeg・AVFoundation は確認だけ)、サーバー再起動をまたいだ続き (前のファイルにつなぐ。init が違えば cont)、ビューアーへの状態配信、
 //       確定した part の送り直しは 1 本のまま、撮れていない時間のある次の part は -2 の別ファイルで記録に抜けた時間、
 //       切れたまま PC で「録画を止める」→ 開き直して届いた残りは前のファイルにつながる、
 //       (フェーズ 2) main / preview の 2 本の接続、プレビューの中継と preview-ack、設定の共有 (deviceId ↔ nativeDeviceId)、
 //       録画中の設定変更の拒否、撮影情報 (mp4 のメタデータと .json の記録)、
 //       録画中に Wi-Fi → USB へ切り替わっても 1 本の mp4 になる (偽 usbmuxd)、
 //       Mac のカメラ (role: vcam) だけでもプレビューが流れる・ほかの PC からの vcam は断る・状態の vcam.active、
-//       ffmpeg なし (REMUX=off) でも先頭が 0 秒のファイルになる (断片の tfdt を書き換える。サーバー再起動をまたいだ続き・古い覚え書きも。issue #19)。
+//       仕上げを止めても (REMUX=off) 先頭が 0 秒のファイルになる (断片の tfdt を書き換える。サーバー再起動をまたいだ続き・古い覚え書きも。issue #19)、
+//       tools/fix-recording.js で古い fMP4 を直して仕上げる、0 起点で送る iPhone (今のアプリ)、PC で止めて続きが来ないときの仕上げ。
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -18,6 +19,7 @@ const { spawn, spawnSync } = require('child_process');
 const net = require('net');
 const { WebSocketServer, WebSocket } = require('ws');
 const { plistEncode, plistDecode } = require('../usbmux');
+const fmp4 = require('../fmp4');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 18765;
@@ -42,6 +44,31 @@ if (mk.status !== 0) { console.error(mk.stderr.toString()); process.exit(1); }
 const INIT = fs.readFileSync(path.join(FX, 'init.mp4'));
 const SEGS = fs.readdirSync(FX).filter(n => n.startsWith('seg-')).sort().map(n => fs.readFileSync(path.join(FX, n)));
 console.log(`  init ${INIT.length} B, セグメント ${SEGS.length} 個`);
+// 今の iPhone アプリと同じく 0 起点の断片 ([9] 用)
+const FX0 = path.join(WORK, 'fx0');
+const mk0 = spawnSync('swift', [path.join(__dirname, 'make-fmp4.swift'), FX0, '6', '1280', '720', '30', 'hevc', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+if (mk0.status !== 0) { console.error(mk0.stderr.toString()); process.exit(1); }
+const INIT0 = fs.readFileSync(path.join(FX0, 'init.mp4'));
+const SEGS0 = fs.readdirSync(FX0).filter(n => n.startsWith('seg-')).sort().map(n => fs.readFileSync(path.join(FX0, n)));
+// AVFoundation で開く確認 (QuickTime Player と同じ部品)
+const AVF = path.join(WORK, 'avf-check');
+const avfBuild = spawnSync('swiftc', ['-O', '-o', AVF, path.join(__dirname, 'avf-check.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+if (avfBuild.status !== 0) { console.error(avfBuild.stderr.toString()); process.exit(1); }
+
+// 断片のトラックごとのサンプル数 (trun の sample_count の合計)。init の 1 が映像、2 が音声
+function sampleCounts(segs) {
+  const n = {};
+  for (const seg of segs) for (const moof of fmp4.boxes(seg).filter(b => b.type === 'moof')) {
+    for (const traf of fmp4.boxes(seg, moof.start + 8, moof.start + moof.size).filter(b => b.type === 'traf')) {
+      const kids = fmp4.boxes(seg, traf.start + 8, traf.start + traf.size);
+      const tfhd = kids.find(b => b.type === 'tfhd');
+      const id = seg.readUInt32BE(tfhd.start + 12);
+      for (const t of kids.filter(b => b.type === 'trun')) n[id] = (n[id] || 0) + seg.readUInt32BE(t.start + 12);
+    }
+  }
+  return n;
+}
+const SENT = sampleCounts(SEGS);
 
 function frame(kind, header, payload) {
   const h = Buffer.from(JSON.stringify(header));
@@ -189,6 +216,35 @@ async function waitFile(pred, ms = 15000) {
     await sleep(100);
   }
   return null;
+}
+
+// サーバー (fmp4.finalize) が仕上げた mp4 の確認。ffprobe・ffmpeg・AVFoundation は確かめるためだけに使う
+function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], tags = null } = {}) {
+  const buf = fs.readFileSync(file);
+  const top = fmp4.boxes(buf).map(b => b.type);
+  ok(top[0] === 'ftyp' && top[1] === 'moov' && top.includes('mdat') && !top.includes('moof'), `${label}: 普通の mp4 (${top.join(' ')})`);
+  ok(buf.indexOf('co64') > 0 && buf.indexOf('stco') < 0 && buf.indexOf('mvex') < 0 && buf.indexOf('hlsf') < 0, `${label}: チャンクの位置は co64 (4GB を超えても入る)、mvex は無い`);
+  const t = times(file);
+  ok(t && Math.abs(t.start) < 0.01 && Math.abs(t.duration - secs) < 0.3, `${label}: ffprobe で先頭 ${t && t.start} 秒・長さ ${t && t.duration} 秒 (送ったのは ${secs} 秒)`);
+  const r = spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-show_entries', 'stream=codec_type,nb_read_packets,start_time', '-of', 'json', file]);
+  const st = r.status === 0 ? JSON.parse(r.stdout).streams : [];
+  const v = st.find(x => x.codec_type === 'video'), a = st.find(x => x.codec_type === 'audio');
+  ok(v && Number(v.nb_read_packets) === video && a && Number(a.nb_read_packets) === audio,
+    `${label}: 映像 ${v && v.nb_read_packets} / 音声 ${a && a.nb_read_packets} サンプル (送ったのは ${video} / ${audio})`);
+  ok(v && a && Math.abs(Number(v.start_time) - Number(a.start_time) - (label.startsWith('[9]') ? 0 : 0.125)) < 0.01,
+    `${label}: 映像は音声の ${(Number(v && v.start_time) - Number(a && a.start_time)).toFixed(3)} 秒あと (送った断片どおり。音ずれなし)`);
+  const dec = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 'null', '-']);
+  ok(dec.status === 0 && dec.stderr.toString().trim() === '', `${label}: ffmpeg でデコードしてエラーなし${dec.stderr.length ? ` (${dec.stderr.toString().slice(0, 200)})` : ''}`);
+  if (tags) {
+    const got = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', file]).stdout).format.tags || {};
+    const miss = Object.entries(tags).filter(([k, val]) => got[k] !== val);
+    ok(!miss.length, `${label}: 撮影情報のタグ ${Object.keys(tags).length} 個が ffprobe の format_tags に出る${miss.length ? ` (違う: ${JSON.stringify(miss)} / ${JSON.stringify(got)})` : ''}`);
+  }
+  const avf = spawnSync(AVF, [file]);
+  const A = avf.status === 0 ? JSON.parse(avf.stdout) : null;
+  const av = A && A.tracks && A.tracks.find(x => x.type === 'vide');
+  ok(A && !A.error && Math.abs(A.duration - secs) < 0.3 && av && av.samples === video && av.readerOK && A.firstFrame && A.lastFrame,
+    `${label}: AVFoundation で長さ ${A && A.duration && A.duration.toFixed(3)} 秒・映像 ${av && av.samples} サンプル・最初と最後のフレームが読める${A && A.error ? ` (${A.error})` : ''}`);
 }
 
 (async () => {
@@ -422,7 +478,7 @@ async function waitFile(pred, ms = 15000) {
   ok(true, 'rec-end の ack');
 
   console.log('\n[4] 確定した mp4');
-  await sleep(1500); // 再 mux を待つ
+  await sleep(1500); // 仕上げを待つ
   const p = probe(file);
   const v = p && p.streams.find(s => s.codec_type === 'video');
   const a = p && p.streams.find(s => s.codec_type === 'audio');
@@ -430,8 +486,11 @@ async function waitFile(pred, ms = 15000) {
   ok(v && Number(v.nb_read_frames) === 180, `映像フレーム数 ${v && v.nb_read_frames} (期待 180 = 6 秒 × 30fps、欠けなし)`);
   ok(a && Number(a.nb_read_frames) > 250, `音声あり (${a && a.nb_read_frames} フレーム)`);
   ok(p && Math.abs(Number(p.format.duration) - 6) < 0.5, `長さ ${p && p.format.duration} 秒`);
-  const whole = fs.readFileSync(file);
-  ok(whole.indexOf('moov') < whole.indexOf('mdat') && whole.indexOf('moof') === -1, '再 mux 済み (moof なし、moov が mdat より前 = faststart)');
+  checkFinal(file, '[4]', { tags: {
+    'com.apple.quicktime.make': 'Apple', 'com.apple.quicktime.model': 'iPhone 11', 'com.apple.quicktime.software': 'Mado test',
+    'com.apple.quicktime.creationdate': '2026-11-29T10:00:00+09:00', 'com.mado.lens': '超広角', 'com.mado.camera': 'back-ultrawide',
+    'com.mado.focal_length_35mm': '13', 'com.mado.zoom_factor': '1', 'com.mado.resolution': '1280x720', 'com.mado.fps': '30', 'com.mado.codec': 'hevc',
+  } });
   const tags = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', file]).stdout).format.tags || {};
   ok(tags['com.apple.quicktime.model'] === 'iPhone 11' && tags['com.mado.lens'] === '超広角' && tags['com.mado.focal_length_35mm'] === '13'
     && tags['com.apple.quicktime.software'] === 'Mado test' && tags['com.mado.resolution'] === '1280x720',
@@ -538,7 +597,7 @@ async function waitFile(pred, ms = 15000) {
     if (fl.length === 1) {
       const pk = Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC_DIR, fl[0])]).stdout).streams[0].nb_read_packets);
       ok(pk === 180, `映像パケット ${pk} (期待 180)`);
-      ok(fs.readFileSync(path.join(REC_DIR, fl[0])).indexOf('moof') < 0, '残りが届いて確定したら再 mux 済み');
+      checkFinal(path.join(REC_DIR, fl[0]), '[4d] 残りをつないだファイル');
     }
     v6.close();
   }
@@ -586,8 +645,7 @@ async function waitFile(pred, ms = 15000) {
       .packets.map(p => Number(p.pts_time)).sort((a, b) => a - b);
     const gaps = pts.slice(1).map((t, i) => t - pts[i]);
     ok(Math.max(...gaps) < 0.05, `pts が続いている (最大の間隔 ${Math.max(...gaps).toFixed(3)} 秒)`);
-    const remuxed = fs.readFileSync(path.join(REC_DIR, files[0]));
-    ok(remuxed.indexOf('moof') < 0, '確定後に再 mux 済み (1 本の普通の mp4)');
+    checkFinal(path.join(REC_DIR, files[0]), '[5] つないだファイル');
     const j = JSON.parse(fs.readFileSync(path.join(REC_DIR, files[0].replace(/\.mp4$/, '.json')), 'utf8'));
     ok(j.complete === true && Array.isArray(j.resumed) && j.resumed.length === 1 && j.events.some(e => e.state === 'resumed'), '撮影の記録も 1 つのまま、つないだことが残る');
   }
@@ -670,7 +728,7 @@ async function waitFile(pred, ms = 15000) {
   ok(wifiWs.readyState !== WebSocket.OPEN, 'Wi-Fi の main は閉じられた');
   ok(lastServer() && lastServer().native.transport === 'usb', `USB に切り替わった (${lastServer() && lastServer().native.transport})`);
   ok(cfgUsb.config.webcam === cfgWifi.config.webcam && cfgUsb.config.webcam !== '4k30', `ライブ映像の画質は経路で変わらない (${cfgWifi.config.webcam} → ${cfgUsb.config.webcam})`);
-  await sleep(1500);   // 再 mux を待つ
+  await sleep(1500);   // 仕上げを待つ
   const newFiles = fs.readdirSync(REC_DIR).filter(n => !before.has(n) && !n.includes('remux-tmp'));
   const mp4s = newFiles.filter(n => n.endsWith('.mp4'));
   ok(mp4s.length === 1, `mp4 は 1 本 (${mp4s.join(', ')})`);
@@ -680,12 +738,13 @@ async function waitFile(pred, ms = 15000) {
     const j = JSON.parse(fs.readFileSync(path.join(REC_DIR, mp4s[0].replace(/\.mp4$/, '.json')), 'utf8'));
     const sw = j.events.find(e => e.type === 'connection' && e.state === 'switched');
     ok(sw && sw.transport === 'usb' && sw.by === 'pc', `撮影の記録に経路の切り替えが残る (${JSON.stringify(sw)})`);
+    checkFinal(path.join(REC_DIR, mp4s[0]), '[7]');
   }
   v7.close();
   await stopServer();
   mux.close(); for (const s of muxConns) s.destroy();
 
-  console.log('\n[8] ffmpeg なし (REMUX=off): 断片の時刻を 0 起点にして保存する (issue #19)');
+  console.log('\n[8] 仕上げを止めても (REMUX=off): 断片の時刻を 0 起点にして保存する (issue #19)');
   {
     const crypto = require('crypto');
     const hello = () => ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
@@ -706,7 +765,7 @@ async function waitFile(pred, ms = 15000) {
     let fl = newMp4(before);
     const f8 = fl.length === 1 ? path.join(REC_DIR, fl[0]) : null;
     const t8 = f8 && times(f8);
-    ok(f8 && fs.readFileSync(f8).indexOf('moof') > 0, `fMP4 のまま保存 (再 mux しない) ${fl.join(', ')}`);
+    ok(f8 && fs.readFileSync(f8).indexOf('moof') > 0, `fMP4 のまま保存 (仕上げない) ${fl.join(', ')}`);
     ok(t8 && Math.abs(t8.start) < 0.01, `先頭が 0 秒 (start_time ${t8 && t8.start}。送った断片の tfdt は ${T0} 秒前後)`);
     ok(t8 && t8.duration > 5.9 && t8.duration < 6.6, `長さ ${t8 && t8.duration} 秒 (送ったのは 6 秒)`);
     const c8 = f8 ? continuous(f8) : null;
@@ -775,20 +834,76 @@ async function waitFile(pred, ms = 15000) {
     fs.writeFileSync(broken, Buffer.concat([INIT, ...SEGS]));
     const fx1 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken], { env: { ...process.env, REMUX: 'off' } });
     const tb = times(broken);
-    ok(fx1.status === 0 && tb && Math.abs(tb.start) < 0.01 && tb.duration > 5.9 && tb.duration < 6.6, `fix-recording.js (ffmpeg なし): 先頭 0 秒・長さ ${tb && tb.duration} 秒`);
+    ok(fx1.status === 0 && tb && Math.abs(tb.start) < 0.01 && tb.duration > 5.9 && tb.duration < 6.6 && fs.readFileSync(broken).indexOf('moof') > 0,
+      `fix-recording.js (REMUX=off): 時刻だけ直した fMP4。先頭 0 秒・長さ ${tb && tb.duration} 秒`);
     ok(fs.readdirSync(WORK).filter(n => n.includes('broken')).length === 1, '一時ファイル・.bak を残さない');
     const fixedBytes = fs.readFileSync(broken);
     const fx2 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken], { env: { ...process.env, REMUX: 'off' } });
     ok(fx2.status === 0 && fs.readFileSync(broken).equals(fixedBytes) && /すでに/.test(fx2.stdout), 'もう一度かけても何もしない (すでに 0 起点)');
-    const fx3 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken]);
-    const tb3 = times(broken);
-    ok(fx3.status === 0 && tb3 && Math.abs(tb3.start) < 0.01 && Math.abs(tb3.duration - 6) < 0.5, `0 起点の fMP4 でも何もしない (長さ ${tb3 && tb3.duration} 秒)`);
+    const fx3 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken], { env: { ...process.env, PATH: '/usr/bin:/bin' } });
+    ok(fx3.status === 0, `0 起点の fMP4 は仕上げだけする (ffmpeg の無い PATH で: ${fx3.stdout.toString().trim()})`);
+    checkFinal(broken, '[8d] 0 起点の fMP4 を仕上げ');
     const broken2 = path.join(WORK, 'broken2.mp4');
     fs.writeFileSync(broken2, Buffer.concat([INIT, ...SEGS]));
-    const fx4 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken2]);
-    const tb4 = times(broken2);
-    ok(fx4.status === 0 && fs.readFileSync(broken2).indexOf('moof') < 0 && tb4 && Math.abs(tb4.start) < 0.01 && Math.abs(tb4.duration - 6) < 0.5,
-      `fix-recording.js (ffmpeg あり): 直してから普通の mp4 に整える (長さ ${tb4 && tb4.duration} 秒)`);
+    fs.writeFileSync(path.join(WORK, 'broken2.json'), JSON.stringify({ info: INFO }));
+    const fx4 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken2], { env: { ...process.env, PATH: '/usr/bin:/bin' } });
+    ok(fx4.status === 0, `古い (時刻が絶対時刻の) fMP4 を直して仕上げる (ffmpeg の無い PATH で: ${fx4.stdout.toString().trim().replace(/\n\s*/g, ' / ')})`);
+    checkFinal(broken2, '[8d] 古い fMP4 を直して仕上げ', { tags: { 'com.mado.lens': '超広角', 'com.apple.quicktime.model': 'iPhone 11' } });
+    const fx5 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), broken2]);
+    ok(fx5.status === 0 && /普通の mp4 です/.test(fx5.stdout), 'もう一度かけても何もしない (普通の mp4)');
+    // 書きかけの末尾 (最後の断片のデータが途中まで) は捨てて仕上げる
+    const partial = path.join(WORK, 'partial.mp4');
+    const whole6 = Buffer.concat([INIT, ...SEGS]);
+    fs.writeFileSync(partial, whole6.subarray(0, whole6.length - Math.floor(SEGS[5].length / 2)));
+    const fx6 = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'fix-recording.js'), partial]);
+    const s5 = sampleCounts(SEGS.slice(0, 5));
+    ok(fx6.status === 0 && /書きかけの末尾/.test(fx6.stdout), `書きかけの末尾を捨てて仕上げる (${fx6.stdout.toString().trim().split('\n').pop()})`);
+    checkFinal(partial, '[8d] 書きかけの末尾を捨てた', { secs: 5, video: s5[1], audio: s5[2] });
+  }
+
+  console.log('\n[9] 0 起点で送る iPhone (今のアプリ) と、PC で止めて続きが来ないときの仕上げ');
+  {
+    const SENT0 = sampleCounts(SEGS0);
+    const newMp4 = before => fs.readdirSync(REC_DIR).filter(n => !before.has(n) && n.endsWith('.mp4') && !n.includes('remux-tmp'));
+    startServer({ MADO_DEFERRED_REMUX_MS: '1500' });
+    ws = await waitConnection(ws, 15000);
+    ws.send(JSON.stringify({ type: 'hello', app: 'mado-ios', version: 'test', device: 'Test iPhone', model: 'iPhone12,1', cameras: [] }));
+
+    // [9a] 断片の時刻が 0 から始まる (サーバーが引く秒数は 0)
+    const R11 = 'rec-test-11';
+    let before = new Set(fs.readdirSync(REC_DIR));
+    ws.send(frame(1, { recId: R11, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT0));
+    await waitMsg(ackOf(R11, 1, 'init', true));
+    for (let i = 0; i < SEGS0.length; i++) ws.send(frame(2, { recId: R11, part: 1, seq: i }, SEGS0[i]));
+    ws.send(JSON.stringify({ type: 'rec-end', recId: R11, part: 1, lastSeq: SEGS0.length - 1, duration: 6.0 }));
+    await waitMsg(ackOf(R11, 1, 'end', true), 10000);
+    await sleep(1000);
+    let fl = newMp4(before);
+    ok(fl.length === 1, `1 本 (${fl.join(', ')})`);
+    if (fl.length === 1) checkFinal(path.join(REC_DIR, fl[0]), '[9] 0 起点の断片', { video: SENT0[1], audio: SENT0[2] });
+
+    // [9b] 切れたまま PC で止めた → fMP4 のまま待つ → 続きが来ないので仕上げる (MADO_DEFERRED_REMUX_MS)
+    const R12 = 'rec-test-12';
+    before = new Set(fs.readdirSync(REC_DIR));
+    const v9 = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    await new Promise(r => v9.on('open', r));
+    v9.send(JSON.stringify({ type: 'hello', role: 'settings' }));
+    ws.send(JSON.stringify({ type: 'status', recording: { recId: R12, startedAt: Date.now() }, pendingBytes: 0 }));
+    ws.send(frame(1, { recId: R12, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30 }, INIT0));
+    await waitMsg(ackOf(R12, 1, 'init', true));
+    for (let i = 0; i < 3; i++) { ws.send(frame(2, { recId: R12, part: 1, seq: i }, SEGS0[i])); await waitMsg(ackOf(R12, 1, 'seq', i)); }
+    await closePhone();
+    await sleep(500);
+    v9.send(JSON.stringify({ type: 'record', action: 'stop' }));
+    let f12 = null;
+    for (let i = 0; i < 30 && !f12; i++) { await sleep(100); fl = newMp4(before); if (fl.length === 1) f12 = path.join(REC_DIR, fl[0]); }
+    ok(f12 && fs.readFileSync(f12).indexOf('moof') > 0, `PC で止めたときは fMP4 のまま (続きを待つ) ${fl.join(', ')}`);
+    await sleep(2500);
+    const s3 = sampleCounts(SEGS0.slice(0, 3));
+    if (f12) checkFinal(f12, '[9] 続きが来ないので仕上げた', { secs: 3, video: s3[1], audio: s3[2] });
+    v9.close();
+    listenPhone();
+    await stopServer();
   }
   wss.close();
   console.log(failures ? `\n失敗 ${failures} 件 (作業フォルダ ${WORK})` : '\nすべて成功');

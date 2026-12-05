@@ -8,7 +8,7 @@
  *   HTTP_PORT  / --http-port   既定 8080  (ビューアー・OBS 用)
  *   REC_DIR    / --rec-dir     既定 ./recordings (PC アプリの設定で選んだ保存先 data/app.json があればそちらが優先)
  *   DATA_DIR   / --data-dir    既定 ./data  (config.json / native.json)
- *   REMUX      / --remux       既定 auto (ffmpeg があれば録画終了後に faststart 付きで再mux)
+ *   REMUX      / --remux       既定 on (録画の確定時に fMP4 を moov が先頭の普通の mp4 に仕上げる。fmp4.js。off で仕上げない)
  *   NATIVE_CAMERA              ネイティブアプリ (iPhone の Mado) の接続先 "192.168.x.x:8765"
  *   (USB)                      usbmuxd に直接つないで USB の iPhone の 8765 も待ち受ける (usbmux.js)。NATIVE_USB=0 で無効
  *   USBMUXD_SOCKET_ADDRESS     usbmuxd の場所 (既定 macOS/Linux: /var/run/usbmuxd、Windows: 127.0.0.1:27015)
@@ -101,18 +101,8 @@ const PUBLIC_DIR = path.resolve(process.env.PUBLIC_DIR || path.join(ROOT, 'publi
 // PC アプリからの操作 (/api/app/*) 用の合言葉。PC アプリが起動時に渡す。無ければ /api/app/* は使えない
 const APP_TOKEN = process.env.MADO_APP_TOKEN || '';
 let appFocusSeq = 0;   // 増えたら PC アプリが窓を前に出す (/api/app/status の focusSeq)
-const REMUX_OPT = String(arg('remux', 'REMUX', 'auto')).toLowerCase();
-
-const FFMPEG = (() => {
-  if (REMUX_OPT === '0' || REMUX_OPT === 'false' || REMUX_OPT === 'off') return null;
-  const bin = process.env.FFMPEG_PATH || 'ffmpeg';
-  try {
-    const r = spawnSync(bin, ['-version'], { stdio: 'ignore' });
-    if (r.status === 0) return bin;
-  } catch { /* noop */ }
-  if (REMUX_OPT !== 'auto') console.warn('ffmpeg が見つからないため再mux は無効です。');
-  return null;
-})();
+// 録画の仕上げ (fMP4 → 普通の mp4)。サーバー自身が行うので OS・ffmpeg の有無に関係なく同じ (SPEC 3.2)。REMUX=off で止める
+const REMUX = !['0', 'false', 'off'].includes(String(arg('remux', 'REMUX', 'on')).toLowerCase());
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(REC_DIR, { recursive: true });
@@ -393,7 +383,7 @@ async function handleHttp(req, res) {
   if (p === '/api/info') {
     return sendJson(res, {
       httpPort: HTTP_PORT, addresses: lanAddresses(), hostname: os.hostname(),
-      recDir: REC_DIR, ffmpeg: !!FFMPEG, local: isLoopback(req),
+      recDir: REC_DIR, local: isLoopback(req),
       lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
     });
   }
@@ -466,7 +456,7 @@ function broadcastViewers(obj) {
 }
 function serverState() {
   return {
-    type: 'server', cameraConnected: native.connected, viewers: viewerIds().length, ffmpeg: !!FFMPEG, recDir: REC_DIR,
+    type: 'server', cameraConnected: native.connected, viewers: viewerIds().length, recDir: REC_DIR,
     recording: appStatus().recording,
     native: native.info(),
     vcam: { active: vcamActive() },
@@ -654,7 +644,7 @@ function createRecording(recId, meta = {}, resume = null) {
   return rec;
 }
 
-// keepFmp4: 再 mux せず fMP4 のまま閉じる (iPhone から残りが来たら後ろに足せるように)。しばらく続きが来なければ整える (remuxLater)
+// keepFmp4: 仕上げず fMP4 のまま閉じる (iPhone から残りが来たら後ろに足せるように)。しばらく続きが来なければ整える (remuxLater)
 function finalizeRecording(rec, reason, { keepFmp4 = false } = {}) {
   if (rec.closed) return;
   rec.closed = true;
@@ -663,14 +653,14 @@ function finalizeRecording(rec, reason, { keepFmp4 = false } = {}) {
     const mb = (rec.bytes / 1048576).toFixed(1);
     console.log(`■ 録画終了 ${rec.fileName}  ${mb} MB  (${reason})`);
     let remuxed = false;
-    if (FFMPEG && rec.bytes > 0 && !shuttingDown && !keepFmp4) remuxed = await remux(rec).then(() => true, e => { console.warn('再mux失敗 (元ファイルはそのまま):', e.message); return false; });
-    // 再 mux したファイルは fMP4 ではなくなるので、もう続きを足せない。
+    if (REMUX && rec.bytes > 0 && !shuttingDown && !keepFmp4) remuxed = await remux(rec).then(() => true, e => { console.warn('仕上げに失敗 (fMP4 のまま残します):', e.message); return false; });
+    // 仕上げたファイルは fMP4 ではなくなるので、もう続きを足せない。
     // iPhone が録画を終えた (rec-end) ときも続きは来ない。送り直されたら重複として ack だけ返すために「終わった」とだけ覚える
     if (rec.resumeKey && rec.ended) resume.markEnded(rec.resumeKey);
     else if (rec.resumeKey && remuxed) resume.forget(rec.resumeKey);
     rec.done = true;
     if (rec.onFinalized) { try { rec.onFinalized(); } catch (e) { console.warn(e.message); } }
-    if (keepFmp4 && FFMPEG && rec.bytes > 0 && !shuttingDown) remuxLater(rec);
+    if (keepFmp4 && REMUX && rec.bytes > 0 && !shuttingDown) remuxLater(rec);
     broadcastViewers({ type: 'recordings-changed' });
     broadcastViewers(serverState());
     setTimeout(() => recordings.delete(rec.recId), 60e3);
@@ -685,9 +675,9 @@ function remuxLater(rec) {
   deferredRemux.set(rec.filePath, setTimeout(async () => {
     deferredRemux.delete(rec.filePath);
     if ([...recordings.values()].some(r => r.filePath === rec.filePath && !r.done)) return;   // 続きを足している
-    const ok = await remux(rec).then(() => true, e => { console.warn('再mux失敗 (元ファイルはそのまま):', e.message); return false; });
+    const ok = await remux(rec).then(() => true, e => { console.warn('仕上げに失敗 (fMP4 のまま残します):', e.message); return false; });
     if (ok) {
-      console.log(`  ${rec.fileName}: 続きが来ないので整えました (再 mux)`);
+      console.log(`  ${rec.fileName}: 続きが来ないので普通の mp4 に仕上げました`);
       if (rec.resumeKey) resume.forget(rec.resumeKey);
       broadcastViewers({ type: 'recordings-changed' });
     }
@@ -698,24 +688,19 @@ function cancelRemuxLater(filePath) {
   deferredRemux.delete(filePath);
 }
 
-// iPhone から届くのは断片化 MP4 (fMP4) なので、ストリームコピーで整える (無劣化・高速。faststart と撮影情報)
-function remux(rec) {
-  return new Promise((resolve, reject) => {
-    const ext = path.extname(rec.filePath);
-    const tmp = rec.filePath.replace(new RegExp(`${ext.replace('.', '\\.')}$`), `.remux-tmp${ext}`);
-    const args = fmp4.remuxArgs(rec.filePath, tmp, rec.metadata);   // tools/fix-recording.js と同じ引数
-    const p = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    p.stderr.on('data', d => { err += d; });
-    p.on('error', reject);
-    p.on('close', code => {
-      if (code === 0 && fs.existsSync(tmp) && fs.statSync(tmp).size > 0) {
-        fs.renameSync(tmp, rec.filePath); resolve();
-      } else {
-        fs.rmSync(tmp, { force: true }); reject(new Error(err.trim() || `ffmpeg exit ${code}`));
-      }
-    });
-  });
+// iPhone から届くのは断片化 MP4 (fMP4) なので、moov が先頭の普通の mp4 に仕上げる (無劣化。撮影情報も入れる。fmp4.finalize)。
+// 一時ファイルに書いてから置き換える。失敗したら fMP4 のまま残す
+async function remux(rec) {
+  const ext = path.extname(rec.filePath);
+  const tmp = rec.filePath.slice(0, -ext.length) + `.remux-tmp${ext}`;
+  try {
+    const r = await fmp4.finalize(rec.filePath, tmp, rec.metadata);   // tools/fix-recording.js と同じ処理
+    await fsp.rename(tmp, rec.filePath);
+    if (r.droppedBytes) console.log(`  ${rec.fileName}: 書きかけの末尾 ${r.droppedBytes} B は入れませんでした`);
+  } catch (e) {
+    await fsp.rm(tmp, { force: true });
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------- ネイティブカメラ (iPhone アプリ Mado)
@@ -830,12 +815,12 @@ function writeLog(rec, final = false) {
 
 // ---------------------------------------------------------------- 続きを前のファイルにつなぐ (SPEC 5「録画の保存」)
 // サーバーを終了・再起動しても、iPhone は同じ録画 (recId・part) の init と ack の無い断片から送り直す。
-// それを前のファイル (fMP4 のまま。終了時は再 mux しない) の後ろに足して 1 本にするための覚え書き。
+// それを前のファイル (fMP4 のまま。終了時は仕上げない) の後ろに足して 1 本にするための覚え書き。
 //   data/resume.json: { "<recId>:<part>": {file, initHash, nextSeq, size, tfdtBase, at} }
 //   tfdtBase は断片の tfdt から引いている秒数 (下の onSegment)。続きにも同じ値を引けば時刻がつながる
 //   ack を返す前に「どの seq まで・何バイトまで書いたか」を書く。つなぐときはファイルをその長さに切り詰めてから足す
 //   (ack していない途中までの書きかけは捨てる。iPhone が送り直す)。
-// つながない (今まで通り 'cont' の別ファイル) とき: init が違う (画質・向きなど)、ファイルが無い・短い・先頭が init でない (再 mux 済み)、保存先が変わった
+// つながない (今まで通り 'cont' の別ファイル) とき: init が違う (画質・向きなど)、ファイルが無い・短い・先頭が init でない (仕上げ済み)、保存先が変わった
 const RESUME_FILE = path.join(DATA_DIR, 'resume.json');
 const RESUME_KEEP_MS = 7 * 24 * 3600e3;
 const resume = {
@@ -886,13 +871,13 @@ const resume = {
     let st; try { st = fs.statSync(e.file); } catch { return { reason: '前のファイルが無い' }; }
     if (st.size < e.size) return { reason: `前のファイルが短い (${st.size} < ${e.size})` };
     if ([...recordings.values()].some(r => r.filePath === e.file && !r.done)) return { reason: '前のファイルをまだ書いている・整えている' };
-    // 先頭が同じ init か (再 mux 済みなら moov の形が変わっている)
+    // 先頭が同じ init か (仕上げ済みなら moov の形が変わっている)
     try {
       const fd = fs.openSync(e.file, 'r');
       const head = Buffer.alloc(initPayload.length);
       fs.readSync(fd, head, 0, head.length, 0);
       fs.closeSync(fd);
-      if (!head.equals(initPayload)) return { reason: '前のファイルが fMP4 のままでない (再 mux 済みなど)' };
+      if (!head.equals(initPayload)) return { reason: '前のファイルが fMP4 のままでない (仕上げ済みなど)' };
     } catch (err) { return { reason: `前のファイルを読めない (${err.message})` }; }
     return { filePath: e.file, size: e.size, nextSeq: Number.isInteger(e.nextSeq) ? e.nextSeq : null, tfdtBase: Number.isFinite(e.tfdtBase) ? e.tfdtBase : null };
   },
@@ -1453,7 +1438,7 @@ const native = {
     // 基準はこの part の最初に書く断片で決める。前のファイルにつなぐときは前と同じ基準を引く
     rec.tracks = fmp4.parseInit(payload);
     rec.tfdtBase = join ? join.tfdtBase : null;
-    // 撮影情報: mp4 のメタデータ (再 mux 時) と同じ名前の .json
+    // 撮影情報: mp4 のメタデータ (仕上げ時) と同じ名前の .json
     rec.metadata = nativeMetadata(info);
     rec.jsonPath = rec.filePath.replace(/\.mp4$/, '.json');
     const hello = this.hello || {};
@@ -1580,7 +1565,7 @@ setInterval(() => {
   const addrs = lanAddresses();
   console.log('\n=== Mado 起動 ===');
   console.log(`録画の保存先 : ${REC_DIR}`);
-  console.log(`再mux(ffmpeg): ${FFMPEG ? '有効' : '無効 (ffmpeg 未検出)'}`);
+  console.log(`録画の仕上げ : ${REMUX ? '普通の mp4 にする' : 'しない (REMUX=off。fMP4 のまま)'}`);
   console.log('\n[PC で開く] ビューアー / 操作ページ');
   console.log(`  http://localhost:${HTTP_PORT}/viewer`);
   for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer   (${a.name})`);
