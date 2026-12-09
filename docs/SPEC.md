@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-12-05（App Store 配布の準備（13 章）・録画していないあいだはライブ映像の 4K30 のためにカメラを 4K30 で動かす・ビューアーの形式のバッジは録画中だけ。以前: 2026-12-02 英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
+最終更新: 2026-12-09（iPhone アプリを App Store で公開（13 章）・サイトに App Store のバッジ。以前: 2026-12-05 App Store 配布の準備（13 章）・録画していないあいだはライブ映像の 4K30 のためにカメラを 4K30 で動かす・ビューアーの形式のバッジは録画中だけ。以前: 2026-12-02 英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
 
 > **呼び名**: iPhone のアプリを「**Mado クライアント**」（英語 Mado Client）、PC のアプリ（サーバーを含む）を「**Mado サーバー**」（Mado Server）と呼ぶ。これは**使う人から見た役割で、通信の向きとは逆**（通信では iPhone 側が WebSocket の待ち受け = 技術的なサーバーで、PC 側がつなぎに行く。4 章のプロトコルとコードの名前 `CameraServer` などはこのまま）。この設計書の「iPhone アプリ」は Mado クライアント、「PC アプリ」「サーバー」は Mado サーバーのこと。
 
@@ -607,6 +607,7 @@ JSON メッセージ:
 
 ## 13. App Store 配布（2026-12-05）
 
+- 2026-12-06 に 1.0 を App Store で公開（App ID 6842335041、https://apps.apple.com/jp/app/id6842335041）。サイトの紹介ページとダウンロードページに Apple 公式の App Store バッジ（`site/mado/img/appstore-badge-{ja,en}-{black,white}.svg`、画像は変えない）を置き、iPhone の Safari 向けに `apple-itunes-app` の meta を入れる。
 - iPhone アプリ（Mado クライアント）を App Store で無料配信する（2026-11-30 決定）。PC アプリ（Mado サーバー）は App Store ではなく、サイト（`https://mado.yam.im/download/`）から .dmg で配る（6.1・6.2）。
 - 輸出コンプライアンス: 暗号化なし。`ios/Mado/Info.plist` に `ITSAppUsesNonExemptEncryption` = NO（iPhone ⇄ PC は暗号化しない WebSocket（ws、8765）だけで、HTTPS も独自の暗号も使わない）。通信を TLS にするなど暗号を足したら見直す。
 - App のプライバシー: 「データの収集なし」（映像・音声・端末名は利用者自身の PC にだけ送るので、Apple の言う「収集」にあたらない）。プライバシーマニフェストは `ios/Mado/PrivacyInfo.xcprivacy`（トラッキングなし・収集するデータなし。Required Reason API は UserDefaults = CA92.1、空き容量 = E174.1（空き 2 GB を切ったら録画を止める。3.2）、起動からの時間 = 35F9.1（`CACurrentMediaTime` で経過時間を測る。念のため））。Required Reason API を新しく使ったら追記する。`Mado/` の中にあるので XcodeGen が Copy Bundle Resources に入れる。

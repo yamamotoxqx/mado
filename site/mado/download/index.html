@@ -94,6 +94,10 @@ main > h1 { font-size: clamp(30px, 5vw, 44px); }
 /* スマホで開いたとき */
 .phone-note { background: var(--info-soft); color: var(--info); border-radius: var(--r18); padding: 14px 18px; font-weight: 700; margin: 24px 0 0; }
 .phone-note p { margin: 0; }
+/* App Store のバッジ (Apple の公式画像。変えない。高さ 40px 以上、周りに高さの 1/4 以上の余白) */
+.phone-note .store-row { margin-top: 14px; padding-top: 2px; }
+.store { display: inline-flex; text-decoration: none; }
+.store img { display: block; height: 56px; width: auto; }
 
 /* OS のタブ (JS があるときだけ出す) */
 .tabs { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface-2); margin: 28px 0 0; }
@@ -165,13 +169,14 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
 
   <main>
     <h1 class="both"><span lang="ja">Mado をダウンロード</span><span lang="en">Download Mado</span></h1>
-    <p class="lead" lang="ja">PC に入れるアプリです。iPhone には Mado クライアント (App Store、準備中) を入れて、USB か同じ Wi‑Fi でつなぎます。</p>
-    <p class="lead" lang="en">This is the app for your computer. On your iPhone, install Mado Client (App Store, coming soon) and connect over USB or the same Wi‑Fi.</p>
+    <p class="lead" lang="ja">PC に入れるアプリです。iPhone には <a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から Mado クライアントを入れて、USB か同じ Wi‑Fi でつなぎます。</p>
+    <p class="lead" lang="en">This is the app for your computer. On your iPhone, get Mado Client from the <a href="https://apps.apple.com/app/id6842335041">App Store</a> and connect over USB or the same Wi‑Fi.</p>
     <p class="ver" id="ver" hidden></p>
 
     <div class="phone-note" id="phoneNote" hidden>
-      <p lang="ja">PC でこのページを開いてください。iPhone には Mado クライアント (App Store、準備中) を入れます。</p>
-      <p lang="en">Open this page on your computer. On your iPhone, you’ll install Mado Client (App Store, coming soon).</p>
+      <p lang="ja">PC でこのページを開いてください。iPhone には App Store から Mado クライアントを入れます。</p>
+      <p lang="en">Open this page on your computer. On your iPhone, get Mado Client from the App Store.</p>
+      <p class="store-row"><a class="store" href="https://apps.apple.com/jp/app/id6842335041" lang="ja"><picture><source srcset="img/appstore-badge-ja-white.svg" media="(prefers-color-scheme: dark)"><img src="img/appstore-badge-ja-black.svg" height="56" alt="App Store からダウンロード"></picture></a><a class="store" href="https://apps.apple.com/app/id6842335041" lang="en"><picture><source srcset="img/appstore-badge-en-white.svg" media="(prefers-color-scheme: dark)"><img src="img/appstore-badge-en-black.svg" height="56" alt="Download on the App Store"></picture></a></p>
     </div>
 
     <nav class="tabs" id="tabs" aria-label="OS" hidden>

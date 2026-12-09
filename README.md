@@ -10,7 +10,8 @@
 
 **Mado** turns your iPhone camera into a high-quality recorder for your computer (up to 4K / 60fps) and a low-latency live camera (webcam). It works only on your local network and USB — no cloud, no account.
 
-- **Install (Mac)**: download from [mado.yam.im/download/](https://mado.yam.im/download/) (macOS 12.3 or later, Apple silicon), open the `.dmg` and drag Mado to Applications. The app is notarized by Apple. The iPhone app (Mado client) is not on the App Store yet; build it from `ios/` with Xcode.
+- **Install (iPhone)**: [Mado on the App Store](https://apps.apple.com/app/id6842335041) (iOS 17 or later, free).
+- **Install (Mac)**: download from [mado.yam.im/download/](https://mado.yam.im/download/) (macOS 12.3 or later, Apple silicon), open the `.dmg` and drag Mado to Applications. The app is notarized by Apple.
 - **License**: [MIT License](LICENSE)
 
 (The rest of this README is in Japanese.)
@@ -91,6 +92,8 @@ REC_DIR=~/Movies/Mado npm start
 iCloud Drive の中は避けてください (書き込みが詰まることがあります)。
 
 ### 2. iPhone アプリを入れる
+
+使うだけなら App Store から入れられます: https://apps.apple.com/jp/app/id6842335041 。以下は自分でビルドする手順です。
 
 初回だけ:
 
