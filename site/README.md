@@ -46,6 +46,7 @@ JS が無いときは `READY` が効かず、ボタンは押せる (ふつうの
 - EU・英国・スイスは Consent Mode の地域別の既定値で `analytics_storage: denied` (Cookie を使わない)。広告向け (`ad_*`) は全地域で denied。Google シグナル・広告のパーソナライズはオフ
 - ダウンロードボタンのクリックはイベント `mado_download` (`file_name`・`os`)。App Store などへのリンクは GA の拡張計測 (outbound click) に任せる
 - 動くのは `https://mado.yam.im` だけ (localhost・file:・ほかのホストでは何もしない)
+- 足元に GA を使っていることの一行 (利用規約の開示。消さない)
 - プライバシーの節 (`#privacy`) はアプリ (App Store 提出用) のことだけを書く。サイトの解析の説明は載せない (2026-12-10 の決定)
 
 公開先: `https://mado.yam.im/` (`site/mado/` の中身をサイトの直下に出す)。
