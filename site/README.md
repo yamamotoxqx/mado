@@ -41,13 +41,12 @@ JS が無いときは `READY` が効かず、ボタンは押せる (ふつうの
 
 ## アクセス解析 (サイトだけ。アプリには無い)
 
-- 方針: アプリ (iPhone・PC) とサーバーは何も集めない。サイトだけ、個人を特定しない形で数える (2026-12-10 に同意バナー方式から変更)
 - Google アナリティクス (GA4、測定 ID `G-68T9853SWC`。このサイト専用のプロパティ)。コードは `analytics.js` (トップとダウンロードページの両方から読む)
-- 同意のバナーは出さず、開いたときから数える。止まるのは: プライバシーの「計測をやめる」(`localStorage` の `mado-analytics` が `denied`)、Do Not Track、Global Privacy Control
+- 同意のバナーは出さず、開いたときから数える (2026-12-10 に変更)。Do Not Track・Global Privacy Control がオンなら読み込まない
 - EU・英国・スイスは Consent Mode の地域別の既定値で `analytics_storage: denied` (Cookie を使わない)。広告向け (`ad_*`) は全地域で denied。Google シグナル・広告のパーソナライズはオフ
 - ダウンロードボタンのクリックはイベント `mado_download` (`file_name`・`os`)。App Store などへのリンクは GA の拡張計測 (outbound click) に任せる
 - 動くのは `https://mado.yam.im` だけ (localhost・file:・ほかのホストでは何もしない)
-- 電気通信事業法の外部送信規律の公表はトップの `#external` (GA と Google Fonts)。外部に送るものを足したら、この表も直す
+- プライバシーの節 (`#privacy`) はアプリ (App Store 提出用) のことだけを書く。サイトの解析の説明は載せない (2026-12-10 の決定)
 
 公開先: `https://mado.yam.im/` (`site/mado/` の中身をサイトの直下に出す)。
 
