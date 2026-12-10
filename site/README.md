@@ -39,13 +39,15 @@ JS が無いときは `READY` が効かず、ボタンは押せる (ふつうの
 - 日本語と英語は同じ URL (`?lang=en`) なので `hreflang` は付けない。`canonical` は `https://mado.yam.im/`
 - 構造化データ (JSON-LD の `SoftwareApplication`) は、アプリを公開してから足す
 
-## アクセス解析 (このページだけ)
+## アクセス解析 (サイトだけ。アプリには無い)
 
-- Google アナリティクス (GA4、測定 ID `G-68T9853SWC`。このページ専用のプロパティ)。測定 ID は `index.html` 末尾のスクリプトの `GA_ID`
-- 同意 (下のバナーの「使ってよい」) するまで何も読み込まない。選択は `localStorage` の `mado-analytics` (`granted` / `denied`)。プライバシーの「アクセス解析の設定を変える」で変えられる
-- 動くのは `https://mado.yam.im` だけ (localhost・file:・ほかのホストでは何もしない)。Do Not Track がオンならバナーも出さない
-- Google シグナル・広告のパーソナライズはオフ (Consent Mode で広告向けは denied)
-- アプリ (iPhone・PC) とサーバーには解析は入れない
+- 方針: アプリ (iPhone・PC) とサーバーは何も集めない。サイトだけ、個人を特定しない形で数える (2026-12-10 に同意バナー方式から変更)
+- Google アナリティクス (GA4、測定 ID `G-68T9853SWC`。このサイト専用のプロパティ)。コードは `analytics.js` (トップとダウンロードページの両方から読む)
+- 同意のバナーは出さず、開いたときから数える。止まるのは: プライバシーの「計測をやめる」(`localStorage` の `mado-analytics` が `denied`)、Do Not Track、Global Privacy Control
+- EU・英国・スイスは Consent Mode の地域別の既定値で `analytics_storage: denied` (Cookie を使わない)。広告向け (`ad_*`) は全地域で denied。Google シグナル・広告のパーソナライズはオフ
+- ダウンロードボタンのクリックはイベント `mado_download` (`file_name`・`os`)。App Store などへのリンクは GA の拡張計測 (outbound click) に任せる
+- 動くのは `https://mado.yam.im` だけ (localhost・file:・ほかのホストでは何もしない)
+- 電気通信事業法の外部送信規律の公表はトップの `#external` (GA と Google Fonts)。外部に送るものを足したら、この表も直す
 
 公開先: `https://mado.yam.im/` (`site/mado/` の中身をサイトの直下に出す)。
 
