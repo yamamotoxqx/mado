@@ -21,6 +21,7 @@
 <meta property="og:image:alt" content="Mado のロゴと「iPhone を、PC の録画カメラにも Webカメラにも。」の文字、PC で iPhone の映像を見ている画面">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
+<meta name="apple-itunes-app" content="app-id=6842335041">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
@@ -94,6 +95,9 @@ html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"]
 .btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
 .btn.sub { background: var(--surface-2); color: var(--ink); }
 .req { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+/* App Store のバッジ (Apple の公式画像。変えない。高さ 40px 以上、周りに高さの 1/4 以上の余白 = .cta の gap 12px) */
+.store { display: inline-flex; text-decoration: none; }
+.store img { display: block; height: 48px; width: auto; }
 .phone .sb { position: absolute; z-index: 2; left: 9px; right: 9px; top: calc(9px + 2.1%); height: 3.6%; display: flex; align-items: center; justify-content: space-between; padding: 0 6.5% 0 11%; color: var(--ink); font: 600 5cqw/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; letter-spacing: .01em; pointer-events: none; }
 .phone .sb.on-photo { color: #fff; }
 .phone .sb-r { display: flex; align-items: center; gap: .28em; }
@@ -208,13 +212,15 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
           <span class="chip">macOS</span>
         </div>
         <div class="cta">
-          <a class="btn" href="download/" lang="ja">ダウンロード</a>
-          <a class="btn" href="download/?lang=en" lang="en">Download</a>
+          <a class="store" href="https://apps.apple.com/jp/app/id6842335041" lang="ja"><picture><source srcset="img/appstore-badge-ja-white.svg" media="(prefers-color-scheme: dark)"><img src="img/appstore-badge-ja-black.svg" height="48" alt="App Store からダウンロード"></picture></a>
+          <a class="store" href="https://apps.apple.com/app/id6842335041" lang="en"><picture><source srcset="img/appstore-badge-en-white.svg" media="(prefers-color-scheme: dark)"><img src="img/appstore-badge-en-black.svg" height="48" alt="Download on the App Store"></picture></a>
+          <a class="btn" href="download/" lang="ja">PC 用アプリ</a>
+          <a class="btn" href="download/?lang=en" lang="en">Computer app</a>
           <a class="btn sub" href="#privacy" lang="ja">プライバシー</a>
           <a class="btn sub" href="#privacy" lang="en">Privacy</a>
         </div>
-        <p class="req" lang="ja">Mac · Windows・Linux はベータ</p>
-        <p class="req" lang="en">Mac · Windows and Linux in beta</p>
+        <p class="req" lang="ja">iPhone: iOS 17 以降 · PC: Mac · Windows・Linux はベータ</p>
+        <p class="req" lang="en">iPhone: iOS 17 or later · Computer: Mac · Windows and Linux in beta</p>
       </div>
       <div class="phones">
         <div class="phone"><i class="btns" aria-hidden="true"></i>
@@ -279,12 +285,12 @@ footer.site .by { margin-top: 8px; font-size: 13px; }
       <p class="sub" lang="en">No account needed.</p>
       <ol class="steps" lang="ja">
         <li><b>PC で Mado を起動</b><span>まずは macOS から。</span></li>
-        <li><b>iPhone で Mado を開く</b><span>USB で挿すか、同じ Wi‑Fi につなぎます。</span></li>
+        <li><b>iPhone で Mado を開く</b><span><a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から入れて、USB で挿すか同じ Wi‑Fi に。</span></li>
         <li><b>録画する / ライブ映像を使う</b><span>録画は PC に保存されます。</span></li>
       </ol>
       <ol class="steps" lang="en">
         <li><b>Open Mado on your computer</b><span>macOS first.</span></li>
-        <li><b>Open Mado on your iPhone</b><span>Connect with a USB cable or join the same Wi‑Fi.</span></li>
+        <li><b>Open Mado on your iPhone</b><span>Get it on the <a href="https://apps.apple.com/app/id6842335041">App Store</a>, then plug in USB or join the same Wi‑Fi.</span></li>
         <li><b>Record, or use the live video</b><span>Recordings are saved on your computer.</span></li>
       </ol>
     </section>
