@@ -23,8 +23,11 @@
     '.issues-banner ul { margin: 6px 0 0; padding-left: 1.2em; font-size: 15px; line-height: 1.6; }' +
     '.issues-banner li { overflow-wrap: anywhere; }' +
     '.issues-banner a.go { display: inline-block; margin-top: 8px; font-weight: 700; color: var(--danger); text-underline-offset: 3px; }' +
-    '.issues-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font: 700 14px/1.2 var(--font-num), var(--font); text-decoration: none; }' +
-    '.issues-pill:hover { color: var(--ink); }' +
+    // 重大でないときの ⚠ は黄色 (Kasane に黄色が無いのでここで決める。ライト/ダーク)
+    ':root { --warn: #6f5200; --warn-soft: #fbecb8; --warn-hover: #f6e098; }' +
+    '@media (prefers-color-scheme: dark) { :root { --warn: #f2cf6b; --warn-soft: #3a3015; --warn-hover: #4a3d1a; } }' +
+    '.issues-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font: 700 14px/1.2 var(--font-num), var(--font); text-decoration: none; }' +
+    '.issues-pill:hover { background: var(--warn-hover); }' +
     '.issues-pill svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }';
   document.head.appendChild(css);
 
