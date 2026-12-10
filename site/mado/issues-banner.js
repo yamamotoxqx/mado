@@ -1,14 +1,17 @@
-// 既知の問題の警告 (トップとダウンロードページの上)。開いている issue があるときだけ出す。
+// 既知の問題の知らせ (トップとダウンロードページ)。開いている issue があるときだけ出す。
+// - ラベル「重大」の付いた issue があれば、ヘッダーの下に赤い警告 (件数・題を 3 件まで・リンク)
+// - 重大なものが無ければ、ヘッダーの言語の切り替えの左に小さい ⚠ と件数だけ (既知の問題へのリンク)
 // <div id="issuesBanner" data-href="issues/" hidden></div> に入れる。data-href は既知の問題のページへのパス。
 // GitHub の公開 API を見る人のブラウザーが読む。結果は 10 分 sessionStorage に置く (issues/issues.js の結果もあれば使う)。
 (function () {
   var box = document.getElementById('issuesBanner');
   if (!box) return;
   var REPO = 'yamamotoxqx/mado';
-  var KEY = 'mado-open-issues-v1';
-  var PAGE_KEY = 'mado-issues-v1';   // issues/issues.js が置くもの
+  var KEY = 'mado-open-issues-v2';
+  var PAGE_KEY = 'mado-issues-v2';   // issues/issues.js が置くもの
   var MS = 10 * 60 * 1000;
   var SHOW_MAX = 3;                  // 題を出す数
+  var CRITICAL = '重大';             // 大きく出すラベル (issues/issues.js と同じ)
 
   var css = document.createElement('style');
   css.textContent =
@@ -19,20 +22,32 @@
     '.issues-banner .h { margin: 0; font-weight: 700; font-size: 17px; line-height: 1.6; }' +
     '.issues-banner ul { margin: 6px 0 0; padding-left: 1.2em; font-size: 15px; line-height: 1.6; }' +
     '.issues-banner li { overflow-wrap: anywhere; }' +
-    '.issues-banner a.go { display: inline-block; margin-top: 8px; font-weight: 700; color: var(--danger); text-underline-offset: 3px; }';
+    '.issues-banner a.go { display: inline-block; margin-top: 8px; font-weight: 700; color: var(--danger); text-underline-offset: 3px; }' +
+    '.issues-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font: 700 14px/1.2 var(--font-num), var(--font); text-decoration: none; }' +
+    '.issues-pill:hover { color: var(--ink); }' +
+    '.issues-pill svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }';
   document.head.appendChild(css);
 
   function both(ja, en) { return '<span lang="ja">' + ja + '</span><span lang="en">' + en + '</span>'; }
 
-  function show(open) {
-    if (!open || !open.length) return;
+  var ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.4v.1"/></svg>';
+  function href() {
+    var l = new URLSearchParams(location.search).get('lang');
+    return box.dataset.href + (l ? '?lang=' + l : '');
+  }
+  function isCritical(i) { return (i.labels || []).some(function (l) { return l.name === CRITICAL; }); }
+
+  function show(all) {
+    if (!all || !all.length) return;
+    var open = all.filter(isCritical);
+    if (!open.length) return pill(all.length);
     var n = open.length;
     box.className = 'issues-banner';
     box.setAttribute('role', 'note');
     box.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.4v.1"/></svg>' +
+      ICON +
       '<div class="b"><p class="h">' +
-      both('既知の問題が ' + n + ' 件あります。使う前に確かめてください。', n + (n === 1 ? ' known issue' : ' known issues') + '. Please check before you use Mado.') +
+      both('重大な問題が ' + n + ' 件あります。使う前に確かめてください。', n + (n === 1 ? ' serious issue' : ' serious issues') + '. Please check before you use Mado.') +
       '</p><ul></ul><a class="go"></a></div>';
     var ul = box.querySelector('ul');
     open.slice(0, SHOW_MAX).forEach(function (i) {
@@ -46,11 +61,25 @@
       ul.appendChild(more);
     }
     var a = box.querySelector('a.go');
-    var l = new URLSearchParams(location.search).get('lang');
-    a.href = box.dataset.href + (l ? '?lang=' + l : '');
+    a.href = href();
     a.setAttribute('data-keep-lang', box.dataset.href);   // 言語を切り替えたときにページの keepLang() が付け直す
     a.innerHTML = both('既知の問題を見る', 'See known issues') + ' →';
     box.hidden = false;
+  }
+
+  // 重大なものが無いとき: ヘッダーに ⚠ と件数だけ
+  function pill(n) {
+    var nav = document.querySelector('header.top .lang');
+    if (!nav) return;
+    var a = document.createElement('a');
+    a.className = 'issues-pill';
+    a.href = href();
+    a.setAttribute('data-keep-lang', box.dataset.href);
+    a.innerHTML = ICON + '<span>' + n + '</span>';
+    var ja = '既知の問題 ' + n + ' 件', en = n + (n === 1 ? ' known issue' : ' known issues');
+    a.setAttribute('aria-label', document.documentElement.dataset.l === 'en' ? en : ja);
+    a.title = document.documentElement.dataset.l === 'en' ? en : ja;
+    nav.parentNode.insertBefore(a, nav);
   }
 
   function cached(key, pick) {
@@ -66,7 +95,7 @@
   fetch('https://api.github.com/repos/' + REPO + '/issues?state=open&per_page=100&sort=created&direction=desc', { headers: { Accept: 'application/vnd.github+json' } })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (list) {
-      var o = list.filter(function (i) { return !i.pull_request; }).map(function (i) { return { number: i.number, title: i.title }; });
+      var o = list.filter(function (i) { return !i.pull_request; }).map(function (i) { return { number: i.number, title: i.title, labels: (i.labels || []).map(function (l) { return { name: l.name }; }) }; });
       try { sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), data: o })); } catch (e) { /* 置けなくてもよい */ }
       show(o);
     })

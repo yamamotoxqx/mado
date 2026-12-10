@@ -3,9 +3,10 @@
 // プルリクエストは除く。閉じたものは「直した」(state_reason が completed) だけを出す。
 (function () {
   var params = new URLSearchParams(location.search);
-  var CACHE_KEY = 'mado-issues-v1';
+  var CACHE_KEY = 'mado-issues-v2';
   var CACHE_MS = 10 * 60 * 1000;
   var API = 'https://api.github.com/repos/' + REPO + '/issues';
+  var CRITICAL = '重大';   // 大きく出すラベル (../issues-banner.js と同じ)。対応中の一覧では上に並べる
   var data = null;   // { open: [], fixed: [] }
 
   // 足元: GitHub・LICENSE・版 (設定は <head>)
@@ -44,8 +45,13 @@
     m.appendChild(when);
     (issue.labels || []).forEach(function (l) {
       var c = document.createElement('span');
-      c.className = 'chip';
-      c.textContent = l.name;
+      if (l.name === CRITICAL) {
+        c.className = 'chip open';
+        c.innerHTML = both('重大', 'Serious');
+      } else {
+        c.className = 'chip';
+        c.textContent = l.name;
+      }
       m.appendChild(c);
     });
     a.appendChild(t);
@@ -100,7 +106,10 @@
     ]).then(function (res) {
       var fixed = res[1].filter(function (i) { return isIssue(i) && i.state_reason === 'completed'; });
       fixed.sort(function (a, b) { return new Date(b.closed_at) - new Date(a.closed_at); });
-      data = { open: res[0].filter(isIssue).map(slim), fixed: fixed.slice(0, FIXED_MAX).map(slim) };
+      var open = res[0].filter(isIssue).map(slim);
+      var crit = function (i) { return i.labels.some(function (l) { return l.name === CRITICAL; }) ? 0 : 1; };
+      open.sort(function (a, b) { return crit(a) - crit(b) || b.number - a.number; });
+      data = { open: open, fixed: fixed.slice(0, FIXED_MAX).map(slim) };
       try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data: data })); } catch (e) { /* 置けなくてもよい */ }
       render();
     }).catch(failed);
