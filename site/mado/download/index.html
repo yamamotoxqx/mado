@@ -168,6 +168,8 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
     <nav class="lang" aria-label="Language"><a href="?lang=ja" data-to="ja">日本語</a><a href="?lang=en" data-to="en">English</a></nav>
   </header>
 
+  <div id="issuesBanner" data-href="../issues/" hidden></div>
+
   <main>
     <h1 class="both"><span lang="ja">Mado をダウンロード</span><span lang="en">Download Mado</span></h1>
     <p class="lead" lang="ja">PC に入れるアプリです。iPhone には <a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から Mado クライアントを入れて、USB か同じ Wi‑Fi でつなぎます。</p>
@@ -290,6 +292,7 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
 </footer>
 
 <script src="../analytics.js" defer></script>
+<script src="../issues-banner.js" defer></script>
 <script>
   var ORDER = ['mac', 'windows', 'linux'];
   var params = new URLSearchParams(location.search);

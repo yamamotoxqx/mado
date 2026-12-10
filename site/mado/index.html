@@ -182,6 +182,8 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
     <nav class="lang" aria-label="Language"><a href="?lang=ja" data-to="ja">日本語</a><a href="?lang=en" data-to="en">English</a></nav>
   </header>
 
+  <div id="issuesBanner" data-href="issues/" hidden></div>
+
   <main>
     <div class="hero">
       <div>
@@ -384,6 +386,7 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
   </div>
 </footer>
 <script src="analytics.js" defer></script>
+<script src="issues-banner.js" defer></script>
 <script>
   // 足元: GitHub・LICENSE・版 (設定は <head> の REPO_PUBLIC・VERSION)
   document.querySelectorAll('[data-repo], [data-license]').forEach(function (e) { e.hidden = !REPO_PUBLIC; });
