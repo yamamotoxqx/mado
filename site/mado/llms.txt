@@ -23,5 +23,6 @@ Mado is a personal project that turns an iPhone camera into both a recorder (up 
 - [プライバシー](https://mado.yam.im/#privacy)
 - [App Store](https://apps.apple.com/jp/app/id6842335041): iPhone アプリ (Mado クライアント)
 - [ダウンロード](https://mado.yam.im/download/): PC 用アプリ (Mac。Windows・Linux はベータ)
+- [既知の問題](https://mado.yam.im/issues/): わかっている不具合と直り具合 (GitHub の issue)
 - [GitHub](https://github.com/yamamotoxqx/mado): ソースコード (MIT License)
 - [開発の記録 (Zenn)](https://zenn.dev/yamamotoxqx/articles/9b21e060d0f97f): コードが書けない人が Claude Code で作った経緯と、仕組み

@@ -1,4 +1,4 @@
-// サイト (mado.yam.im) のアクセス解析。トップ (index.html) とダウンロードページ (download/index.html) から読む。
+// サイト (mado.yam.im) のアクセス解析。トップ (index.html)・ダウンロード (download/index.html)・既知の問題 (issues/index.html) から読む。
 // アプリ (iPhone・PC) には解析は無い。サイトだけ GA4 で数える。同意のバナーは出さない。
 // Do Not Track・Global Privacy Control がオンなら読み込まない。EU・英国・スイスは Consent Mode で Cookie を使わない。
 (function () {

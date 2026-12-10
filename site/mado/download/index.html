@@ -168,6 +168,8 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
     <nav class="lang" aria-label="Language"><a href="?lang=ja" data-to="ja">日本語</a><a href="?lang=en" data-to="en">English</a></nav>
   </header>
 
+  <div id="issuesBanner" data-href="../issues/" hidden></div>
+
   <main>
     <h1 class="both"><span lang="ja">Mado をダウンロード</span><span lang="en">Download Mado</span></h1>
     <p class="lead" lang="ja">PC に入れるアプリです。iPhone には <a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から Mado クライアントを入れて、USB か同じ Wi‑Fi でつなぎます。</p>
@@ -279,6 +281,7 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
       <span><a href="./" data-keep-lang="./"><span lang="ja">ダウンロード</span><span lang="en">Download</span></a></span>
       <span><a href="../#privacy" data-keep-lang="../#privacy"><span lang="ja">プライバシー</span><span lang="en">Privacy</span></a></span>
       <span><a href="../#support" data-keep-lang="../#support"><span lang="ja">サポート</span><span lang="en">Support</span></a></span>
+      <span><a href="../issues/" data-keep-lang="../issues/"><span lang="ja">既知の問題</span><span lang="en">Known issues</span></a></span>
       <span><a href="https://docs.google.com/forms/d/e/1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA/viewform?usp=pp_url&amp;entry.1235439822=Web+%E3%82%B5%E3%82%A4%E3%83%88" target="_blank" rel="noopener"><span lang="ja">フィードバック</span><span lang="en">Feedback</span></a></span>
       <span data-repo hidden><a href="https://github.com/yamamotoxqx/mado">GitHub</a></span>
     </p>
@@ -289,6 +292,7 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
 </footer>
 
 <script src="../analytics.js" defer></script>
+<script src="../issues-banner.js" defer></script>
 <script>
   var ORDER = ['mac', 'windows', 'linux'];
   var params = new URLSearchParams(location.search);
