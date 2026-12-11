@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mado をダウンロード</title>
+<title>Mado をダウンロード (無料・透かしなし)</title>
 <meta name="description" content="Mado の PC 用アプリ (無料・透かしなし) のダウンロード。Mac は正式版、Windows・Linux はベータ版です。iPhone には Mado クライアントを入れ、USB か Wi-Fi でつなぎます。">
 <link rel="canonical" href="https://mado.yam.im/download/">
+<link rel="alternate" hreflang="ja" href="https://mado.yam.im/download/">
+<link rel="alternate" hreflang="en" href="https://mado.yam.im/download/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://mado.yam.im/download/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mado">
 <meta property="og:title" content="Mado をダウンロード">
@@ -32,10 +35,18 @@
   // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
   (function () {
     var q = new URLSearchParams(location.search).get('lang');
-    var l = q === 'en' || q === 'ja' ? q : ((navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+    // 検索エンジンのクローラーは ?lang が無ければ日本語で読ませる (Googlebot は英語のブラウザーとして読みに来るため)
+    var bot = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|lighthouse/i.test(navigator.userAgent);
+    var l = q === 'en' || q === 'ja' ? q : (bot || (navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
     document.documentElement.lang = l;
     document.documentElement.dataset.l = l;
-    if (l === 'en') document.title = 'Download Mado';
+    // ?lang=en の英語版は、それ自身を正規の URL にする (hreflang と合わせる)
+    if (q === 'en') { var c = document.querySelector('link[rel="canonical"]'); if (c) c.href = 'https://mado.yam.im/download/?lang=en'; }
+    if (l === 'en') {
+      document.title = 'Download Mado (free, no watermark)';
+      var d = document.querySelector('meta[name="description"]');
+      if (d) d.content = 'Download the free Mado app for your computer (no watermark). Mac is the official release; Windows and Linux are in beta. Pair it with Mado Client on your iPhone over USB or Wi-Fi.';
+    }
   })();
 </script>
 <style>

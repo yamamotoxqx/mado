@@ -1,12 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://mado.yam.im/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-11</lastmod>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://mado.yam.im/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mado.yam.im/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mado.yam.im/"/>
+  </url>
+  <url>
+    <loc>https://mado.yam.im/?lang=en</loc>
+    <lastmod>2026-12-11</lastmod>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://mado.yam.im/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mado.yam.im/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mado.yam.im/"/>
   </url>
   <url>
     <loc>https://mado.yam.im/download/</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-11</lastmod>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://mado.yam.im/download/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mado.yam.im/download/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mado.yam.im/download/"/>
+  </url>
+  <url>
+    <loc>https://mado.yam.im/download/?lang=en</loc>
+    <lastmod>2026-12-11</lastmod>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://mado.yam.im/download/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mado.yam.im/download/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mado.yam.im/download/"/>
   </url>
   <url>
     <loc>https://mado.yam.im/issues/</loc>

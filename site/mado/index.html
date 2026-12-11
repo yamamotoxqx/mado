@@ -8,6 +8,9 @@
 <!-- Search Console の所有権確認。確認後も消さない (消すと所有権が外れる) -->
 <meta name="google-site-verification" content="WiDLlepvHlNLn_o8Sdl6dKjyW_q46KiDOsHyfuy2uUA">
 <link rel="canonical" href="https://mado.yam.im/">
+<link rel="alternate" hreflang="ja" href="https://mado.yam.im/">
+<link rel="alternate" hreflang="en" href="https://mado.yam.im/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://mado.yam.im/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mado">
 <meta property="og:title" content="Mado - 無料・透かしなしで iPhone を Webカメラ・PC の録画カメラに">
@@ -48,9 +51,13 @@
   // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
   (function () {
     var q = new URLSearchParams(location.search).get('lang');
-    var l = q === 'en' || q === 'ja' ? q : ((navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+    // 検索エンジンのクローラーは ?lang が無ければ日本語で読ませる (Googlebot は英語のブラウザーとして読みに来るため)
+    var bot = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|lighthouse/i.test(navigator.userAgent);
+    var l = q === 'en' || q === 'ja' ? q : (bot || (navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
     document.documentElement.lang = l;
     document.documentElement.dataset.l = l;
+    // ?lang=en の英語版は、それ自身を正規の URL にする (hreflang と合わせる)
+    if (q === 'en') { var c = document.querySelector('link[rel="canonical"]'); if (c) c.href = 'https://mado.yam.im/?lang=en'; }
     if (l === 'en') {
       document.title = 'Mado - Free iPhone webcam and 4K recorder, no watermark';
       var d = document.querySelector('meta[name="description"]');
