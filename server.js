@@ -718,6 +718,7 @@ const NATIVE_RETRY_MS = 2000;
 const USB_PORT = 8765;
 const USB_RETRY_MS = 3000;                // usbmuxd につながらないときの再試行
 const VIEWER_MAX_BUFFER = 1e6;            // ビューアーへの送信が詰まったら、そのビューアーには次のキーフレームまで送らない
+const PREVIEW_STALL_MS = 2000;            // プレビューの接続があるのにこれ以上フレームが来なければキーフレームを頼む (保険)
 
 function parseNativeTarget(s) {
   const m = /^\s*(?:wss?:\/\/)?([0-9A-Za-z.\-]+|\[[0-9a-fA-F:]+\])(?::(\d{1,5}))?\/?\s*$/.exec(String(s || ''));
@@ -1217,7 +1218,22 @@ const native = {
     if (!this.connected || !this.target || this.pws) return;
     const ws = nativeWs(this.target, 32 * 1024 * 1024);
     this.pws = ws;
-    ws.on('open', () => { ws.send(JSON.stringify({ type: 'channel', name: 'preview' })); if (streamCount() > 0) { this.lastKeyReq = 0; this.requestKeyframe(); } });
+    ws.on('open', () => {
+      ws.send(JSON.stringify({ type: 'channel', name: 'preview' }));
+      this.lastPreviewAt = Date.now();
+      if (streamCount() > 0) { this.lastKeyReq = 0; this.requestKeyframe(); }
+    });
+    // 保険: 接続は開いていて映像を流したいのに 2 秒以上フレームが来ないときは、2 秒おきにキーフレームを頼む
+    // (iPhone がホームから戻ったあとなど。本命の直しは iPhone 側でエンコーダーを作り直すこと。SPEC 3.4)
+    clearInterval(this.pvStallTimer);
+    this.pvStallTimer = setInterval(() => {
+      if (this.pws !== ws || ws.readyState !== WebSocket.OPEN || streamCount() === 0) return;
+      const now = Date.now();
+      if (now - this.lastPreviewAt < PREVIEW_STALL_MS || now - (this.lastStallKeyAt || 0) < PREVIEW_STALL_MS) return;
+      this.lastStallKeyAt = now;
+      this.lastKeyReq = 0;
+      this.requestKeyframe();
+    }, 500);
     ws.on('message', (data, isBinary) => { if (isBinary) this.onPreview(ws, Buffer.isBuffer(data) ? data : Buffer.concat(data)); });
     ws.on('error', () => {});
     ws.on('close', () => {
@@ -1229,6 +1245,7 @@ const native = {
 
   closePreview() {
     clearTimeout(this.pvRetry); this.pvRetry = null;
+    clearInterval(this.pvStallTimer); this.pvStallTimer = null;
     if (this.pws) { const p = this.pws; this.pws = null; p.removeAllListeners(); p.on('error', () => {}); try { p.terminate(); } catch { /* noop */ } }
   },
 
@@ -1347,6 +1364,7 @@ const native = {
   onPreview(ws, buf) {
     const f = parseNativeFrame(buf);
     if (!f || f.kind !== 0x03 || !f.header) return;
+    this.lastPreviewAt = Date.now();
     const h = f.header;
     if (Number.isFinite(h.pts) && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'preview-ack', pts: h.pts }));
     h.st = Date.now();

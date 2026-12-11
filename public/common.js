@@ -88,6 +88,24 @@ window.CamCommon = (() => {
   // 注意書き (いつ元に戻るか)。q は選んでいた画質
   function liveNote(q, s) { const st = liveState(q, s); return st.note ? T(LIVE_NOTE_KEY[st.note], { q: webcamLabel(q) }) : ''; }
 
+  // 録画していないあいだ、ライブ映像 q のために iPhone がカメラを動かす形式 (SPEC 3.4。iPhone の PreviewQuality.captureMode と同じ)。
+  //   録画の形式 (resolution・fps) で足りれば null。足りなければ 4K30 は 4K、それ以外は 1080p (720p から縮小)、fps はライブ映像の fps
+  const SHORT = { '720p': 720, '1080p': 1080, '4k': 2160 };
+  function captureMode(q, resolution, fps) {
+    const qShort = SHORT[q.replace(/\d+$/, '')] || 1080, qFps = /60$/.test(q) ? 60 : 30;
+    if ((SHORT[resolution] || 1080) >= qShort && fps >= qFps) return null;
+    return { resolution: q === '4k30' ? '4k' : '1080p', fps: qFps };
+  }
+  // 今 iPhone がライブ映像のためにカメラを上げているはずの形式 {short, fps} (上げていなければ null)。録画中は上げない。
+  //   q は iPhone が実際に流している画質 (status.preview.quality。無ければ規則から求める)
+  function liveCaptureMode(cfg, st) {
+    if (!cfg || !st || st.recording) return null;
+    const q = (st.preview && st.preview.quality)
+      || liveState(cfg.webcam, { wifi: st.transport === 'wifi', recording: false, hot: st.thermal === 'serious' || st.thermal === 'critical' }).quality;
+    const m = captureMode(q, cfg.resolution, cfg.fps);
+    return m && { short: SHORT[m.resolution], fps: m.fps };
+  }
+
   // 要求した録画の形式と実際の違い・このカメラで使えない組み合わせ (SPEC 9)
   function modeWarnings(cfg, st, cams) {
     const warn = [];
@@ -97,10 +115,11 @@ window.CamCommon = (() => {
     const label = `${RES_LABEL[cfg.resolution] || cfg.resolution} · ${cfg.fps}fps`;
     if (curCam && Array.isArray(curCam.modes) && curCam.modes.length && !curCam.modes.includes(want)) warn.push(T('warn.unsupported', { cam: camLabel(curCam), mode: label }));
     const a = st.actual || {};
-    const wantShort = { '720p': 720, '1080p': 1080, '4k': 2160 }[cfg.resolution];
-    // 録画していないあいだにライブ映像が 4K30 なら、iPhone はカメラを 4K30 で動かす (SPEC 3.4)。録画の設定との違いではないので出さない
-    const liveRaised = !st.recording && cfg.webcam === '4k30' && cfg.resolution !== '4k'
-      && Math.min(a.width || 0, a.height || 0) === 2160 && Math.round(a.frameRate || 0) === 30;
+    const wantShort = SHORT[cfg.resolution];
+    // 録画していないあいだは、ライブ映像に録画の形式が足りなければ iPhone はカメラを上げる (1080p60・4K30 など。SPEC 3.4)。
+    // 録画の設定との違いではないので出さない
+    const lm = liveCaptureMode(cfg, st);
+    const liveRaised = !!lm && Math.min(a.width || 0, a.height || 0) === lm.short && Math.round(a.frameRate || 0) === lm.fps;
     if (a.width && !liveRaised && (Math.min(a.width, a.height) !== wantShort || Math.round(a.frameRate || 0) !== cfg.fps)) {
       warn.push(T('warn.actual', { mode: `${resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` }));
     }
@@ -118,5 +137,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, modeWarnings, copyText };
+  return { camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText };
 })();

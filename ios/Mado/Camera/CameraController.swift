@@ -121,9 +121,12 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var lastSample: [String: Double] = [:]
     private var lastSampleAt: CFTimeInterval = 0
     private var lastActiveLens = ""
-    /// 録画の開始直後、この寸法のフレームが来るまで最初の part を作らない (startRecording)
+    /// 録画の開始直後、この寸法・fps のフレームが来るまで最初の part を作らない (startRecording)
     private var waitDims: (w: Int, h: Int)?
+    private var waitFps = 0
     private var waitUntil: CFTimeInterval = 0
+    /// 直前の映像フレームの時刻 (フレームの間隔から実際の fps を見る)
+    private var lastVideoPTS: CMTime = .invalid
 
     init(outbox: Outbox) {
         self.outbox = outbox
@@ -216,8 +219,8 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     // MARK: セッション
 
     /// 設定を当ててセッションを動かす (録画中のカメラ切替もここ。part を分けるかはフレームの寸法・fps で決める)
-    /// `capture`: カメラを動かす形式。録画していないあいだにライブ映像が 4K30 のときは、録画の設定 `s` と違って 4K30 になる
-    /// (AppModel.captureSettings。SPEC 3.4)。録画に使う値 (形式・ビットレートなど) は `s` のまま
+    /// `capture`: カメラを動かす形式。録画していないあいだは、ライブ映像に録画の形式が足りなければ録画の設定 `s` より上げる
+    /// (例 1080p30 → 1080p60。AppModel.captureSettings。SPEC 3.4)。録画に使う値 (形式・ビットレートなど) は `s` のまま
     func apply(_ s: RecSettings, capture: RecSettings? = nil) {
         outputQueue.async { self.recSettings = s }
         // ライブ映像の画質は AppModel.updatePreview が経路 (Wi-Fi なら 1080p30 まで) を見て決める
@@ -283,13 +286,19 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         let want = s.resolution.size
         let (format, fps) = Self.pickFormat(device: device, width: want.w, height: want.h, fps: s.fps)
         let dur = CMTime(value: 1, timescale: CMTimeScale(max(1, Int(fps.rounded()))))
+        // 形式を変えると videoZoomFactor が 1 (自動切替カメラでは超広角) に戻る。そのあと なめらかなズームで戻すと、
+        // 一瞬超広角に切り替わって (カチッという音・露出の合わせ直しで暗くなる) ズームして見える。録画の開始で形式を戻すときは
+        // 最初の part にも入る。形式を変えたときは、ズームは動かさずにすぐ合わせる
+        var formatChanged = false
         do {
             try device.lockForConfiguration()
-            if let format, device.activeFormat != format { device.activeFormat = format }
+            if let format, device.activeFormat != format { device.activeFormat = format; formatChanged = true }
             if device.activeVideoMinFrameDuration != dur || device.activeVideoMaxFrameDuration != dur {
                 device.activeVideoMinFrameDuration = dur
                 device.activeVideoMaxFrameDuration = dur
+                formatChanged = true
             }
+            if formatChanged { zoomAnim = nil }
             // レンズ = ズーム倍率 (自動切替カメラ)。レンズを選んだときは明るさ・距離での勝手な切り替えをしない
             if device.isVirtualDevice && device.primaryConstituentDeviceSwitchingBehavior != .unsupported {
                 if id == "back-auto" {
@@ -302,7 +311,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 }
             }
             let z = min(max(zoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
-            applyZoom(z, to: device, smooth: s.smoothLens && !deviceChanged)
+            applyZoom(z, to: device, smooth: s.smoothLens && !deviceChanged && !formatChanged)
             // ライト (前面・ライトの無いカメラでは消える)
             if device.hasTorch {
                 let mode: AVCaptureDevice.TorchMode = s.torch ? .on : .off
@@ -499,20 +508,24 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     // MARK: 録画 (SPEC 3.2)
 
     /// 録画を始める。`s` は録画の設定 (カメラも録画の形式で動かす)。
-    /// 録画していないあいだはライブ映像のために 4K30 で動いていることがある (SPEC 3.4) ので、先にカメラを録画の形式に戻し、
-    /// その形式のフレームが届いてから最初の part を作る (前の形式のフレームが最初の part に入ったり、開始直後に part が分かれたりしないように)。
+    /// 録画していないあいだはライブ映像のためにカメラを上げていることがある (4K30・1080p60 など。SPEC 3.4) ので、先にカメラを録画の形式に戻し、
+    /// その形式 (寸法と fps) のフレームが届いてから最初の part を作る (前の形式のフレームが最初の part に入ったり、開始直後に part が分かれたりしないように)。
+    /// 1080p60 → 1080p30 のように寸法が同じで fps だけ戻ることもあるので、fps はフレームの間隔で確かめる
+    /// (currentFps は configure が先に書き換えるので、古い形式のフレームが残っていても新しい値になっている)。
     /// 最初のフレームが入った時刻を onRecordingStarted で返す
     func startRecording(recId: String, settings s: RecSettings) {
         sessionQueue.async {
             self.configure(s)
             // configure のあとの実際の寸法 (向きを反映済み)。fps は configure が outputQueue に先に送っている
             let want = (w: self.actual.width, h: self.actual.height)
+            let wantFps = Int(self.actual.fps.rounded())
             self.outputQueue.async {
                 self.recSettings = s
                 self.recId = recId
                 self.part = 0
                 self.writer = nil
                 self.waitDims = want
+                self.waitFps = wantFps
                 self.waitUntil = CACurrentMediaTime() + 2   // 届かなくても 2 秒で始める (念のため)
                 self.startSampler()
             }
@@ -543,12 +556,17 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === videoOutput {
             preview.encode(sb)
+            let pts = CMSampleBufferGetPresentationTimeStamp(sb)
+            let prevPTS = lastVideoPTS
+            lastVideoPTS = pts
             guard let recId, let pb = CMSampleBufferGetImageBuffer(sb) else { return }
             let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
-            // 録画の開始直後: 録画の形式に戻したフレームが来るまで待つ (向きの違いは問わない)
+            // 録画の開始直後: 録画の形式 (寸法と fps) に戻したフレームが来るまで待つ (向きの違いは問わない)
             if let want = waitDims {
-                let match = want.w == 0 || (min(w, h) == min(want.w, want.h) && max(w, h) == max(want.w, want.h))
-                if !match && CACurrentMediaTime() < waitUntil { return }
+                let dimsOK = want.w == 0 || (min(w, h) == min(want.w, want.h) && max(w, h) == max(want.w, want.h))
+                let dt = prevPTS.isValid ? (pts - prevPTS).seconds : 0
+                let fpsOK = waitFps <= 0 || (dt > 0 && abs(1 / dt - Double(waitFps)) < Double(waitFps) * 0.15)
+                if !(dimsOK && fpsOK) && CACurrentMediaTime() < waitUntil { return }
                 waitDims = nil
             }
             // 寸法か fps が変わった (切り替え先で同じ形式が使えない など) → 新しい part
@@ -677,6 +695,8 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     }
 
     @objc private func interruptionEnded(_ n: Notification) {
+        // 中断 (ホーム以外: Siri・電話・コントロールセンターなど) のあいだにエンコーダーが無効になっていることがある。作り直してキーフレームから (SPEC 3.4)
+        preview.reset()
         DispatchQueue.main.async { self.onInterrupted?(false) }
     }
 
@@ -684,7 +704,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         let e = n.userInfo?[AVCaptureSessionErrorKey] as? AVError
         report(String(localized: "カメラのエラー: \(e?.localizedDescription ?? String(localized: "不明"))"))
         outputQueue.async { self.splitPartLocked() }
-        sessionQueue.asyncAfter(deadline: .now() + 1) { if !self.session.isRunning { self.session.startRunning() } }
+        sessionQueue.asyncAfter(deadline: .now() + 1) {
+            if !self.session.isRunning { self.session.startRunning() }
+            self.preview.reset()   // 再開したらライブ映像もキーフレームから
+        }
     }
 
     private func report(_ msg: String) {

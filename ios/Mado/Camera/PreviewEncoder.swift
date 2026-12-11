@@ -5,6 +5,9 @@ import VideoToolbox
 /// - 録画と同じカメラのフレームを VTPixelTransferSession で縮小し、VTCompressionSession でリアルタイムにエンコードする。
 /// - 1 フレーム = 1 アクセスユニット (Annex B)。キーフレームには SPS/PPS を前に付ける。
 /// - エンコーダーが詰まっている (2 フレーム以上処理中) ときは、そのフレームを捨てる (遅延を貯めない)。
+/// - セッションが壊れたら作り直す。ホームに戻るなどでバックグラウンドに入ると、iOS がハードウェアエンコーダーのセッションを無効にする
+///   (戻っても VTCompressionSessionGetPixelBufferPool が nil を返し続け、1 枚も出なくなる)。失敗を見たら・バックグラウンドに入ったら
+///   (reset) 次のフレームで捨てて作り直し、キーフレームから始める (SPEC 3.4)。
 /// encode はキャプチャのキューから呼ぶ。出力は VideoToolbox のスレッドから onFrame で返す。
 final class PreviewEncoder: @unchecked Sendable {
     struct Frame {
@@ -31,6 +34,16 @@ final class PreviewEncoder: @unchecked Sendable {
     private var inEncoder = 0
     private var forceKey = true
     private var enabled = false
+    /// 次のフレームでセッションを作り直す (lock で守る。どのスレッドからでも立てる)
+    private var needsReset = false
+    /// セッションの世代 (作り直す前に投げたフレームのコールバックが、新しいセッションの数を狂わせないように)
+    private var generation = 0
+    /// 2 フレーム処理中のままになった時刻 (1 秒続いたら壊れたとみなす)
+    private var stuckSince: CFTimeInterval?
+    /// 最後に作り直した時刻 (失敗が続くときに毎フレーム作り直さない)
+    private var lastReset: CFTimeInterval = 0
+    static let stuckLimit = 1.0
+    static let minResetInterval = 0.5
 
     /// 有効/無効と画質 (どのスレッドからでも)
     func configure(enabled: Bool, quality: PreviewQuality, bitrate: Int) {
@@ -47,7 +60,25 @@ final class PreviewEncoder: @unchecked Sendable {
         lock.lock(); forceKey = true; lock.unlock()
     }
 
+    /// 次のフレームでセッションを捨てて作り直す (どのスレッドからでも。バックグラウンドに入るとき・カメラの中断が終わったとき)
+    func reset() {
+        lock.lock(); needsReset = true; forceKey = true; lock.unlock()
+    }
+
     var isEnabled: Bool { lock.lock(); defer { lock.unlock() }; return enabled }
+
+    /// 失敗を見た: 次のフレームで作り直す。`gen`: 失敗したフレームの世代 (作り直す前のセッションのものなら何もしない)
+    private func markBroken(_ why: String, gen: Int) {
+        lock.lock()
+        guard gen == generation else { lock.unlock(); return }
+        let first = !needsReset
+        needsReset = true
+        forceKey = true
+        lock.unlock()
+        #if DEBUG
+        if first { print("[Mado] ライブ映像のエンコーダーを作り直す: \(why)") }
+        #endif
+    }
 
     /// キャプチャのキューから呼ぶ
     func encode(_ sb: CMSampleBuffer) {
@@ -57,6 +88,18 @@ final class PreviewEncoder: @unchecked Sendable {
         guard on else {
             if session != nil { invalidate() }
             return
+        }
+        // 壊れた (失敗した・コールバックが返らない・バックグラウンドに入った) → 捨てて作り直す。続けて失敗するときは 0.5 秒あける
+        let now = CACurrentMediaTime()
+        lock.lock()
+        if let t = stuckSince, now - t >= Self.stuckLimit { needsReset = true }
+        let reset = needsReset
+        lock.unlock()
+        if reset {
+            guard now - lastReset >= Self.minResetInterval else { return }
+            lastReset = now
+            invalidate(complete: false)
+            lock.lock(); needsReset = false; lock.unlock()
         }
         guard let src = CMSampleBufferGetImageBuffer(sb) else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sb)
@@ -80,32 +123,44 @@ final class PreviewEncoder: @unchecked Sendable {
         guard let session, let transfer else { return }
 
         lock.lock()
-        if inEncoder >= 2 { lock.unlock(); return }   // 詰まっている: このフレームは捨てる
+        if inEncoder >= 2 {   // 詰まっている: このフレームは捨てる
+            if stuckSince == nil { stuckSince = now }
+            lock.unlock()
+            return
+        }
+        stuckSince = nil
         inEncoder += 1
         let key = forceKey
         forceKey = false
+        let gen = generation
         lock.unlock()
         lastPTS = pts
 
-        guard let pool = VTCompressionSessionGetPixelBufferPool(session) else { done(); return }
+        // バックグラウンドで無効にされたセッションはプールが nil になる
+        guard let pool = VTCompressionSessionGetPixelBufferPool(session) else { done(gen); markBroken("pool nil", gen: gen); return }
         var dst: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dst)
-        guard let dst, VTPixelTransferSessionTransferImage(transfer, from: src, to: dst) == noErr else { done(); return }
+        let pst = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dst)
+        guard let dst else { done(gen); markBroken("pixel buffer \(pst)", gen: gen); return }
+        let tst = VTPixelTransferSessionTransferImage(transfer, from: src, to: dst)
+        guard tst == noErr else { done(gen); markBroken("transfer \(tst)", gen: gen); return }
 
         let props: CFDictionary? = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary : nil
         let st = VTCompressionSessionEncodeFrame(session, imageBuffer: dst, presentationTimeStamp: pts, duration: .invalid,
                                                  frameProperties: props, infoFlagsOut: nil) { [weak self] status, _, out in
             guard let self else { return }
-            self.done()
-            guard status == noErr, let out else { return }
+            self.done(gen)
+            // VideoToolbox のスレッド: ここでは作り直さず、印だけ付けて次のフレーム (キャプチャのキュー) で作り直す
+            guard status == noErr else { self.markBroken("callback \(status)", gen: gen); return }
+            guard let out else { return }   // エンコーダーが捨てたフレーム
             self.emit(out, width: w, height: h)
         }
-        if st != noErr { done(); requestKeyframe() }
+        if st != noErr { done(gen); markBroken("encode \(st)", gen: gen) }
     }
 
-    func invalidate() {
+    /// セッションを捨てる (キャプチャのキューから)。`complete`: 投げたフレームを出し切ってから捨てる (壊れたセッションでは待たない)
+    func invalidate(complete: Bool = true) {
         if let s = session {
-            VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: .invalid)
+            if complete { VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: .invalid) }
             VTCompressionSessionInvalidate(s)
         }
         if let t = transfer { VTPixelTransferSessionInvalidate(t) }
@@ -114,11 +169,14 @@ final class PreviewEncoder: @unchecked Sendable {
         sessionQuality = nil
         sessionBitrate = 0
         lastPTS = .invalid
-        lock.lock(); inEncoder = 0; forceKey = true; lock.unlock()
+        lock.lock(); inEncoder = 0; generation += 1; stuckSince = nil; forceKey = true; lock.unlock()
     }
 
-    private func done() {
-        lock.lock(); inEncoder = max(0, inEncoder - 1); lock.unlock()
+    /// 1 フレームの処理が終わった (作り直す前のセッションのものは数えない)
+    private func done(_ gen: Int) {
+        lock.lock()
+        if gen == generation { inEncoder = max(0, inEncoder - 1) }
+        lock.unlock()
     }
 
     private func makeSession(width: Int, height: Int, quality q: PreviewQuality, bitrate: Int) -> Bool {
