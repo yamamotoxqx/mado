@@ -31,7 +31,9 @@
   // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
   (function () {
     var q = new URLSearchParams(location.search).get('lang');
-    var l = q === 'en' || q === 'ja' ? q : ((navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+    // 検索エンジンのクローラーは ?lang が無ければ日本語で読ませる (Googlebot は英語のブラウザーとして読みに来るため)
+    var bot = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|lighthouse/i.test(navigator.userAgent);
+    var l = q === 'en' || q === 'ja' ? q : (bot || (navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
     document.documentElement.lang = l;
     document.documentElement.dataset.l = l;
     if (l === 'en') document.title = 'Mado known issues';

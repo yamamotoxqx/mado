@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mado - iPhone を PC の録画カメラ・Webカメラにするアプリ</title>
-<meta name="description" content="iPhone のカメラで、PC に最大 4K・60fps で録画しながら、遅れの少ないライブ映像も Webカメラとして使えるアプリ Mado。USB でも Wi-Fi でもつながり、録画はあなたの PC にだけ届きます。iPhone には残りません。">
+<title>Mado - 無料・透かしなしで iPhone を Webカメラ・PC の録画カメラに</title>
+<meta name="description" content="無料・透かしなし・広告なし。iPhone のカメラで、PC に最大 4K・60fps で録画しながら、遅れの少ないライブ映像を Webカメラとして使えるアプリ Mado。USB でも Wi-Fi でもつながり、録画はあなたの PC にだけ届きます。iPhone には残りません。">
 <!-- Search Console の所有権確認。確認後も消さない (消すと所有権が外れる) -->
 <meta name="google-site-verification" content="WiDLlepvHlNLn_o8Sdl6dKjyW_q46KiDOsHyfuy2uUA">
 <link rel="canonical" href="https://mado.yam.im/">
+<link rel="alternate" hreflang="ja" href="https://mado.yam.im/">
+<link rel="alternate" hreflang="en" href="https://mado.yam.im/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://mado.yam.im/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mado">
-<meta property="og:title" content="Mado - iPhone を PC の録画カメラ・Webカメラにするアプリ">
-<meta property="og:description" content="iPhone のカメラで、PC に最大 4K・60fps で録画しながら、遅れの少ないライブ映像も Webカメラとして使えるアプリ Mado。USB でも Wi-Fi でもつながり、録画はあなたの PC にだけ届きます。iPhone には残りません。">
+<meta property="og:title" content="Mado - 無料・透かしなしで iPhone を Webカメラ・PC の録画カメラに">
+<meta property="og:description" content="無料・透かしなし・広告なし。iPhone のカメラで、PC に最大 4K・60fps で録画しながら、遅れの少ないライブ映像を Webカメラとして使えるアプリ Mado。USB でも Wi-Fi でもつながり、録画はあなたの PC にだけ届きます。iPhone には残りません。">
 <meta property="og:url" content="https://mado.yam.im/">
 <meta property="og:locale" content="ja_JP">
 <meta property="og:locale:alternate" content="en_US">
@@ -22,6 +25,19 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-itunes-app" content="app-id=6842335041">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Mado",
+  "operatingSystem": "iOS 17, macOS",
+  "applicationCategory": "MultimediaApplication",
+  "description": "無料・透かしなし・広告なし。iPhone のカメラで PC に最大 4K・60fps で録画し、ライブ映像を Webカメラとして使えるアプリ。",
+  "url": "https://mado.yam.im/",
+  "downloadUrl": "https://apps.apple.com/jp/app/id6842335041",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "JPY" }
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
@@ -35,9 +51,18 @@
   // 言語: ?lang=en|ja > ブラウザーの言語。JS が無いときは両方を出す
   (function () {
     var q = new URLSearchParams(location.search).get('lang');
-    var l = q === 'en' || q === 'ja' ? q : ((navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+    // 検索エンジンのクローラーは ?lang が無ければ日本語で読ませる (Googlebot は英語のブラウザーとして読みに来るため)
+    var bot = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|lighthouse/i.test(navigator.userAgent);
+    var l = q === 'en' || q === 'ja' ? q : (bot || (navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
     document.documentElement.lang = l;
     document.documentElement.dataset.l = l;
+    // ?lang=en の英語版は、それ自身を正規の URL にする (hreflang と合わせる)
+    if (q === 'en') { var c = document.querySelector('link[rel="canonical"]'); if (c) c.href = 'https://mado.yam.im/?lang=en'; }
+    if (l === 'en') {
+      document.title = 'Mado - Free iPhone webcam and 4K recorder, no watermark';
+      var d = document.querySelector('meta[name="description"]');
+      if (d) d.content = 'Free, no watermark, no ads. Mado turns your iPhone camera into a recorder for your computer (up to 4K at 60fps) and a low-latency webcam. Connects over USB or Wi-Fi, and recordings are saved only on your computer.';
+    }
   })();
 </script>
 <style>
@@ -188,9 +213,11 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
     <div class="hero">
       <div>
         <h1><span lang="ja">iPhone を、<br>PC のカメラに。</span><span lang="en">Your iPhone,<br>as your computer’s camera.</span></h1>
-        <p class="lead" lang="ja">Mado は iPhone のカメラで、PC に高画質で録画したり、ライブ映像を Webカメラとして使ったりできるアプリです。映像は自分の PC にだけ届きます。</p>
-        <p class="lead" lang="en">Mado turns your iPhone camera into a high‑quality recorder for your computer and a low‑latency live camera (webcam). Video goes only to your own computer.</p>
+        <p class="lead" lang="ja">Mado は iPhone のカメラで、PC に高画質で録画したり、ライブ映像を Webカメラとして使ったりできるアプリです。無料で、透かし・広告・課金はありません。映像は自分の PC にだけ届きます。</p>
+        <p class="lead" lang="en">Mado turns your iPhone camera into a high‑quality recorder for your computer and a low‑latency live camera (webcam). It’s free, with no watermark, ads or in‑app purchases. Video goes only to your own computer.</p>
         <div class="chips">
+          <span class="chip ok" lang="ja">無料 · 透かしなし</span>
+          <span class="chip ok" lang="en">Free · No watermark</span>
           <span class="chip">4K · 60fps</span>
           <span class="chip ok">USB</span>
           <span class="chip info">Wi‑Fi</span>

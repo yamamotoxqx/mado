@@ -1,10 +1,12 @@
 # Mado
 
-> Mado は、iPhone のカメラを「PC への高画質録画 (最大 4K・60fps)」と「PC の Webカメラ (遅れの少ないライブ映像)」の両方に使うための、個人開発のアプリです。iPhone アプリと PC 用アプリのセットで、USB ケーブルか Wi-Fi でつなぎます。録画は自分の PC にだけ保存され、iPhone には残りません。iPhone アプリは App Store で無料 (iOS 17 以降)、PC 用アプリは Mac (Windows・Linux はベータ)。
+> Mado は、iPhone のカメラを「PC への高画質録画 (最大 4K・60fps)」と「PC の Webカメラ (遅れの少ないライブ映像)」の両方に使うための、個人開発のアプリです。無料で、透かし (ウォーターマーク)・広告・課金・アカウント登録はありません。iPhone アプリと PC 用アプリのセットで、USB ケーブルか Wi-Fi でつなぎます。録画は自分の PC にだけ保存され、iPhone には残りません。iPhone アプリは App Store で無料 (iOS 17 以降)、PC 用アプリは Mac (Windows・Linux はベータ)。
 
-Mado is a personal project that turns an iPhone camera into both a recorder (up to 4K at 60 fps, saved only on your computer) and a low-latency webcam source for your computer. It consists of an iPhone app and a desktop app, connected over USB or Wi-Fi. The iPhone app is free on the App Store (iOS 17 or later); the desktop app is for Mac (Windows and Linux in beta).
+Mado is a free personal project (no watermark, no ads, no in-app purchases, no account) that turns an iPhone camera into both a recorder (up to 4K at 60 fps, saved only on your computer) and a low-latency webcam source for your computer. It consists of an iPhone app and a desktop app, connected over USB or Wi-Fi. The iPhone app is free on the App Store (iOS 17 or later); the desktop app is for Mac (Windows and Linux in beta).
 
 ## できること
+
+- 料金: iPhone アプリも PC 用アプリも無料。録画にもライブ映像にも透かしは入らない。広告・アプリ内課金・有料版はない。ソースコードは MIT License。
 
 - 録画: 最大 4K・60fps で PC に保存する。iPhone には送り終わったファイルが残らない。Wi-Fi が切れても録画は止まらず、つながり直すと続きを送る。
 - ライブ映像: 録画とは別の画質で、遅れの少ない映像を PC に出す。Mac では、Zoom などのビデオ通話アプリのカメラの選択で「Mado」を選ぶだけで使える (Windows・Linux は OBS のブラウザソースを使う)。
@@ -15,7 +17,7 @@ Mado is a personal project that turns an iPhone camera into both a recorder (up 
 ## プライバシー
 
 - アプリには、アカウント登録・広告・アクセス解析・トラッキングがない。映像・音声・端末名は、自分の PC にだけ送られる。
-- 紹介ページ (ウェブ) では、同意した人にだけ Google アナリティクスを使う。
+- 紹介ページ (ウェブ) では、Google アナリティクスでアクセス数を数える (Do Not Track・Global Privacy Control がオンなら使わない)。アプリには無い。
 
 ## リンク
 
