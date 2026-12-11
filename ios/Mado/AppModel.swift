@@ -15,7 +15,12 @@ final class AppModel: ObservableObject {
     @Published var actual = CameraActual()
     @Published var recStartedAt: Date?
     @Published var pendingBytes: Int64 = 0
-    @Published var notice: String?          // 撮影画面のカード (空き容量など)
+    /// 撮影画面のカード (空き容量など)。出すときは showNotice を通す (知らせるだけのものは数秒で消す)
+    @Published var notice: String? {
+        didSet { if notice == nil { noticeHideTask?.cancel(); noticeHideTask = nil } }
+    }
+    private var noticeHideTask: Task<Void, Never>?
+    private var noticeSerial = 0
     @Published var lastError: String?
     @Published var dimmed = false
     @Published var wifiAddress: String?
@@ -202,6 +207,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: お知らせ
+
+    /// 撮影画面のお知らせカードを出す。autoHide のものは 4 秒で消す (出すたびにそこから 4 秒)。
+    /// 録画が止まった・始められなかったなど大事なものは autoHide: false (× を押すまで残す)
+    func showNotice(_ text: String, autoHide: Bool) {
+        noticeHideTask?.cancel()
+        noticeHideTask = nil
+        noticeSerial += 1
+        notice = text
+        guard autoHide else { return }
+        let serial = noticeSerial
+        noticeHideTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, let self, self.noticeSerial == serial else { return }
+            withAnimation(.easeOut(duration: 0.25)) { self.notice = nil }
+        }
+    }
+
     // MARK: 毎秒
 
     private func tick() {
@@ -212,7 +235,7 @@ final class AppModel: ObservableObject {
         if !connected { wifiAddress = DeviceInfo.wifiAddress }
         if isRecording, DeviceInfo.freeBytes < Self.minFreeBytes {
             stopRecording()
-            notice = String(localized: "空き容量が2GBを切ったため録画を止めました")
+            showNotice(String(localized: "空き容量が2GBを切ったため録画を止めました"), autoHide: false)
         }
         if connected { server.sendJSON(statusJSON()) }
     }
@@ -226,7 +249,7 @@ final class AppModel: ObservableObject {
     func startRecording() {
         guard !isRecording else { return }
         if DeviceInfo.freeBytes < Self.minFreeBytes {
-            notice = String(localized: "空き容量が2GB未満のため録画できません")
+            showNotice(String(localized: "空き容量が2GB未満のため録画できません"), autoHide: false)
             return
         }
         notice = nil
@@ -280,7 +303,7 @@ final class AppModel: ObservableObject {
     private func fixTorch(_ s: inout RecSettings) {
         if s.torch, camera.option(s.deviceId)?.hasTorch != true { s.torch = false }
         // 高温のあいだはライトをつけない (つけている状態は thermalChanged で消す)
-        if s.torch, !settings.torch, isHot { s.torch = false; notice = String(localized: "高温のためライトは使えません") }
+        if s.torch, !settings.torch, isHot { s.torch = false; showNotice(String(localized: "高温のためライトは使えません"), autoHide: true) }
     }
 
     var isCritical: Bool { thermal == .critical }
@@ -458,14 +481,14 @@ final class AppModel: ObservableObject {
             if was != .serious && was != .critical { thermalCardDismissed = false }
             if settings.torch {
                 update { $0.torch = false }
-                notice = String(localized: "高温のためライトを消しました")
+                showNotice(String(localized: "高温のためライトを消しました"), autoHide: true)
             }
         }
         // .critical は自動で 1080p・30fps に下げて知らせる (SPEC 3.1)
         if t == .critical, was != .critical, canLowerQuality {
             lowerQuality()
             thermalCardDismissed = false
-            notice = String(localized: "高温のため1080p・30fpsに下げました")
+            showNotice(String(localized: "高温のため1080p・30fpsに下げました"), autoHide: true)
         }
         if connected { server.sendJSON(statusJSON()) }
     }

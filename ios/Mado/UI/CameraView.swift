@@ -17,6 +17,7 @@ struct CameraView: View {
                 if model.showsThermalCard { thermalCard }
                 if let n = model.notice {
                     noticeCard(title: n, body: nil, onClose: { model.notice = nil })
+                        .transition(.opacity)
                 }
                 if let e = model.lastError {
                     noticeCard(title: e, body: nil, onClose: { model.lastError = nil })
