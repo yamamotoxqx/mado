@@ -413,7 +413,23 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     const cc = spawnSync('swiftc', ['-o', bin, path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift'), path.join(ROOT, 'ios/Mado/UI/Strings.swift'), path.join(dir, 'main.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
     if (cc.status !== 0) ok(false, `iPhone の規則をコンパイルできない: ${String(cc.stderr).slice(0, 300)}`);
     else {
-      const rows = JSON.parse(spawnSync(bin).stdout.toString());
+      const all = JSON.parse(spawnSync(bin).stdout.toString());
+      const rows = all.live;
+      // カメラを動かす形式 (録画していないあいだ。PreviewQuality.captureMode / common.js の captureMode)
+      const cjs = r => { const m = Cj.captureMode(r.q, r.resolution, r.fps); return m ? `${m.resolution}${m.fps}` : ''; };
+      const cdiff = all.capture.filter(r => cjs(r) !== r.camera);
+      ok(all.capture.length === 45 && !cdiff.length, `カメラの形式の規則が iPhone とビューアーで全 ${all.capture.length} 通り一致${cdiff.length ? ` (違い: ${JSON.stringify(cdiff[0])} / JS ${cjs(cdiff[0])})` : ''}`);
+      const cam = (q, resolution, fps) => all.capture.find(r => r.q === q && r.resolution === resolution && r.fps === fps).camera;
+      ok(cam('1080p60', '1080p', 30) === '1080p60' && cam('720p60', '720p', 30) === '1080p60' && cam('1080p30', '720p', 30) === '1080p30'
+        && cam('1080p60', '4k', 30) === '1080p60' && cam('1080p30', '1080p', 24) === '1080p30' && cam('4k30', '1080p', 60) === '4k30'
+        && cam('1080p60', '4k', 60) === '' && cam('1080p30', '1080p', 30) === '',
+        'カメラの形式: 1080p30+1080p60→1080p60 / 720p30+720p60→1080p60 / 720p30+1080p30→1080p30 / 4K30+1080p60→1080p60 / 1080p24+1080p30→1080p30 / 1080p60+4K30→4K30 / 4K60+1080p60・1080p30+1080p30 は変えない');
+      // ビューアーの「実際は … で撮っています」: 録画していないあいだにライブ映像のために上げた形式なら出さない。録画中は出す
+      const cfg = { resolution: '1080p', fps: 30, webcam: '1080p60', nativeDeviceId: 'back-wide' };
+      const st60 = { actual: { width: 1920, height: 1080, frameRate: 60 }, recording: null, transport: 'usb', thermal: 'nominal', preview: { quality: '1080p60' } };
+      ok(!Cj.modeWarnings(cfg, st60, []).length, 'ビューアー: 録画 1080p30 + ライブ映像 1080p60 で実際 1080p60 → 注意を出さない');
+      ok(Cj.modeWarnings(cfg, { ...st60, recording: { recId: 'x' } }, []).length === 1, 'ビューアー: 録画中に実際 1080p60 なら注意を出す');
+      ok(Cj.modeWarnings(cfg, { ...st60, preview: { quality: '1080p30' } }, []).length === 1, 'ビューアー: ライブ映像が 1080p30 に下がっているのに実際 1080p60 なら注意を出す');
       const diff = rows.filter(r => { const j = js(r); return j.live !== r.live || j.note !== r.note; });
       ok(rows.length === 40 && !diff.length, `iPhone とビューアーの規則・文言が全 ${rows.length} 通りで一致${diff.length ? ` (違い: ${JSON.stringify(diff[0])} / JS ${JSON.stringify(js(diff[0]))})` : ''}`);
       const swr = rows.find(r => r.q === '1080p60' && r.wifi && r.rec && !r.hot);

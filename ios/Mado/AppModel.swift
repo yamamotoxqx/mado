@@ -236,7 +236,7 @@ final class AppModel: ObservableObject {
         let id = "\(f.string(from: Date()))-\(UUID().uuidString.prefix(6))"
         recId = id
         recStartedAt = Date()   // 最初のフレームが入ったら onRecordingStarted で合わせ直す
-        // 先にカメラを録画の形式に戻してから録画する (ライブ映像の 4K30 で動いていることがある。SPEC 3.4)
+        // 先にカメラを録画の形式に戻してから録画する (ライブ映像のために上げていることがある。SPEC 3.4)
         appliedCapture = settings
         camera.startRecording(recId: id, settings: settings)
         updatePreview()   // Wi-Fi で 1080p60 なら録画の開始と同時に 1080p30 に (録画の送信を優先)
@@ -248,7 +248,7 @@ final class AppModel: ObservableObject {
         camera.stopRecording()
         recStartedAt = nil
         recId = nil
-        updatePreview()   // 録画を止めたら選んでいた画質に戻す (4K30 ならカメラも 4K30 に)
+        updatePreview()   // 録画を止めたら選んでいた画質に戻す (録画の形式で足りなければカメラもライブ映像に合わせて上げる)
         if connected { server.sendJSON(statusJSON()) }
     }
 
@@ -341,24 +341,51 @@ final class AppModel: ObservableObject {
     /// ライブ映像の画質を決め直す。カメラの形式 (captureSettings) も合わせて決め直す
     private func updatePreview() {
         let q = liveQuality
-        camera.setPreview(enabled: previewChannel && previewWanted, quality: q, bitrate: settings.liveBitrate(for: q))
+        let on = previewChannel && previewWanted
+        camera.setPreview(enabled: on, quality: q, bitrate: settings.liveBitrate(for: q))
+        holdLiveCamera(on)
         applyCamera()
     }
 
-    /// カメラを動かす形式 (SPEC 3.4)。録画していないあいだに実際に流すライブ映像が 4K30 なら、カメラを 4K30 で動かす
-    /// (録画の形式が 1080p などでもライブ映像を 4K にできるように)。liveQuality は Wi-Fi・録画中・高温では 1080p30 に下がるので、
-    /// 4K30 になるのは有線・録画していない・冷えている・4K30 を選んでいるときだけ。PC に映像を送っていないあいだは上げない (電池・発熱)。
-    /// 録画の形式がもともと 4K なら変えない。レンズ・手ぶれ補正などほかの値は録画の設定のまま。
+    /// ライブ映像のためにカメラを上げてよいか。PC に映像を送り始めたらすぐ true、送らなくなったら liveCameraHold 秒たってから false。
+    /// ビューアーを開き直す・Mac のカメラがつなぎ直す・preview の接続がつながり直すなどの短い途切れのたびに
+    /// カメラの形式を変える (映像が止まる・レンズが切り替わる音がする・露出が合わせ直しになる) のを避ける (SPEC 3.4)
+    private var liveCameraWanted = false
+    private var liveCameraOff: DispatchWorkItem?
+    static let liveCameraHold: TimeInterval = 10
+    private func holdLiveCamera(_ on: Bool) {
+        if on {
+            liveCameraOff?.cancel(); liveCameraOff = nil
+            liveCameraWanted = true
+        } else if liveCameraWanted, liveCameraOff == nil {
+            let w = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.liveCameraOff = nil
+                self.liveCameraWanted = false
+                self.applyCamera()
+            }
+            liveCameraOff = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.liveCameraHold, execute: w)
+        }
+    }
+
+    /// カメラを動かす形式 (SPEC 3.4)。録画していないあいだは、実際に流すライブ映像 (liveQuality) に録画の形式が足りなければ、
+    /// カメラをライブ映像に合わせて上げる (PreviewQuality.captureMode。例: 録画 1080p30 + ライブ映像 1080p60 → 1080p60、4K30 → 4K30)。
+    /// liveQuality は Wi-Fi で録画中・高温では下がるので、下がればカメラも規則どおり戻る。録画中は上げない (録画の形式のまま)。
+    /// PC に映像を送っていないあいだも上げない (電池・発熱。送らなくなってから 10 秒待って戻す。holdLiveCamera)。レンズ・手ぶれ補正などほかの値は録画の設定のまま。
     /// settings (保存する値・PC に送る config) は変えない
     var captureSettings: RecSettings {
         var c = settings
-        if liveRaisesCamera { c.resolution = .k4; c.fps = 30 }
+        if let m = liveCaptureMode { c.resolution = m.resolution; c.fps = m.fps }
         return c
     }
-    /// ライブ映像のためにカメラを 4K30 に上げているか
-    var liveRaisesCamera: Bool {
-        !isRecording && previewChannel && previewWanted && liveQuality == .k4x30 && settings.resolution != .k4
+    /// ライブ映像のためにカメラを上げている形式 (上げていなければ nil)
+    private var liveCaptureMode: (resolution: Resolution, fps: Int)? {
+        guard !isRecording && liveCameraWanted else { return nil }
+        return liveQuality.captureMode(resolution: settings.resolution, fps: settings.fps)
     }
+    /// ライブ映像のためにカメラの形式を録画の設定から変えているか (撮影画面のバッジは録画の設定を出し、設定の「実際: …」は出さない)
+    var liveDrivesCamera: Bool { liveCaptureMode != nil }
 
     /// 最後にカメラに当てた形式 (同じなら当て直さない)
     private var appliedCapture: RecSettings?
@@ -474,8 +501,11 @@ final class AppModel: ObservableObject {
         case .background:
             outbox.spillAll()   // 落とされても tmp から続きを送れるように
             if dimmed { UIScreen.main.brightness = savedBrightness }
+            // バックグラウンドでは iOS がハードウェアエンコーダーを無効にする。ライブ映像のエンコーダーは戻ったら作り直す (SPEC 3.4)
+            camera.preview.reset()
         case .active:
             if phase == .denied || phase == .permission { routeByPermission() }
+            camera.preview.requestKeyframe()
             if dimmed { UIScreen.main.brightness = 0 }
         default: break
         }
@@ -561,9 +591,9 @@ final class AppModel: ObservableObject {
 
     var recElapsed: String { Fmt.duration(recStartedAt.map { now.timeIntervalSince($0) } ?? 0) }
 
-    /// 撮影画面のバッジ = 録画される画質。録画していないあいだライブ映像のためにカメラを 4K30 にしているときは録画の設定を出す
+    /// 撮影画面のバッジ = 録画される画質。録画していないあいだライブ映像のためにカメラを上げているときは録画の設定を出す
     var formatBadge: String {
-        if liveRaisesCamera { return "\(settings.resolution.label) · \(settings.fps)fps" }
+        if liveDrivesCamera { return "\(settings.resolution.label) · \(settings.fps)fps" }
         let h = min(actual.width, actual.height)
         let res = h >= 2160 ? "4K" : h > 0 ? "\(h)p" : settings.resolution.label
         let fps = actual.fps > 0 ? Int(actual.fps.rounded()) : settings.fps

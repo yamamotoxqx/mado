@@ -55,8 +55,8 @@ struct SettingsSheet: View {
                           selection: Binding(get: { model.settings.stabilization }, set: { v in model.update { $0.stabilization = v } }),
                           disabled: model.isRecording)
                 Text("オフにすると画角が広くなります").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                // 録画していないあいだライブ映像のためにカメラを 4K30 にしているときは出さない (録画は設定どおりの画質になるため。SPEC 3.4)
-                if model.actual.width > 0, !model.liveRaisesCamera {
+                // 録画していないあいだライブ映像のためにカメラを上げている (4K30・1080p60 など) ときは出さない (録画は設定どおりの画質になるため。SPEC 3.4)
+                if model.actual.width > 0, !model.liveDrivesCamera {
                     Text("実際: \(model.actual.width)×\(model.actual.height) · \(Int(model.actual.fps.rounded()))fps")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }

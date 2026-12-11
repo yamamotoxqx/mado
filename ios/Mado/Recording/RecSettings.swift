@@ -7,6 +7,8 @@ enum Resolution: String, CaseIterable, Codable {
         switch self { case .p720: return (1280, 720); case .p1080: return (1920, 1080); case .k4: return (3840, 2160) }
     }
     var label: String { self == .k4 ? "4K" : rawValue }
+    /// 短い辺
+    var shortSide: Int { size.h }
 }
 
 enum VideoCodec: String, CaseIterable, Codable {
@@ -14,7 +16,8 @@ enum VideoCodec: String, CaseIterable, Codable {
     var label: String { self == .hevc ? String(localized: "HEVC（小さい）") : String(localized: "H.264（互換性）") }
 }
 
-/// ライブ映像 (プレビュー) の画質 (SPEC 3.4。既定 1080p60)。拡大はしない。録画していないあいだの 4K30 はカメラを 4K30 にして流す (AppModel.captureSettings)。
+/// ライブ映像 (プレビュー) の画質 (SPEC 3.4。既定 1080p60)。拡大はしない。録画していないあいだは、録画の形式で足りなければ
+/// カメラをライブ映像に合わせて上げる (captureMode・AppModel.captureSettings)。
 /// 720p30 / 720p60 は PC の設定の窓からだけ選ぶ (iPhone の設定は 1080p30 / 1080p60 / 4K30 の 3 つ。`iPhoneChoices`)
 enum PreviewQuality: String, CaseIterable, Codable {
     case p720x30 = "720p30", p720x60 = "720p60", p1080x30 = "1080p30", p1080x60 = "1080p60", k4x30 = "4k30"
@@ -52,6 +55,15 @@ enum PreviewQuality: String, CaseIterable, Codable {
         }
     }
     var label: String { self == .k4x30 ? "4K30" : rawValue }
+
+    /// 録画していないあいだ、このライブ映像のためにカメラを動かす形式 (SPEC 3.4)。録画の形式 (resolution・fps) で足りれば nil (変えない)。
+    /// 足りなければ: 解像度は 4K30 なら 4K、それ以外は 1080p (720p のフォーマットは binning・画角が違うことがあるので使わず、1080p から縮小する)。
+    /// fps はライブ映像の fps。録画が 4K でライブ映像が 1080p60 なら 1080p60 (4K60 にはしない。電池・発熱)。
+    /// PC の common.js の liveCaptureMode と同じ規則
+    func captureMode(resolution: Resolution, fps: Int) -> (resolution: Resolution, fps: Int)? {
+        if resolution.shortSide >= shortSide && fps >= self.fps { return nil }
+        return (self == .k4x30 ? .k4 : .p1080, self.fps)
+    }
 }
 
 /// ライブ映像を自動で下げている理由 = いつ元に戻るか (文言は Str.liveBack)
