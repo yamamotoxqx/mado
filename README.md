@@ -15,6 +15,8 @@
 - **Windows / Linux (beta)**: installers are on the same [download page](https://mado.yam.im/download/). They are unsigned and not fully tested.
 - **License**: [MIT License](LICENSE)
 
+- **Roadmap (planned, not available yet)**: a CLI (e.g. `mado record`, using the server's WebSocket API for scripting and OBS automation), connecting several iPhones at once, and optional cloud save (auto-upload of recordings to Google Drive etc., planned for v1.1).
+
 (The rest of this README is in Japanese.)
 
 ---
@@ -33,6 +35,13 @@
 | <img src="docs/design/MadoCamera.png" width="260" alt="iPhone の撮影画面"> | <img src="docs/design/MadoViewerSimple.png" width="520" alt="PC ビューアー"> |
 
 画像はデザインの書き出しです (`docs/design/`)。映像・数値・ファイル名は仮のものです。
+
+### 今後の予定 (まだ入っていません)
+
+- **CLI**: `mado record` のようなコマンドで録画の開始・停止などを操作する。サーバーの WebSocket の API を使うので、スクリプトや OBS の自動化に組み込める。
+- **複数の iPhone を同時につなぐ**: 何台かの iPhone を 1 つの Mado サーバーに同時につなぎ、まとめて録画・表示する。
+- **クラウドに保存**: 録り終えた録画を Google Drive などに自動でアップロードする (v1.1 の予定。使うかどうかは選べる)。
+
 
 ## しくみ
 
