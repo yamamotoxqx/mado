@@ -16,7 +16,7 @@ const { plistEncode, plistDecode } = require('../usbmux');
 
 const ROOT = path.join(__dirname, '..');
 const PHONE_PORT = 18766;
-const HTTP_PORT = 18081;
+const HTTP_PORT = 18083;
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-usbmux-'));
 const SOCK = path.join(WORK, 'usbmuxd');
 const DEVICE_NAME = 'テストの iPhone & <1>';
