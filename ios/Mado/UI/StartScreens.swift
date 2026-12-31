@@ -37,9 +37,7 @@ struct PermissionView: View {
                 }
                 Spacer()
                 PrimaryButton(title: String(localized: "許可する")) { model.requestPermissions() }
-                Text("録画はPCに保存。iPhoneには残りません")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                    .padding(.top, 16).padding(.bottom, 12)
+                    .padding(.bottom, 20)
             }
             .padding(.horizontal, 16)
         }

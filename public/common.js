@@ -25,6 +25,8 @@ window.CamCommon = (() => {
   }
 
   // セグメント。items: [[値, 文字, 押せない]]。選択中の丸 (.thumb) は作り直さず、選択が変わると横にすべる
+  // items は [値, 文字, 押せない理由]。disabled は全部まとめて。理由が文字なら、押したとき (onBlocked) と title で見せる
+  let onBlocked = () => {};
   function segment(box, items, value, onPick, disabled) {
     const key = JSON.stringify([items, disabled]);
     if (box._key !== key) {
@@ -34,8 +36,9 @@ window.CamCommon = (() => {
       for (const [v, label, dis] of items) {
         const b = document.createElement('button');
         b.type = 'button'; b.textContent = label; b.dataset.v = String(v);
-        b.disabled = !!(disabled || dis);
-        b.onclick = () => onPick(v);
+        const why = dis || disabled;
+        if (typeof why === 'string') { b.setAttribute('aria-disabled', 'true'); b.title = why; } else b.disabled = !!why;
+        b.onclick = () => (typeof why === 'string' ? onBlocked(why) : onPick(v));
         box.appendChild(b);
       }
     }
@@ -56,6 +59,12 @@ window.CamCommon = (() => {
   }
 
   // カメラの名前はこの画面の言語で (iPhone が送る label は iPhone の言語のため)。知らない ID なら iPhone の label
+  // ズーム (SPEC 3.1)。iPhone の ZoomMath と同じ規則 (test:native が比べる)
+  function zoomLabel(f) { return `${Math.round(f * 10) / 10}×`; }
+  function zoomNext(f, up, min, max) {
+    const n = up ? Math.floor((f + 0.02) / 0.5) + 1 : Math.ceil((f - 0.02) / 0.5) - 1;
+    return Math.min(Math.max(n * 0.5, min), max);
+  }
   function camLabel(c) { return T.msg('cam.' + c.id, null, c.label || c.id); }
 
   function resLabel(w, h) { const s = Math.min(w, h); return s >= 2160 ? '4K' : s ? `${s}p` : '—'; }
@@ -123,8 +132,14 @@ window.CamCommon = (() => {
     if (a.width && !liveRaised && (Math.min(a.width, a.height) !== wantShort || Math.round(a.frameRate || 0) !== cfg.fps)) {
       warn.push(T('warn.actual', { mode: `${resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` }));
     }
-    if (a.seamless === false && curCam && curCam.position === 'back') warn.push(T('warn.seamless'));
     return warn;
+  }
+
+  // Apple Devices を入れるボタン (SPEC 6.1)。アプリの中では OS のストアを、ブラウザーではストアのページを開く
+  function appleDevicesLink(a, inApp) {
+    const url = window.MadoLinks.appleDevices;
+    a.href = inApp ? `/app/open-url?u=${encodeURIComponent(url)}` : url;
+    if (!inApp) { a.target = '_blank'; a.rel = 'noopener'; }
   }
 
   async function copyText(input, toast) {
@@ -137,5 +152,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText };
+  return { zoomLabel, zoomNext, camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, setBlocked: f => { onBlocked = f; }, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText, appleDevicesLink };
 })();

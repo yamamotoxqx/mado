@@ -2,7 +2,7 @@
 :root {
   --bg: #eeecea; --surface: #fbfaf8; --surface-2: #e4e3e0; --surface-3: #d7d5d2;
   --ink: #201f1e; --muted: #646361; --accent: #2e2e2e; --on-accent: #ffffff;
-  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef;
+  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef; --warn: #855800; --warn-line: #dfae3b;
   --r14: 14px; --r18: 18px; --r28: 28px;
   --font: "LINE Seed JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif;
   --font-head: "Zen Maru Gothic", var(--font);
@@ -13,7 +13,7 @@
   :root {
     --bg: #171717; --surface: #222121; --surface-2: #2a2a29; --surface-3: #343433;
     --ink: #e8e8e7; --muted: #939290; --accent: #d7d7d7; --on-accent: #171717;
-    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34;
+    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34; --warn: #f0c56a; --warn-line: #a57d28;
     color-scheme: dark;
   }
 }
@@ -49,7 +49,10 @@ a { color: inherit; }
 
 .stage { position: relative; aspect-ratio: 16 / 9; background: var(--surface-3); border-radius: var(--r28); overflow: hidden; display: grid; place-items: center; }
 .stage .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 50%; }
-.stage.live { background: #000; }
+.stage.live { background: #000; touch-action: pan-y; }
+/* ボタン以外でズームしているあいだの倍率 */
+.zoomtip { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 4; min-width: 92px; text-align: center; padding: 12px 20px; border-radius: 999px; background: rgba(28, 27, 25, .8); color: #fff; font: 700 22px/1.2 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: none; }
+.player.fs:not(.idle) .zoomtip { bottom: 124px; }
 .ov { position: absolute; left: 14px; top: 14px; display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: var(--surface); }
 .ov:not(:has(.chip:not(.hidden))) { display: none; }
 #pendChip { display: none; }
@@ -68,9 +71,16 @@ a { color: inherit; }
 .wait { position: relative; width: min(572px, 90%); }
 .wait h2 { font: 700 24px/1.3 var(--font-head); margin: 0 0 4px; }
 .wait .sub { color: var(--muted); margin: 0 0 16px; font-size: 14px; }
+.digits { position: relative; display: flex; gap: 10px; margin: 20px 0 0; width: max-content; max-width: 100%; }
+.digits input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: text; }
+.digits i { width: 52px; height: 66px; display: grid; place-items: center; border-radius: var(--r14); background: var(--surface); font: 700 32px/1 var(--font-num), var(--font); }
+.digits i:nth-of-type(4) { margin-left: 14px; }
+.digits input:focus ~ i.cur { box-shadow: 0 0 0 2px var(--ink); }
+#pairErr { margin: 12px 0; min-height: 1.5em; font-size: 14px; font-weight: 700; color: var(--danger); }
 .way { display: flex; gap: 14px; align-items: flex-start; background: var(--surface); border-radius: var(--r18); padding: 18px 18px; margin-top: 8px; }
-.way .ic { width: 24px; height: 24px; margin-top: 8px; }
+.way .ic { width: 24px; height: 24px; margin-top: 2px; }
 .way b { display: block; font-size: 17px; }
+.way span:empty { display: none; }
 .way span { display: block; font-size: 13px; color: var(--ink); font-weight: 700; }
 /* つながった経路: 緑の印と文言 */
 .way.on .ic { color: var(--ok); }
@@ -79,21 +89,26 @@ a { color: inherit; }
 .way.quiet { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); padding-block: 12px; }
 .way.quiet b { font-size: 15px; }
 .way.quiet span { color: var(--muted); }
-.way.quiet .ipform, .way.quiet #ipState, .way.on .ipform { display: none; }
+.way.quiet .ipform, .way.quiet .iplink, .way.quiet #ipState, .way.on .ipform, .way.on .iplink { display: none; }
 #ipState.err { color: var(--danger); }
 /* 本当に使えないときだけグレーアウト */
 .way.off { opacity: .45; }
+.way.attn { box-shadow: inset 0 0 0 2px var(--warn-line); }
+.way.attn span { color: var(--warn); }
+.way p:empty { display: none; }
+.way .btn.dark { margin-top: 12px; background: var(--accent); color: var(--on-accent); font-size: 14px; text-decoration: none; }
 .way .grow { flex: 1; min-width: 0; }
+.way .iplink { margin: 8px 0 -6px -6px; padding: 6px; background: transparent; font-size: 14px; }
+.way .iplink:hover { text-decoration: underline; }
+#usbHelp { margin: 6px 0 0; }
 .ipform { display: flex; gap: 10px; margin-top: 14px; }
 .ipform input { flex: 1; min-width: 0; height: 58px; padding: 0 16px; border-radius: var(--r14); border: 2px solid var(--surface-3); background: var(--surface); font-family: var(--font-num); font-size: 17px; }
 .ipform input:focus { outline: none; border-color: var(--ink); }
-.ipform + p { margin: 6px 0 0; min-height: 1em; }
+.ipform + p { margin: 8px 0 0; }
 /* mDNS で見つかった初めての iPhone */
 .found { margin-top: 12px; }
-.lbl2 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 6px; }
 .founditem { display: flex; align-items: center; gap: 12px; background: var(--surface-2); border-radius: var(--r14); padding: 10px 10px 10px 16px; margin-top: 6px; }
 .founditem b { display: block; font-size: 15px; }
-.founditem span.num { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; }
 .wait .way span.muted { color: var(--muted); }
 
 /* 操作バー */
@@ -102,12 +117,17 @@ a { color: inherit; }
 .seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 0; width: 0; border-radius: 999px; background: var(--surface); transition: left .3s cubic-bezier(.3, 1.2, .5, 1), width .3s cubic-bezier(.3, 1.2, .5, 1), opacity .15s; pointer-events: none; }
 .seg button { position: relative; z-index: 1; border: 0; background: transparent; color: var(--muted); font-weight: 700; padding: 9px 20px; border-radius: 999px; cursor: pointer; white-space: nowrap; font-family: var(--font-num), var(--font); }
 .seg button.on { color: var(--ink); }
-.seg button:disabled { cursor: not-allowed; }
+.seg button:disabled, .seg button[aria-disabled=true] { cursor: not-allowed; }
 .seg.wide { display: flex; }
 .seg.wide button { flex: 1; }
 /* 全部が押せないとき (録画中など) は全体を薄く、一部だけ押せないとき (高温の 4K・60fps) はその項目だけ薄くする */
-.seg:not(:has(button:not(:disabled))) { opacity: .55; }
-.seg:has(button:not(:disabled)) button:disabled { opacity: .35; }
+.seg:not(:has(button:not(:disabled, [aria-disabled=true]))) { opacity: .55; }
+.seg:has(button:not(:disabled, [aria-disabled=true])) button:is(:disabled, [aria-disabled=true]) { opacity: .35; }
+.zoom { display: inline-flex; align-items: center; padding: 4px; border-radius: 999px; background: var(--surface-2); flex: none; }
+.zoom button { border: 0; background: transparent; height: 44px; min-width: 46px; border-radius: 999px; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.zoom #zoomVal { width: 62px; padding: 0; font: 700 16px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.zoom button:hover:not(:disabled) { background: var(--surface-3); }
+.zoom button:disabled { opacity: .4; cursor: not-allowed; }
 .icon { width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--surface-2); display: grid; place-items: center; cursor: pointer; flex: none; }
 .icon.on { background: var(--accent); color: var(--on-accent); }
 .icon:disabled { opacity: .4; cursor: not-allowed; }
@@ -116,7 +136,7 @@ a { color: inherit; }
 .recbtn:disabled { opacity: .45; cursor: not-allowed; }
 .foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 10px 0; color: var(--muted); font-size: 13px; }
 .foot #pvInfo { font-family: var(--font-num), var(--font); }
-.toast { margin-top: 12px; padding: 12px 18px; border-radius: var(--r18); background: var(--surface-2); color: var(--ink); font-weight: 700; font-size: 14px; }
+.toast { position: fixed; z-index: 30; left: 50%; top: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 40px); box-shadow: 0 6px 24px rgb(0 0 0 / .18); padding: 12px 18px; border-radius: var(--r18); background: var(--surface-2); color: var(--ink); font-weight: 700; font-size: 14px; }
 .toast.ok { background: var(--ok-soft); color: var(--ok); }
 .toast.err { background: var(--danger-soft); color: var(--danger); }
 
@@ -212,7 +232,7 @@ a { color: inherit; }
 
 /* OBS 用の画面 (?clean=1): 映像だけを全面に */
 body.clean { background: #000; overflow: hidden; }
-body.clean .confirm,
+body.clean .confirm, body.clean .zoomtip,
 body.clean .top, body.clean .right, body.clean .bar, body.clean .foot, body.clean .ov, body.clean .wait, body.clean .msg, body.clean .toast, body.clean .lostchip, body.clean .sheet { display: none !important; }
 body.clean .layout { display: block; padding: 0; }
 body.clean .stage { position: fixed; inset: 0; aspect-ratio: auto; border-radius: 0; background: #000; }

@@ -40,6 +40,38 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoViewerSimpleEn.png | ビューアーの英語版 (参考。英語対応は次の作業) | — |
 | MadoMacCamera.png | Mac のカメラ (Camera Extension): 設定ウィンドウ「この PC」の「Mac のカメラ」の行と状態 (入れる前・許可待ち・使える・使用中・使えない)、ほかのアプリに映るもの (16:9、文字なし: ライブ映像・縦向きは左右を黒・切断中はぼかし・待っているときはマーク)、カメラの一覧 (例: Zoom)。SPEC 6.3 | 4b |
 
+## ペアリング (SPEC 4.1)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoPairingIphone.png | 接続待ちの 6 桁・有線で保存したとき・設定の「保存したPC」 | 6.5 |
+| MadoPairingPc.png | 6 桁の入力・設定の「保存した iPhone」 | 6.5 |
+| MadoPairingPcWrongDark.png | 6 桁が違ったとき (ダーク) | 6.5 |
+
+## Windows の USB (SPEC 6.1)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoUsbDriverNotice.png | Apple Devices が無いとき (接続待ちの USB の行・設定の「USB で使う」) | 6.8 |
+
+## Liquid Glass (iPhone。SPEC 7.1・8)
+
+レンズの並びと「使うカメラ」は `MadoZoomPhone.png` が新しい (0.5×・1×、背面・前面だけ)。
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoGlassCamera.png | 撮影画面 (録画中・待機中・明るい映像) | 6.7 |
+| MadoGlassLost.png | 接続が切れたとき | 6.7 |
+| MadoGlassSettings.png | 設定 (小さく開いたとき・広げたとき・ダーク) | 6.7 |
+
+## ズーム (SPEC 3.1・9)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoZoomPhone.png | iPhone の撮影画面 (いつもの・2 本指・ズームしたあと) と設定 | 6.6 |
+| MadoQualityPhone.png | iPhone の撮影画面の画質ボタン (いつもの・押したとき・録画中) | SPEC 8.1 |
+| MadoZoomPc.png | PC の操作バーとズーム中 | 6.6 |
+
 ## アイコン
 
 | ファイル | 中身 |

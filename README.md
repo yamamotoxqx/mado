@@ -15,7 +15,8 @@
 - **Windows / Linux (beta)**: installers are on the same [download page](https://mado.yam.im/download/). They are unsigned and not fully tested.
 - **License**: [MIT License](LICENSE)
 
-- **Roadmap (planned, not available yet)**: a CLI (e.g. `mado record`, using the server's WebSocket API for scripting and OBS automation), connecting several iPhones at once, and optional cloud save (auto-upload of recordings to Google Drive etc., planned for v1.1).
+- **Update both apps to 1.1.0**: over Wi-Fi, 1.1.0 and 1.0.x don't connect to each other. USB works with either.
+- **Roadmap (planned, not available yet)**: connecting several iPhones at once, and optional cloud save (auto-upload of recordings to Google Drive etc.).
 
 (The rest of this README is in Japanese.)
 
@@ -24,9 +25,10 @@
 ## Mado でできること
 
 - **録画**: 最大 4K / 60fps のフル画質を PC に保存する。iPhone には送り終えた録画を残さない。
-- **Web カメラ**: 低遅延の映像を PC に表示し、Zoom / Discord のカメラとして使う。Mac なら、Zoom などのカメラで「Mado」を選ぶだけ。Windows・Linux は OBS を通す。
-- **どちらからでも操作**: カメラ切替・解像度・fps・録画開始/停止・ライトを iPhone と PC のブラウザーのどちらからでも操作できる。設定は 1 つを共有する。
-- **つなぎ方を選べる**: Wi-Fi・有線 LAN・USB 直結。
+- **Web カメラ**: 低遅延の映像を PC に表示し、Zoom / Discord のカメラとして使う。Mac なら、Zoom などのカメラで「Mado」を選ぶ。Windows・Linux は OBS を通す。
+- **どちらからでも操作**: ズーム・カメラ切替・解像度・fps・録画開始/停止・ライトを iPhone と PC のブラウザーのどちらからでも操作できる。設定は 1 つを共有する。
+- **つなぎ方を選べる**: Wi-Fi・有線 LAN・USB 直結。Wi-Fi は 6 桁の数字で相手を確かめ、通信を暗号化する。
+- **コマンドでも動かせる**: `mado record 30m` のように、ターミナルやスクリプトから録画できる。
 - **ローカルだけで動く**: 同じ LAN と USB の中だけ。クラウドやアカウントは使わない。
 - **無料**: 透かし・広告・課金はない。画面は日本語と英語。
 
@@ -38,9 +40,8 @@
 
 ### 今後の予定 (まだ入っていません)
 
-- **CLI**: `mado record` のようなコマンドで録画の開始・停止などを操作する。サーバーの WebSocket の API を使うので、スクリプトや OBS の自動化に組み込める。
 - **複数の iPhone を同時につなぐ**: 何台かの iPhone を 1 つの Mado サーバーに同時につなぎ、まとめて録画・表示する。
-- **クラウドに保存**: 録り終えた録画を Google Drive などに自動でアップロードする (v1.1 の予定。使うかどうかは選べる)。
+- **クラウドに保存**: 録り終えた録画を Google Drive などに自動でアップロードする (使うかどうかは選べる)。
 
 
 ## しくみ
@@ -70,6 +71,7 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 
 - 版ごとのファイルは [Releases](https://github.com/yamamotoxqx/mado/releases) にあります。
 - わかっている不具合は [既知の問題](https://mado.yam.im/issues/) ([GitHub の issue](https://github.com/yamamotoxqx/mado/issues)) にまとめています。
+- iPhone と PC の Mado は、両方を 1.1.0 以降にしてください。1.1.0 と 1.0.x のあいだは Wi-Fi ではつながりません (USB ではつながります)。
 - iPhone 11 で 1080p60 / 4K30 / 4K60 の録画を確認しています。
 
 ## 必要なもの
@@ -90,7 +92,7 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 
 ### 1. PC に Mado を入れる
 
-[ダウンロードページ](https://mado.yam.im/download/) から入れます。Mac は `.dmg` を開いて Mado を「アプリケーション」に入れ、起動するだけです。サーバーもいっしょに立ち上がります。Windows・Linux は下の「Windows・Linux (ベータ)」も見てください。
+[ダウンロードページ](https://mado.yam.im/download/) から入れます。Mac は `.dmg` を開いて Mado を「アプリケーション」に入れ、起動します。サーバーもいっしょに立ち上がります。Windows・Linux は下の「Windows・Linux (ベータ)」も見てください。
 
 開発などで、アプリを使わずにソースからサーバーだけを起動するとき:
 
@@ -113,7 +115,7 @@ PC アプリでは、設定 →「この PC」の「保存先」で変えられ�
 
 自分でビルドして入れるときは、次のようにします。
 
-初回だけ:
+準備:
 
 1. Xcode → Settings → Accounts に Apple ID を追加する。
 2. iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオンにする。
@@ -139,8 +141,8 @@ xcrun devicectl device install app --device <ID> <ビルドされた Mado.app �
 1. iPhone で Mado を開き、カメラ・マイク・ローカルネットワークを許可する。
 2. PC で Mado の画面を開く (`npm start` で起動したときはブラウザーで `http://localhost:8080/`)。
 3. USB か Wi-Fi でつなぐ。
-   - **USB**: ケーブルで PC につなぐだけで、自動でつながります。
-   - **Wi-Fi**: 「見つかった iPhone」に出た iPhone の「つなぐ」を押す。一度つないだ iPhone は、次から自動でつながります。出てこないときは、iPhone に出ている番号 (IP アドレス) を入れて「つなぐ」。
+   - **USB**: ケーブルで PC につなぐ。
+   - **Wi-Fi**: PC に出た iPhone の「つなぐ」を押し、iPhone に出た 6 桁の数字を PC に入れる。2 回目からと、USB でつないだことのある iPhone では、数字は要りません。iPhone の名前が出てこないときは、「IPアドレスを入力」を押して、iPhone に出ている IP アドレスを入れる。
 4. iPhone か PC の「録画開始」を押す。録画は PC の保存先に mp4 で届きます (Mac アプリは `~/Movies/Mado`、`npm start` は `recordings/`)。
 
 両方つながるときは USB を優先します。`NATIVE_CAMERA=192.168.x.x:8765 npm start` のように、接続先を起動時に指定することもできます。
@@ -153,9 +155,18 @@ USB でつなぐとき、初めてなら iPhone に出る「このコンピュ�
 - Windows: Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください。
 - Linux: `usbmuxd` のパッケージを入れてください (例 `sudo apt install usbmuxd`)。
 
+つないだ相手は、iPhone の設定の「保存したPC」と、PC の設定 →「この PC」の「保存した iPhone」で見られ、削除もできます。
+
+### 4. ズームする
+
+- iPhone: 映像の上を 2 本指で広げる・縮める。0.5× や 1× のボタンでも変えられます。
+- PC: 映像の下の − と ＋ (長押しで動き続ける)、映像の上でホイールかトラックパッドの 2 本指。キーは `+` `-`、`0` で 1×。
+
+録画しながらでも動かせます。
+
 ## Web カメラとして使う
 
-**Mac なら、Zoom などのカメラで「Mado」を選ぶだけです。Windows・Linux は OBS を使います (下の「OBS で使う」)。**
+**Mac なら、Zoom などのカメラで「Mado」を選びます。Windows・Linux は OBS を使います (下の「OBS で使う」)。**
 
 ### Mac: カメラ「Mado」
 
@@ -207,7 +218,7 @@ macOS で初めて仮想カメラを使うとき、「システム設定 → プ
 
 Mado のライブ映像には、いまのところ**音声は入っていません** (iPhone のマイクの音は録画ファイルにだけ入ります)。そのため、Zoom / Discord で話すときのマイクは次のどちらかにします。
 
-- **PC のマイク / ヘッドセットをそのまま使う** (いちばん簡単)。Zoom / Discord の「マイク」をそのマイクに選ぶだけです。OBS を通す必要はありません。
+- **PC のマイク / ヘッドセットをそのまま使う** (いちばん簡単)。Zoom / Discord の「マイク」でそのマイクを選びます。OBS を通す必要はありません。
 - **OBS で混ぜた音を、仮想の音声デバイス経由でマイクとして渡す** (BGM や効果音を足したいとき)。
 
 後者の手順 (Mac。[BlackHole](https://existential.audio/blackhole/) 2ch を使う):
@@ -239,7 +250,7 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | 設定 | `http://localhost:8080/settings` |
 | OBS 用の画面 (OBS のブラウザソース) | `http://localhost:8080/viewer?clean=1` |
 
-`http://localhost:8080/` を開いてもビューアーに移ります。同じ LAN のほかの PC からは `http://<PC のアドレス>:8080/` で開けて、操作と録画したファイルの保存ができます。ただし、ブラウザーの制限で映像は出ません (Mado を動かしている PC の `localhost` でだけ出ます)。
+`http://localhost:8080/` を開いてもビューアーに移ります。開けるのは、この PC からだけです。設定の「この PC」で「ほかの PC からも開く」をオンにするか、`MADO_LAN=1` を付けて起動すると、同じ LAN のほかの PC からも `http://<PC のアドレス>:8080/` で開けて、操作と録画したファイルの保存ができます (同じ Wi-Fi の人なら誰でも操作でき、録画も見られます)。ただし、ブラウザーの制限で映像は出ません (Mado を動かしている PC の `localhost` でだけ出ます)。
 
 ## PC アプリ (desktop/)
 
@@ -255,9 +266,9 @@ Tauri のアプリで、Node のサーバーを単体実行ファイルにして
 ビルド (Mac。Rust と Node が要る):
 
 ```bash
-brew install rustup   # 初回だけ
+brew install rustup
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # Homebrew の rustup は PATH に入らない (keg-only)。ビルドする端末で毎回
-rustup default stable   # 初回だけ
+rustup default stable
 cd desktop && npm install
 npm run build    # 開発用 (自分の Mac で試す) → src-tauri/target/release/bundle/dmg/Mado_<version>_aarch64.dmg
 npm run release  # 配る版 (Developer ID で署名・公証・staple) → 同じ場所に Mado-mac.dmg と .sha256 も
@@ -278,10 +289,27 @@ Mac が正式版で、Windows・Linux はベータです (動作確認は十分�
 
 - Windows (10 / 11、64 ビット): 署名なしの `.exe` (NSIS のインストーラー)。初回は SmartScreen の「Windows によって PC が保護されました」が出るので、「詳細情報」→「実行」。スマート アプリ コントロールがオンの PC では、署名がないため開けません (オフにすると元に戻せないことがあるので、無理にオフにしないでください)。USB でつなぐなら Microsoft Store の「Apple Devices」も入れます。Wi-Fi で使うときは、初回に出るファイアウォールの確認で「許可」を選びます。
 - Linux (x86_64): `.AppImage` は実行権限を付けて開きます (`chmod +x Mado-linux.AppImage && ./Mado-linux.AppImage`)。`.deb` は `sudo apt install ./Mado-linux.deb`。USB でつなぐなら `usbmuxd` も入れます。
-- 配布物は GitHub Actions (`.github/workflows/desktop.yml`) が作ります。`v*` のタグで下書きの Release に置き、`ci/win-linux` への push と手動実行では Actions の artifact に置きます。
+- 配布物は GitHub Actions (`.github/workflows/desktop.yml`) が作ります。`v*` のタグで下書きの Release に置き、`ci/`・`release/` で始まるブランチへの push と手動実行では Actions の artifact に置きます。
 - 手元で作る場合も `cd desktop && npm install && npm run build` (Windows は `nsis`、Linux は `appimage,deb` を作ります。Linux は WebKitGTK などの開発パッケージが要ります。ワークフローの「Linux の依存を入れる」を参照)。
 
 `npm run build` は、まず `scripts/build-server.mjs` で server.js を単体実行ファイルにします (esbuild で 1 つにまとめ、nodejs.org 公式の Node に `--build-sea` で埋め込む。公式 Node は初回に `desktop/build/node/` へ取得してチェックサムを確かめる)。Homebrew の node は Homebrew のライブラリに依存していて、ほかの Mac で動かないので使いません。
+
+## コマンド
+
+開いている Mado を、ターミナルや Stream Deck・スクリプトから動かせます。
+
+```bash
+mado record 30m   # 30 分録画して止め、ファイルの場所を出す
+mado stop         # 録画を止めて、ファイルの場所を出す
+mado help         # ほかのコマンド (status・zoom・camera・light・list など)
+```
+
+- Mac: 設定 →「この PC」→「コマンド」の「入れる」。`/usr/local/bin/mado` ができます (Mado は「アプリケーション」フォルダに置いてください)。
+- Windows: Microsoft Store 版で使えます。`.exe` 版では使えません。
+- Linux: `.deb` はそのまま `mado`、AppImage は `./Mado-linux.AppImage record 30m` のように使います。
+- `--json` を付けると結果が JSON になります。終了コードは 0 成功 / 1 失敗 / 2 打ち間違い / 3 Mado が開いていない / 4 iPhone がつながっていない。
+- `mado record 30m` を Ctrl+C で止めると、録画も止まります。PC のスリープや強制終了では止められません。録画は iPhone で続きます。
+- 開発中は `node cli.js …`。
 
 ## 設定 (環境変数 / 引数)
 
@@ -296,6 +324,7 @@ Mac が正式版で、Windows・Linux はベータです (動作確認は十分�
 | `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json` / `app.json`) の保存先 |
 | `REMUX` | `--remux` | on | `off` で録画を普通の mp4 に仕上げない (fMP4 のまま) |
 | `PUBLIC_DIR` | | `./public` | ビューアーのファイルの場所 (PC アプリが同梱分を指す) |
+| `MADO_LAN` | | (なし) | `1` でほかの PC からも開けるようにする (設定「ほかの PC からも開く」と同じ) |
 
 ## Apple ID と署名
 
@@ -336,6 +365,9 @@ npm run test:native   # 偽の iPhone で ack・重複・再接続・mp4 の仕�
 npm run test:usbmux   # 偽の usbmuxd で USB の検出・端末名・接続・抜き差しを確認
 npm run test:http     # HTTP の API・設定・保存先の変更などを確認
 npm run test:mdns     # 偽の mDNS 応答で、Wi-Fi の iPhone を見つけるところを確認
+npm run test:noise    # 暗号の部品が公開の試験データに一致するか、Node と Swift が話せるかを確認
+npm run test:pairing  # iPhone 側の本物のコードを Mac で動かして、ペアリングと Wi-Fi の暗号化を確認 (Mac だけ)
+npm run test:zoom     # ズームの命令の中継と、PC の操作 (ホイール・トラックパッド・タッチ・キー) を Chrome で確認
 npm run test:strings  # 日本語と英語の文言がそろっているかを確認
 node --check server.js && node --check usbmux.js && node --check mdns.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done
 ```

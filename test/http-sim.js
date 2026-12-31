@@ -78,10 +78,37 @@ function viewerState(role = 'viewer') {
   });
 }
 
+// /ws の握手だけ試す。つながれば 101、断られたら HTTP の番号
+function wsCode(headers = {}) {
+  return new Promise(resolve => {
+    const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`, { headers });
+    ws.on('open', () => { ws.terminate(); resolve(101); });
+    ws.on('unexpected-response', (q, res) => { resolve(res.statusCode); q.destroy(); });
+    ws.on('error', () => {});
+  });
+}
+
 (async () => {
+  console.log('\n[0] 開ける相手 (access.js)');
+  {
+    const { allow } = require('../access');
+    const pc = { remote: '192.168.1.5', local: '192.168.1.5', host: '192.168.1.5:8080', addresses: ['192.168.1.5'], hostname: 'My-Mac.local' };
+    const far = { ...pc, remote: '192.168.1.9' };
+    ok(allow({ ...pc, remote: '127.0.0.1', local: '127.0.0.1', host: 'localhost:8080' }), 'ループバックは可');
+    ok(allow({ ...pc, remote: '::ffff:192.168.1.5' }), 'LAN の IP で開いた同じ PC は可');
+    ok(!allow(far), 'ほかの接続元は不可');
+    ok(!allow({ ...pc, host: 'example.com:8080' }) && !allow({ ...pc, host: undefined }), '知らない Host・Host なしは不可');
+    ok(!allow({ ...pc, host: 'my-mac.local:8080' }) && allow({ ...pc, lan: true, host: 'my-mac.local:8080' }) && allow({ ...pc, lan: true, host: 'my-mac:8080' }), 'PC の名前は設定がオンのときだけ可');
+    ok(allow({ ...pc, origin: 'http://192.168.1.5:8080' }), '同じ Origin は可');
+    ok(!allow({ ...pc, origin: 'http://192.168.1.5:9000' }) && !allow({ ...pc, origin: 'https://example.com' }) && !allow({ ...pc, origin: 'null' }), 'ポート違い・違う Origin・null は不可');
+    ok(allow({ ...far, lan: true }) && !allow({ ...far, lan: true, origin: 'https://example.com' }) && !allow({ ...far, lan: true, host: 'example.com' }), '設定がオンならほかの接続元も可。違う Origin・知らない Host は不可のまま');
+  }
   const refused = await closedPort();
 
   console.log('\n[1] 同じ PC から IP アドレスで開いたら localhost へ (PC アプリでないとき)');
+  // 自動でつなぐのは鍵を保存した iPhone だけ (SPEC 4.1)
+  fs.mkdirSync(path.join(WORK, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(WORK, 'data', 'native.json'), JSON.stringify({ target: '', known: [{ id: 'x', name: 'x', pair: 'x', key: Buffer.alloc(32, 1).toString('base64'), lastUsed: 1, lastIp: '127.0.0.1' }] }));
   await startServer({ NATIVE_CAMERA: `127.0.0.1:${refused}` });
   let r = await get('127.0.0.1', '/viewer?iphone=10.0.0.9', { headers: { Host: '127.0.0.1:' + HTTP_PORT } });
   ok(r.status === 200, `Host が 127.0.0.1 ならそのまま (${r.status})`);
@@ -99,12 +126,24 @@ function viewerState(role = 'viewer') {
     // 別のアドレスから接続して「ほかの PC から」をまねる
     r = await get(lan[0], '/viewer', { headers: { Host: `${lan[0]}:${HTTP_PORT}` }, localAddress: lan[1] }).catch(e => ({ err: e.message }));
     if (r.err) ok(true, `(別アドレスからの接続ができないので省略: ${r.err})`);
-    else ok(r.status === 200, `ほかのアドレス (${lan[1]}) からなら 302 しない (${r.status})`);
+    else ok(r.status === 403, `ほかのアドレス (${lan[1]}) からは開けない (${r.status})`);
   } else ok(true, '(LAN のアドレスが 1 つなので、ほかの PC からの確認は省略)');
   r = await get('127.0.0.1', '/viewer?iphone=10.0.0.9');
   ok(r.status === 200 && !r.body.includes('Mado で開きました'), 'PC アプリでなければ ?iphone= でもビューアーそのもの');
   r = await get('127.0.0.1', '/api/app/status', { headers: { 'X-Mado-Token': 'x' } });
   ok(r.status === 403, `合言葉が無いサーバーでは /api/app/* は使えない (${r.status})`);
+
+  r = await get('127.0.0.1', '/viewer', { headers: { Host: 'example.com', Accept: 'text/html', 'Accept-Language': 'ja' } });
+  ok(r.status === 403 && r.body.includes('この PC からだけ開けます'), `知らない Host は 403 と案内 (${r.status})`);
+  r = await get('127.0.0.1', '/api/recordings', { headers: { Host: 'example.com' } });
+  ok(r.status === 403 && r.body === 'Forbidden', `ページ以外は短い 403 (${r.status})`);
+  r = await get('127.0.0.1', '/%');
+  ok(r.status === 400, `読めない URL は 400 (${r.status})`);
+  {
+    const same = `http://127.0.0.1:${HTTP_PORT}`;
+    const codes = [await wsCode(), await wsCode({ Origin: same }), await wsCode({ Origin: 'https://example.com' }), await wsCode({ Origin: 'null' }), await wsCode({ Host: 'example.com' })];
+    ok(codes.join() === '101,101,403,403,403', `/ws: Origin なし・同じは可、違う・null・知らない Host は 403 (${codes})`);
+  }
 
   console.log('\n[2] Wi-Fi で 10 秒つながらないと理由を出す');
   let st = await viewerState();
@@ -196,6 +235,27 @@ function viewerState(role = 'viewer') {
   r = await get('127.0.0.1', '/api/app/rec-dir', { method: 'POST', headers: { ...json, 'X-Mado-Token': TOKEN }, body: JSON.stringify({ dir: 'relative/path' }) });
   ok(r.status === 409 && JSON.parse(r.body).error === 'Invalid folder', `保存先のエラーもアプリの言語で (${r.body})`);
 
+  console.log('\n[4c] ほかの PC からも開く');
+  {
+    const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    const states = [];
+    ws.on('message', (d, bin) => { if (!bin) { const m = JSON.parse(d); if (m.type === 'server') states.push(m.lan); } });
+    await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+    ws.send(JSON.stringify({ type: 'hello', role: 'settings' }));
+    await sleep(100);
+    ok(states.at(-1) === false, '既定はオフ');
+    ws.send(JSON.stringify({ type: 'setLan', on: true }));
+    await sleep(200);
+    const p3 = JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'app.json'), 'utf8'));
+    ok(states.at(-1) === true && p3.lan === true && p3.recDir === newDir, 'オンにすると画面に届き、data/app.json に保存する');
+    ok(await wsCode({ Origin: 'https://example.com' }) === 403, 'オンでも違う Origin は 403');
+    ok(await wsCode({ Host: os.hostname() + ':' + HTTP_PORT }) === 101, 'オンなら PC の名前でも開ける');
+    ws.send(JSON.stringify({ type: 'setLan', on: false }));
+    await sleep(200);
+    ok(states.at(-1) === false && await wsCode({ Host: os.hostname() + ':' + HTTP_PORT }) === 403, 'オフに戻る');
+    ws.close();
+  }
+
   console.log('\n[5] 新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)');
   const cfgAfter = await new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
@@ -237,8 +297,9 @@ function viewerState(role = 'viewer') {
   ok(exited, 'サーバーが終了した');
 
   console.log('\n[6] 次の起動でも覚えた保存先と設定を使う (REC_DIR より優先)');
-  await startServer({ MADO_APP_TOKEN: TOKEN });
+  await startServer({ MADO_APP_TOKEN: TOKEN, MADO_LAN: '1' });
   st = await viewerState();
+  ok(st.lan === true && st.lanEnv === true, 'MADO_LAN=1 ならオン');
   ok(st.recDir === newDir, `保存先: ${st.recDir}`);
   const saved = JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'config.json'), 'utf8'));
   ok(saved.bitrate === 50 && saved.webcam === '720p60', 'config.json に bitrate / webcam 720p60 が残る');

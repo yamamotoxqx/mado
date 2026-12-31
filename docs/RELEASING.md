@@ -3,10 +3,10 @@
 Mac 版 (Mado サーバー) は、Developer ID で署名して Apple の公証を通した `.dmg` を、このリポジトリ `yamamotoxqx/mado` の Releases に置く (SPEC 6.2)。
 ダウンロードの入り口は `https://mado.yam.im/download/` (`site/mado/download/index.html`)。OS ごとのカードを出すふつうのページで、Mac のボタンが
 `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg` (いちばん新しい Release の `Mado-mac.dmg`) を指す。
-ボタンはページの頭の `READY.mac` が true になるまで「準備中」(押せない)。設定の意味は `site/README.md` の「ダウンロードページ」。
+ボタンを出すかどうか (`READY`。今は全部 true) などの設定の意味は `site/README.md` の「ダウンロードページ」。
 アプリ・サイトのリンクはどれも `/download/` に向けているので、置き場所を変えるときはこのページだけ直せばいい。
 
-## 0. 初回だけ
+## 0. 準備 (証明書など)
 
 - キーチェーンに「Developer ID Application」証明書がある: `security find-identity -v -p codesigning`
 - 公証の資格情報を notarytool のキーチェーンプロファイルに入れる (Apple ID とアプリ用パスワードはキーチェーンに入り、ファイルには書かない):
@@ -26,7 +26,7 @@ Mac 版 (Mado サーバー) は、Developer ID で署名して Apple の公証�
 - Mac: `desktop/src-tauri/tauri.conf.json` の `version` (例 `1.0.0` → `1.0.1`)。
   ビルド番号 (CFBundleVersion) は `npm run release` が git のコミット数で入れる (SPEC 9.2)。`bundle.macOS.bundleVersion` は git が無いときの予備なので、ふつうは触らなくていい。
 - iPhone: `ios/project.yml` の `MARKETING_VERSION` (と `CURRENT_PROJECT_VERSION`)。
-  サーバーとクライアントは前からあるメッセージだけで話すので、版がずれても使える。**iPhone 側も変えたときは同じ番号にそろえる**、Mac だけ直したときは Mac だけ上げる、を目安にする。
+  1.1.0 と 1.0.x のあいだは Wi-Fi ではつながらない (USB はつながる)。1.1.0 からは、`hello` の `features` で相手にできることを見分けるので、版がずれても使える。**iPhone 側も変えたときは同じ番号にそろえる**、Mac だけ直したときは Mac だけ上げる、を目安にする。
 - コミットして main に入れる (ビルド番号がコミット数なので、main に入れてからビルドする)。
 
 ## 2. 作る
@@ -78,7 +78,7 @@ gh release edit v$V -R yamamotoxqx/mado --draft=false --prerelease=false --lates
 
 ## 4. 出したあとに確かめる
 
-- `https://mado.yam.im/download/` の Mac のボタンで `Mado-mac.dmg` のダウンロードが始まる (`READY.mac` を true にしてから)。
+- `https://mado.yam.im/download/` の Mac のボタンで `Mado-mac.dmg` のダウンロードが始まる。
 - 落とした `.dmg` の SHA-256 が `.sha256` と同じ: `shasum -a 256 ~/Downloads/Mado-mac.dmg`
 - 落とした `.dmg` (ダウンロードの印 `com.apple.quarantine` が付いている) を開き、Mado を「アプリケーション」に入れて開くと、警告が出ずに起動する。
   ```sh
@@ -89,10 +89,10 @@ gh release edit v$V -R yamamotoxqx/mado --draft=false --prerelease=false --lates
 - できればこの Mac を登録していない別の Mac で同じことを確かめる (開発プロファイルではなく Developer ID のプロファイルで動くことの確認)。
 - iPhone の使い方の「ダウンロードリンクを送る」で送った URL (`https://mado.yam.im/download/`) から落とせる。
 
-## リポジトリを公開したら (1 回だけ)
+## リポジトリを公開したとき (2026-12-05 に済み)
 
-公開 (Public) の前に `docs/PUBLISHING.md` の 1・2 を済ませる。公開したら:
+`docs/PUBLISHING.md` の 1・2 を済ませてから公開し、次を行った。`VERSION` だけは Release を出すたびに直す:
 
 - `public/links.js` の `repoPublic`、`ios/Mado/Util/Links.swift` の `repoPublic`、`desktop/src-tauri/src/main.rs` の `mod links` の `REPO_PUBLIC` を `true` にして、`npm run test:strings` で 3 か所が同じか確かめる (PUBLISHING.md の 3)。
-- Releases が見えること (非公開のあいだは `/releases/latest/download/…` はほかの人には 404 になる)。
+- Releases が見えること 。
 - サイトの `site/mado/download/index.html` の頭の `READY.mac`・`REPO_PUBLIC`・`VERSION` と、トップ (`site/mado/index.html`) の `REPO_PUBLIC`・`VERSION` を直す (`site/README.md` の表)。

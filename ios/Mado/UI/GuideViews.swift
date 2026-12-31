@@ -9,14 +9,14 @@ enum GuideOS: String, CaseIterable {
     var openHint: String {
         switch self {
         case .mac: return String(localized: "警告は出ません。ダブルクリックで開けます")
-        case .windows: return String(localized: "初回は「詳細情報」→「実行」")
+        case .windows: return String(localized: "警告が出たら「詳細情報」→「実行」")
         case .linux: return String(localized: "AppImageは実行権限をつけて開く")
         }
     }
     /// ③ iPhoneとつなぐ
     var connectHint: String {
         switch self {
-        case .mac: return String(localized: "USBは挿すだけ。Wi-Fiは同じネットワークに")
+        case .mac: return String(localized: "USBケーブルか、同じWi-Fiでつなぐ")
         case .windows: return String(localized: "USBは Apple Devices アプリが必要。Wi-Fiは同じネットワークに")
         case .linux: return String(localized: "USBは usbmuxd が必要。Wi-Fiは同じネットワークに")
         }
@@ -153,8 +153,8 @@ struct GuideView: View {
                         Text("Webカメラにする").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink)
                         // Mac は Mado のカメラ (PC の Mado の設定 → この PC → Mac のカメラ)。Windows・Linux は OBS (SPEC 8.4)
                         Text(model.guideOS == .mac
-                             ? String(localized: "Macなら、ZoomなどのカメラでMadoを選ぶだけ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS")
-                             : String(localized: "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ"))
+                             ? String(localized: "Macなら、ZoomなどのカメラでMadoを選ぶ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS")
+                             : String(localized: "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶ"))
                             .font(.system(size: 16)).foregroundStyle(Theme.muted)
                     }
 

@@ -6,6 +6,8 @@
 //   &mac=1      Mac のアプリで、Mac のカメラ (Camera Extension) が入っているビルド。「Mac のカメラ」の行を出す
 //   &vcam=…     Mac のカメラの最後に分かった状態。変わったらアプリが window.MadoApp.set({vcam: {state, busy, error, errorSeq}}) を呼ぶ
 //               入れる・外す・システム設定を開く・確かめ直すは /app/vcam-* へのリンク (アプリが横取り)
+//   &cli=…      Mac のアプリ。コマンド mado の状態 (none / installed / used / moved)。「コマンド」の行を出す (SPEC 6.4)
+//   &win=1      Windows のアプリ。「USB で使う」の行を出す (SPEC 6.1)
 //   ?overlay=1  ブラウザーでメイン画面の上に重ねて出すとき (閉じるボタンと Esc)
 (() => {
 const C = window.CamCommon;
@@ -14,11 +16,12 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const IN_APP = params.get('app') === '1';
 const MAC_CAMERA = IN_APP && params.get('mac') === '1';
+const WINDOWS_APP = IN_APP && params.get('win') === '1';
 const OVERLAY = params.get('overlay') === '1';
 T.apply();
 document.title = T("settings");
 
-const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', info: {},
+const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', cli: params.get('cli'), info: {},
   vcam: { state: params.get('vcam') || 'unknown', busy: false, errorSeq: 0 } };
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
 function setConfig(patch) { send({ type: 'setConfig', patch }); }
@@ -28,10 +31,13 @@ function toast(msg, kind) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4000);
 }
 
+C.setBlocked(why => toast(why));
+
 // PC アプリから状態を伝えてもらう口
 window.MadoApp = {
   set(v) {
     if (v && 'login' in v) S.login = !!v.login;
+    if (v && v.cli) S.cli = v.cli;
     if (v && v.vcam) {
       if (v.vcam.error && v.vcam.errorSeq !== S.vcam.errorSeq) toast(T('vcam.error', { err: v.vcam.error }), 'err');
       S.vcam = v.vcam;
@@ -73,12 +79,14 @@ function render() {
   const connected = !!n.connected;
   const st = connected ? S.native || {} : {};
   const recording = !!(connected && st.recording);
-  const crit = connected && st.thermal === 'critical';
+  const crit = connected && st.thermal === 'critical' ? T('s.hot') : false;
+  const lock = recording ? T('s.locked') : false;
+  $('recLocked').classList.toggle('hidden', !recording);
   const wifi = connected && n.transport !== 'usb';
 
   // ---- 録画 (iPhone と共有。録画中はレンズ切り替えだけ変えられる)
-  C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), recording);
-  C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), recording);
+  C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), lock);
+  C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), lock);
   const codecs = [['hevc', T('s.codecHevc')], ['h264', T('s.codecH264')]];
   const cs = $('codecSel');
   if (!cs.options.length) C.fillSelect(cs, codecs, cfg.codec);
@@ -90,7 +98,7 @@ function render() {
   if (bs._auto !== auto) { bs._auto = auto; C.fillSelect(bs, rates, cfg.bitrate || 0); }
   if (document.activeElement !== bs) bs.value = String(cfg.bitrate || 0);
   bs.disabled = recording;
-  C.segment($('oriSeg'), [['landscape', T('s.landscape')], ['portrait', T('s.portrait')]], cfg.orientation, v => setConfig({ orientation: v }), recording);
+  C.segment($('oriSeg'), [['landscape', T('s.landscape')], ['portrait', T('s.portrait')]], cfg.orientation, v => setConfig({ orientation: v }), lock);
   C.segment($('lensSeg'), [['smooth', T('s.lensSmooth')], ['instant', T('s.lensInstant')]], cfg.lensSwitch, v => setConfig({ lensSwitch: v }), false);
   $('stabSw').setAttribute('aria-checked', String(!!cfg.stabilization && cfg.stabilization !== 'off'));
   $('stabSw').disabled = recording;
@@ -120,7 +128,8 @@ function render() {
   if (ls._auto !== lauto) { ls._auto = lauto; C.fillSelect(ls, lrates, cfg.liveBitrate || 0); }
   if (document.activeElement !== ls) ls.value = String(cfg.liveBitrate || 0);
   const back = C.liveNote(q, lstate);
-  $('liveNote').textContent = (back ? back + (T.lang === 'ja' ? '。' : '. ') : '') + T('s.liveNote');
+  $('liveNote').textContent = back;
+  $('liveNote').classList.toggle('hidden', !back);
 
   // ---- この PC (アプリのときだけ)
   if (IN_APP) {
@@ -128,10 +137,28 @@ function render() {
     const busy = !!S.server.recording || recording;
     $('changeDir').disabled = busy;
     $('dirNote').classList.toggle('hidden', !busy);
+    renderSaved(busy);
+    $('lanSw').setAttribute('aria-checked', String(!!S.server.lan));
+    $('lanSw').disabled = !!S.server.lanEnv;   // MADO_LAN=1 で起動しているときは変えられない
     $('loginSw').setAttribute('aria-checked', String(S.login));
     // 言語 (SPEC 9.1)。変えるとサーバーが覚え、開いている画面はすべて読み込み直す。アプリのメニューも作り直す
     const langNow = S.server.lang || T.setting;
     C.segment($('langSeg'), [['auto', T('lang.auto')], ['ja', T('lang.ja')], ['en', T('lang.en')]], langNow, v => send({ type: 'setLang', lang: v }), false);
+    if (S.cli) {
+      const on = S.cli === 'installed';
+      $('cliRow').classList.remove('hidden');
+      $('cliNote').textContent = T(S.cli === 'used' ? 's.cliUsed' : 's.cliSub');
+      $('cliBtn').textContent = T(on ? 's.cliRemove' : 's.cliInstall');
+      $('cliBtn').disabled = S.cli === 'used' || S.cli === 'moved';
+      $('cliBtn').title = S.cli === 'moved' ? T('s.cliMoved') : '';
+    }
+    if (WINDOWS_APP) {
+      const usb = n.usb || {};
+      $('usbRow').classList.toggle('hidden', !!usb.disabled || !(usb.missing || usb.ready));
+      $('usbState').textContent = T(usb.missing ? 'usb.noAppleDevices' : 's.usbReady');
+      $('usbState').classList.toggle('attn', !!usb.missing);
+      $('usbStore').classList.toggle('hidden', !usb.missing);
+    }
     if (MAC_CAMERA) renderVcam();
   }
 }
@@ -225,9 +252,36 @@ $('bitrateSel').onchange = e => setConfig({ bitrate: Number(e.target.value) });
 $('liveBitrateSel').onchange = e => setConfig({ liveBitrate: Number(e.target.value) });
 $('stabSw').onclick = () => setConfig({ stabilization: S.config && S.config.stabilization !== 'off' ? 'off' : 'standard' });
 $('audioSw').onclick = () => setConfig({ audio: !(S.config && S.config.audio) });
+// 保存した iPhone (SPEC 4.1)。録画中は消せない (録画の送り先がなくなるため)
+function renderSaved(busy) {
+  const n = S.server.native || {}, box = $('savedList');
+  const key = JSON.stringify([n.saved, n.transport, busy, S.forget]);
+  if (box._key === key) return;
+  box._key = key;
+  box.innerHTML = '';
+  if (!(n.saved || []).length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = T('s.savedNone'); box.appendChild(p); return; }
+  for (const d of n.saved) {
+    const row = document.createElement('div'); row.className = 'savedrow';
+    row.innerHTML = '<svg class="ic"><use href="#i-phone"/></svg><div class="grow"><b></b><span></span></div>';
+    row.querySelector('b').textContent = d.name || 'iPhone';
+    const day = d.lastUsed ? new Date(d.lastUsed).toLocaleDateString(T.lang, { month: 'numeric', day: 'numeric' }) : '';
+    row.querySelector('span').textContent = d.current ? T('s.savedNow', { via: n.transport === 'usb' ? 'USB' : 'Wi-Fi' }) : day ? T('s.savedLast', { d: day }) : '';
+    const ask = S.forget === d.id;
+    const add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn pill ' + cls; b.textContent = label; b.disabled = busy; if (busy) b.title = T('err.recLocked'); b.onclick = fn; row.appendChild(b); return b; };
+    // 1 回確かめてから消す
+    if (ask) {
+      add(T('s.savedKeep'), '', () => { S.forget = null; render(); });
+      add(T('s.savedDelete'), 'danger', () => { S.forget = null; send({ type: 'native-forget', id: d.id }); }).focus();
+    } else add(T('s.savedDelete'), '', () => { S.forget = d.id; render(); }).setAttribute('aria-label', T('s.savedDeleteName', { name: d.name || 'iPhone' }));
+    box.appendChild(row);
+  }
+}
+C.appleDevicesLink($('usbStore'), IN_APP);
+$('lanSw').onclick = () => send({ type: 'setLan', on: !S.server.lan });
 $('copyBtn').onclick = () => C.copyText($('obsUrl'), toast);
 // アプリが横取りするリンク (ブラウザーではサーバーが 204 を返すだけで何も起きない)
 $('changeDir').onclick = () => { location.href = '/app/pick-rec-dir'; };
+$('cliBtn').onclick = () => { location.href = S.cli === 'installed' ? '/app/cli-remove' : '/app/cli-install'; };
 $('loginSw').onclick = () => { S.login = !S.login; render(); location.href = `/app/login?on=${S.login ? 1 : 0}`; };
 
 // 閉じる (ブラウザーで重ねて出しているとき)

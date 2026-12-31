@@ -58,7 +58,7 @@ for (const f of ['Localizable', 'InfoPlist']) {
       for (const m of code.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         if (!jp.test(m[1]) || m[1].includes('\\(')) continue;   // 差し込みのある文字は %@ などのキーになるので省く
         const before = code.slice(0, m.index);
-        if (/(Text|accessibilityLabel|TextField|String\(localized:)\s*\($|String\(localized:\s*$/.test(before.trimEnd()) || /String\(localized: $/.test(before)) {
+        if (/(Text|accessibilityLabel|TextField|Section|Picker|LabeledContent|navigationTitle|String\(localized:)\s*\($|String\(localized:\s*$/.test(before.trimEnd()) || /String\(localized: $/.test(before)) {
           if (!(m[1] in cat)) raw.push(`${path.basename(p)}:${i + 1} カタログに無い「${m[1]}」`);
         } else raw.push(`${path.basename(p)}:${i + 1} 訳を通らない「${m[1]}」`);
       }
@@ -82,6 +82,8 @@ for (const f of ['Localizable', 'InfoPlist']) {
   const rust = ['SITE', 'PRIVACY', 'GITHUB', 'LICENSE', 'REPO_PUBLIC', 'FEEDBACK_FORM', 'FEEDBACK_ENTRY_APP', 'FEEDBACK_ENTRY_DEVICE', 'FEEDBACK_ENTRY_CONNECTION'].map(rv);
   ok(JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust), `リンクとフォームの値が 3 か所で同じ${JSON.stringify(js) === JSON.stringify(swift) && JSON.stringify(js) === JSON.stringify(rust) ? '' : `: js ${JSON.stringify(js)} / swift ${JSON.stringify(swift)} / rust ${JSON.stringify(rust)}`}`);
   ok(L.feedbackUrl({ app: 'a', device: 'b', connection: 'c' }) === '' || L.feedbackForm, 'フォームが未設定なら URL は空 (「フィードバックを送る」を出さない)');
+  const store = [L.appleDevices, L.appleDevicesStore];
+  ok(JSON.stringify(store) === JSON.stringify(['APPLE_DEVICES', 'APPLE_DEVICES_STORE'].map(rv)), 'Apple Devices のリンクが画面と PC アプリで同じ');
   // ダウンロードの入り口は iPhone の Links.download だけが使う。サイトの /download/ (site/mado/download/index.html) と同じ
   {
     const dl = (/static let download = URL\(string: "([^"]*)"\)/.exec(sw) || [])[1];

@@ -20,6 +20,7 @@ const net = require('net');
 const { WebSocketServer, WebSocket } = require('ws');
 const { plistEncode, plistDecode } = require('../usbmux');
 const fmp4 = require('../fmp4');
+const fakePhone = require('./fake-phone');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 18765;
@@ -124,6 +125,8 @@ function frame(kind, header, payload) {
 }
 
 // ---------------------------------------------------------------- 偽 iPhone
+// Wi-Fi は鍵で暗号化した接続 (SPEC 4.1)。鍵は最初から保存してあることにする (ペアリングは test/pairing-sim.js)
+const PHONE = { id: 'fake-iphone', name: 'Test iPhone', keys: new Map() };
 let wss = null;
 let phone = null;               // 今の main 接続
 let pvSock = null;              // 今の preview 接続
@@ -146,7 +149,7 @@ function onPhoneConnection(ws) {
   });
 }
 // 偽 iPhone の待ち受けを開く・閉じる (閉じているあいだはサーバーからつながらない = iPhone のアプリを閉じた)
-function listenPhone() { wss = new WebSocketServer({ port: PORT }); wss.on('connection', onPhoneConnection); }
+function listenPhone() { wss = new WebSocketServer({ port: PORT }); wss.on('connection', ws => fakePhone.accept(ws, PHONE, onPhoneConnection)); }
 function closePhone() {
   for (const c of wss.clients) c.terminate();
   return new Promise(r => wss.close(r));
@@ -309,6 +312,7 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     deviceId: 'browser-camera-id', facing: 'environment', previewMode: 'webrtc', previewBitrate: 1.5, previewFps: 30, jpegQuality: 0.6,
     codec: 'auto', webcam: '540p30', stabilization: 'off',
   }));
+  fs.writeFileSync(path.join(DATA_DIR, 'native.json'), JSON.stringify({ target: '', known: [fakePhone.savedEntry(PHONE, { lastIp: '127.0.0.1' })] }));
   startServer();
 
   console.log('\n[1] 接続と hello / config');
@@ -408,6 +412,25 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     ok(w.live === '1080p60' && !w.note, 'ビューアー: Wi-Fi・録画していない 1080p60 はそのまま');
     ok(wr.live === '1080p30' && wr.note === '録画が終わると 1080p60 に戻ります', `ビューアー: Wi-Fi で録画を始めると 1080p30、注意書き「${wr.note}」`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-live-'));
+    // つながっていないあいだに変えた項目だけ iPhone の値を残す (SPEC 4)
+    {
+      const sm = path.join(dir, 'settings-merge');
+      const c = spawnSync('swiftc', ['-o', sm, path.join(__dirname, 'settings-merge.swift'), path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const lines = c.status === 0 ? spawnSync(sm).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 300)}`];
+      for (const l of lines) ok(l.startsWith('ok '), `つながっていないあいだの変更: ${l.replace(/^\w+ /, '')}`);
+    }
+    // ズームの計算 (SPEC 3.1)
+    {
+      const zr = path.join(dir, 'zoom-rule');
+      const c = spawnSync('swiftc', ['-o', zr, path.join(__dirname, 'zoom-rule.swift'), path.join(ROOT, 'ios/Mado/Camera/ZoomMath.swift'), path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const lines = c.status === 0 ? spawnSync(zr).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 600)}`, '[]'];
+      const rows = JSON.parse(lines.pop());
+      for (const l of lines) ok(l.startsWith('ok '), `ズーム: ${l.replace(/^\w+ /, '')}`);
+      const bad = rows.find(r => Cj.zoomNext(r.f, r.up, r.min, 5) !== r.next || Cj.zoomLabel(r.f) !== r.label);
+      const n = (f, up) => (rows.find(r => r.f === f && r.up === up && r.min === 0.5) || {}).next;
+      ok(rows.length > 100 && !bad, `ズーム: ＋− の次の値と表示が iPhone とビューアーで全 ${rows.length} 通り一致${bad ? ` (違い ${JSON.stringify(bad)})` : ''}`);
+      ok(n(2.4, true) === 2.5 && n(2.5, true) === 3 && n(2.4, false) === 2 && n(1, false) === 0.5 && n(0.5, true) === 1, 'ズーム: 2.4→2.5→3、2.4→2、1→0.5→1');
+    }
     fs.copyFileSync(path.join(__dirname, 'live-rule.swift'), path.join(dir, 'main.swift'));
     const bin = path.join(dir, 'live-rule');
     const cc = spawnSync('swiftc', ['-o', bin, path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift'), path.join(ROOT, 'ios/Mado/UI/Strings.swift'), path.join(dir, 'main.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });

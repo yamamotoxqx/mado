@@ -7,7 +7,7 @@
 | キー | 日本語 | English |
 | --- | --- | --- |
 | `settings` | 設定 | Settings |
-| `conn.waiting` | iPhone を待っています | Waiting for iPhone |
+| `conn.waiting` | 接続待ち | Waiting |
 | `conn.reconnecting` | 再接続中… | Reconnecting… |
 | `conn.via` | {name} · {via} | {name} · {via} |
 | `stage.waitingVideo` | 映像を待っています… | Waiting for video… |
@@ -17,24 +17,25 @@
 | `stage.hot` | 高温です | Too hot |
 | `stage.rec` | 録画中 {t} | REC {t} |
 | `stage.pending` | 未送信 {n} | Pending {n} |
-| `wait.title` | iPhone で Mado クライアントを開いてください | Open Mado Client on your iPhone |
-| `wait.sub` | 開くと、ここに映像が出ます。 | The video will appear here. |
+| `wait.title` | iPhone で Mado を開く | Open Mado on your iPhone |
 | `wait.titleConn` | 映像を待っています | Waiting for video |
-| `wait.subConn` | iPhone から届くと、ここに映像が出ます。 | The video will appear here when it arrives from iPhone. |
 | `wait.usb` | USBケーブルでつなぐ | Connect with USB |
-| `wait.usbIdle` | ケーブルを挿すと始まります | Plug in the cable to start |
 | `wait.usbOn` | USB でつながっています | Connected via USB |
 | `wait.usbDisabled` | このPCでは USB を使わない設定です | USB is turned off on this computer |
-| `wait.usbMissing` | USB でつなぐには、準備が必要です | USB needs some setup |
 | `wait.wifi` | 同じWi-Fiでつなぐ | Connect over Wi-Fi |
-| `wait.wifiIdle` | iPhone に出ている番号を入れます。 | Enter the number shown on your iPhone. |
 | `wait.wifiOn` | Wi-Fi でつながっています | Connected via Wi-Fi |
-| `wait.found` | 見つかった iPhone | iPhones nearby |
 | `wait.connect` | つなぐ | Connect |
+| `wait.enterIp` | IPアドレスを入力 | Enter IP Address |
 | `wait.connecting` | {ip} につないでいます… | Connecting to {ip}… |
-| `wait.ipLabel` | iPhone の番号 | iPhone address |
+| `wait.ipLabel` | iPhone の IPアドレス | iPhone IP address |
+| `zoom.out` | 縮小 | Zoom Out |
+| `zoom.reset` | 1×に戻す | Reset to 1× |
+| `zoom.in` | 拡大 | Zoom In |
+| `bar.flip` | 前面と背面を切り替え | Switch Between Front and Back |
+| `bar.switching` | 切り替え中 | Switching… |
 | `bar.torch` | ライト (L) | Light (L) |
 | `bar.torchHot` | 高温のためライトは使えません | Light isn't available while too hot |
+| `bar.torchNone` | このカメラにライトはありません | This camera has no light |
 | `bar.dim` | iPhone の画面を暗くする | Turn iPhone screen off |
 | `bar.rotate` | 表示を回転（録画には影響しません） | Rotate view (doesn't affect recording) |
 | `bar.full` | 全画面 (F) | Full Screen (F) |
@@ -50,7 +51,7 @@
 | `rec.saved` | 保存しました | Saved |
 | `rec.gap` | 途中で {n} 秒抜けています | {n} s missing before this file |
 | `rec.reveal` | 表示 | Show |
-| `rec.none` | まだありません。 | Nothing yet. |
+| `rec.none` | まだありません | Nothing yet |
 | `rec.got` | PCに届いた分 | Received |
 | `rec.amount` | {got}・未送信 {pending} | {got} · pending {pending} |
 | `rec.openFolder` | フォルダを開く | Open Folder |
@@ -61,7 +62,8 @@
 | `q.title` | 画質 | Quality |
 | `q.rec` | 録画 | Recording |
 | `q.live` | ライブ映像 | Live video |
-| `q.lockedNote` | 録画中は録画の画質を変えられません。 | Recording quality can't be changed while recording. |
+| `q.locked` | 録画中は録画の画質を変えられません | Recording quality can't be changed while recording |
+| `q.liveLocked` | 録画中は 4K30 にできません | 4K30 isn't available while recording |
 | `q.liveNow` | いまは {q} | Now {q} |
 | `live.backWired` | 有線にすると {q} に戻ります | Back to {q} when wired |
 | `live.backRecEnd` | 録画が終わると {q} に戻ります | Back to {q} after recording |
@@ -88,38 +90,35 @@
 | `s.stab` | 手ぶれ補正 | Stabilization |
 | `s.stabSub` | オフで画角が広く | Off for a wider view |
 | `s.audio` | 音声 | Audio |
-| `s.audioSub` | iPhone のマイクで録音 | Record with iPhone's microphone |
-| `s.recNote` | iPhone と共有。録画中は変えられません。 | Shared with iPhone. Can't be changed while recording. |
-| `s.liveNote` | Wi-Fi で途切れるときは 720p に。 | Use 720p if Wi-Fi stutters. |
 | `s.obsUrl` | OBS に入れる URL | URL for OBS |
-| `s.obsNote` | OBS のブラウザソースに入れて「仮想カメラ開始」。 | Add it as a Browser Source in OBS, then Start Virtual Camera. |
+| `s.obsNote` | OBS のブラウザソースに入れて「仮想カメラ開始」 | Add it as a Browser Source in OBS, then Start Virtual Camera |
 | `s.copy` | コピー | Copy |
 | `s.copied` | コピーしました | Copied |
 | `s.copyFail` | コピーできませんでした。URL を選んでコピーしてください | Couldn't copy. Select the URL and copy it. |
+| `s.lan` | ほかの PC からも開く | Open from Other Computers |
+| `s.lanSub` | オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます | Anyone on the same Wi-Fi can control Mado and view recordings |
 | `s.recDir` | 保存先 | Save to |
 | `s.change` | 変更 | Change |
-| `s.recDirLocked` | 録画中は変えられません。 | Can't be changed while recording. |
+| `s.locked` | 録画中は変えられません | Can't be changed while recording |
 | `s.login` | ログイン時に起動 | Open at Login |
 | `s.vcam` | Mac のカメラ | Mac Camera |
-| `s.vcamNote` | Zoom や FaceTime で「Mado」を選ぶと、ライブ映像が映ります。 | Choose "Mado" in Zoom or FaceTime to show the live video. |
 | `vcam.none` | 入っていません | Not installed |
-| `vcam.noneSub` | 入れると OBS なしで使えます | Install to use without OBS |
+| `vcam.noneSub` | Zoom や FaceTime で使えるカメラ | A camera for Zoom and FaceTime |
 | `vcam.install` | 入れる | Install |
 | `vcam.waiting` | 許可を待っています | Waiting for approval |
 | `vcam.waitingSub` | システム設定で「許可」を押してください | Click "Allow" in System Settings |
 | `vcam.openSettings` | システム設定を開く | Open System Settings |
 | `vcam.enabled` | 使えます | Ready |
 | `vcam.inUse` | 使用中 | In use |
-| `vcam.listed` | カメラの一覧に「Mado」 | "Mado" in the camera list |
+| `vcam.listed` | Zoom や FaceTime のカメラで「Mado」を選ぶ | Choose "Mado" as the camera in Zoom or FaceTime |
 | `vcam.uninstall` | 外す | Remove |
 | `vcam.outside` | 使えません | Not available |
 | `vcam.outsideSub` | Mado を「アプリケーション」に入れてください | Move Mado to the Applications folder |
 | `vcam.error` | Mac のカメラ: {err} | Mac Camera: {err} |
 | `s.close` | 閉じる | Close |
-| `s.hot` | 高温のため 4K・60fps は使えません。 | 4K and 60fps are unavailable while too hot. |
+| `s.hot` | 高温のため 4K・60fps は使えません | 4K and 60fps are unavailable while too hot |
 | `warn.unsupported` | {cam}では {mode} は使えません。 | {mode} isn't available on {cam}. |
 | `warn.actual` | 実際は {mode} で撮っています。 | Actually recording at {mode}. |
-| `warn.seamless` | この形式では、背面レンズの切り替えで映像が一瞬止まります（ファイルは同じまま続きます）。 | In this format, switching back lenses briefly freezes the video (the file continues). |
 | `s.lang` | 言語 | Language |
 | `lang.auto` | 自動 | Automatic |
 | `lang.ja` | 日本語 | 日本語 |
@@ -129,23 +128,46 @@
 | `cam.back-ultrawide` | 超広角 | Ultra Wide |
 | `cam.back-wide` | 広角 | Wide |
 | `cam.back-tele` | 望遠 | Telephoto |
-| `cam.back-auto` | 自動切替 | Auto |
 | `cam.front` | 前面 | Front |
 | `err.vcamLocal` | Mac のカメラは同じ PC からだけ使えます | Mac Camera only works on this computer |
+| `err.cliLocal` | コマンドは同じ PC からだけ使えます | The command only works on this computer |
 | `err.recLocked` | 録画中は変更できません。止めてから変えてください | Can't change while recording. Stop first. |
 | `err.wifi4k` | Wi-Fi では 4K30 にできません | 4K30 isn't available over Wi-Fi |
 | `err.wifiRec60` | Wi-Fi で録画中は 1080p60 にできません | 1080p60 isn't available while recording over Wi-Fi |
-| `err.badIp` | IP の形式が正しくありません (例 192.168.1.23) | Invalid IP address (e.g. 192.168.1.23) |
+| `err.badIp` | IPアドレスの形が違います (例 192.168.1.23) | Invalid IP address (e.g. 192.168.1.23) |
 | `err.notConnected` | iPhone がつながっていません | iPhone is not connected |
+| `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
+| `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
+| `pair.cancel` | キャンセル | Cancel |
+| `s.cli` | コマンド | Command |
+| `s.cliSub` | ターミナルで mado を使う | Use mado in Terminal |
+| `s.cliInstall` | 入れる | Install |
+| `s.cliRemove` | 削除 | Remove |
+| `s.cliUsed` | /usr/local/bin/mado は使用中です | /usr/local/bin/mado is already in use |
+| `s.cliMoved` | Mado を「アプリケーション」フォルダに移してください | Move Mado to the Applications folder |
+| `s.usb` | USB で使う | Use USB |
+| `s.usbReady` | 使えます | Ready |
+| `s.saved` | 保存した iPhone | Saved iPhones |
+| `s.savedNone` | まだありません | None yet |
+| `s.savedNow` | 接続中 · {via} | Connected · {via} |
+| `s.savedLast` | {d} に接続 | Last connected {d} |
+| `s.savedDelete` | 削除 | Delete |
+| `s.savedDeleteName` | {name} を削除 | Delete {name} |
+| `s.savedKeep` | キャンセル | Cancel |
+| `wifi.updateIphone` | iPhone の Mado を更新してください | Update Mado on your iPhone |
+| `wifi.updateBoth` | iPhone と PC の Mado を更新してください | Update Mado on your iPhone and computer |
+| `wifi.busy` | ほかの PC が使用中です | Another computer is using this iPhone |
+| `wifi.wait` | 数字が 5 回違いました。1 分後につないでください | Wrong code 5 times. Try again in 1 minute |
 | `wifi.fail` | つながりません: {r} | Can't connect: {r} |
-| `wifi.refused` | 接続が拒否されました | Connection refused |
+| `wifi.refused` | iPhone で Mado を開いてください | open Mado on your iPhone |
 | `wifi.timeout` | 応答がありません | No response |
 | `wifi.unreachableMac` | この PC から届きません (ローカルネットワークの許可を確認) | Can't reach it from this computer (check Local Network permission) |
 | `wifi.unreachable` | この PC から届きません | Can't reach it from this computer |
 | `wifi.notMado` | Mado クライアント以外が応答しました | Something other than Mado Client responded |
 | `wifi.other` | {e} | {e} |
 | `usb.helpMac` | Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください | Can't connect to the Mac's USB service (usbmuxd). Restart your Mac. |
-| `usb.helpWin` | Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください | Install the "Apple Devices" app from the Microsoft Store (or iTunes). |
+| `usb.noAppleDevices` | Apple Devices が入っていません | Apple Devices isn't installed |
+| `usb.openStore` | Microsoft Store で開く | Open in Microsoft Store |
 | `usb.helpLinux` | sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください | Install usbmuxd, e.g. sudo apt install usbmuxd (Debian / Ubuntu) or sudo dnf install usbmuxd (Fedora). |
 | `err.iphone` | iPhone: {err} | iPhone: {err} |
 | `about.tagline` | iPhone を PC の録画機と Web カメラに | Turn your iPhone into a recorder and webcam for your computer |
@@ -178,7 +200,8 @@
 | `minimize` | しまう | Minimize |
 | `fullscreen` | フルスクリーン | Enter Full Screen |
 | `close` | 閉じる | Close |
-| `waiting` | iPhone を待っています | Waiting for iPhone |
+| `waiting` | 接続待ち | Waiting |
+| `no_apple_devices` | Apple Devices が入っていません | Apple Devices isn't installed |
 | `starting` | サーバーを起動しています | Starting server… |
 | `recording` | 録画中 | REC |
 | `idle` | 待機中 | Ready |
@@ -201,12 +224,15 @@
 
 | 日本語 (キー) | English |
 | --- | --- |
+| %@ に接続 | Last connected %@ |
+| %@、%lldfps | %1$@, %2$lldfps |
+| %@倍 | %@ times |
 | %lld | (訳さない) |
 | 1080p・30fpsに下げる | Lower to 1080p · 30fps |
 | AppImageは実行権限をつけて開く | Make the AppImage executable, then open it |
 | H.264（互換性） | H.264 (compatible) |
 | HEVC（小さい） | HEVC (smaller) |
-| Macなら、ZoomなどのカメラでMadoを選ぶだけ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS | On a Mac, just choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS. |
+| Macなら、ZoomなどのカメラでMadoを選ぶ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS | On a Mac, choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS. |
 | Mado | (訳さない) |
 | Mado クライアント %@ | Mado Client %@ |
 | Mado サーバー %@ | Mado Server %@ |
@@ -214,20 +240,18 @@
 | Mado サーバーは無料。ネットには送りません | Mado Server is free. Nothing is sent to the internet. |
 | Mado サーバーを開く | Open Mado Server |
 | Madoに戻る | Return to Mado |
-| OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ | Add Mado Server's URL as a Browser Source in OBS and start the virtual camera. On a Mac, just choose Mado as the camera in Zoom and others. |
+| OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶ | Add Mado Server's URL as a Browser Source in OBS and start the virtual camera. On a Mac, choose Mado as the camera in Zoom and others. |
 | OBS経由でZoomなどに | To Zoom and more via OBS |
-| PCで %@ を入力 | Enter %@ on your computer |
 | PCに Mado サーバーを入れる | Install Mado Server on your computer |
-| PCにつないで使います | Connect to your computer |
-| PCに保存します | Saves to your computer |
+| PCに入力 | Enter on your computer |
+| PCのMadoを更新してください | Update Mado on your computer |
 | PCの準備 | Set Up Your Computer |
 | PCの準備を見る | How to Set Up Your Computer |
-| PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません | Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording. |
-| PCの画面に出る名前。空なら機種名（%@） | Name shown on your computer. If empty, the model name (%@). |
+| PCの画面とOBSの映像。録画には影響しません | Video for your computer and OBS. Doesn't affect recordings |
 | USBかWi-Fi。PCに Mado サーバーを入れて使います | Over USB or Wi-Fi. Install Mado Server on your computer. |
 | USBは Apple Devices アプリが必要。Wi-Fiは同じネットワークに | USB needs the Apple Devices app. For Wi-Fi, use the same network. |
 | USBは usbmuxd が必要。Wi-Fiは同じネットワークに | USB needs usbmuxd. For Wi-Fi, use the same network. |
-| USBは挿すだけ。Wi-Fiは同じネットワークに | For USB, just plug in. For Wi-Fi, use the same network. |
+| USBケーブルか、同じWi-Fiでつなぐ | Use a USB cable or the same Wi-Fi |
 | Webカメラ | Webcam |
 | Webカメラにする | Use as a Webcam |
 | Wi-Fiにつないでください | Connect to Wi-Fi |
@@ -242,19 +266,21 @@
 | iPhoneとつなぐ | Connect your iPhone |
 | iPhoneをPCのカメラに | Your iPhone as a camera for your computer |
 | iPhoneを、PCの高画質カメラに | Your iPhone as a high-quality camera for your computer |
+| 「%@」を保存しました | Saved “%@” |
+| 「%@」を削除しますか？ | Delete “%@”? |
 | いまは %@ | Now %@ |
-| この iPhoneの名前 | iPhone Name |
+| この iPhone | This iPhone |
 | このアプリ | This app |
-| この機種で使えるものだけ表示 | Only cameras on this model are shown |
 | しくみ | How It Works |
 | すぐ | Instant |
 | つながったら残りを送ります。 | The rest will be sent when reconnected. |
 | つなぎ方 | How to Connect |
 | なめらか | Smooth |
 | はじめる | Get Started |
+| まだありません | None yet |
 | アクセスの許可 | Permissions |
 | オフ | Off |
-| オフにすると画角が広くなります | Off for a wider view |
+| オフで画角が広く | Off gives a wider view |
 | カメラ | Camera |
 | カメラが使えません | Camera Unavailable |
 | カメラが見つかりません | Camera not found |
@@ -262,9 +288,10 @@
 | カメラの設定に失敗: %@ | Couldn't set up the camera: %@ |
 | カメラをオン | Turn on Camera |
 | カメラを開けません: %@ | Can't open the camera: %@ |
+| キャンセル | Cancel |
 | サイト | Website |
 | シネマ | Cinematic |
-| ズームで自動選択 | Chosen by zoom |
+| ズーム | Zoom |
 | タップで戻る | Tap to return |
 | ダウンロードリンクを送る | Send Download Link |
 | フィードバック | Feedback |
@@ -273,21 +300,23 @@
 | プライバシー | Privacy |
 | マイク | Microphone |
 | ライト | Light |
+| ライブ映像 | Live Video |
 | ライブ映像 %@ | Live video %@ |
 | ライブ映像なし | No live video |
-| ライブ映像の画質 | Live Video Quality |
 | レンズ切り替え | Lens Switch |
 | ローカルネットワーク | Local Network |
 | 下のボタンでリンクをPCに送る | Send the link to your computer with the button below |
 | 不明 | unknown |
 | 使い方 | How to Use |
 | 使うカメラ | Camera |
-| 例：書斎のiPhone | e.g. Study iPhone |
+| 保存したPC | Saved Computers |
 | 共有 | Share |
 | 再接続中 | Reconnecting |
 | 切り替え | Switch |
-| 初回は「詳細情報」→「実行」 | First time: “More info” → “Run anyway” |
+| 削除 | Delete |
 | 前面 | Front |
+| 前面と背面を切り替え | Switch Between Front and Back |
+| 名前 | Name |
 | 向き | Orientation |
 | 実際: %lld×%lld · %lldfps | Actual: %lld×%lld · %lldfps |
 | 広角 | Wide |
@@ -295,8 +324,8 @@
 | 待ち受けに失敗: %@ | Couldn't start listening: %@ |
 | 待機中 | Ready |
 | 手ぶれ補正 | Stabilization |
-| 挿すだけで開始 | Just plug in to start |
 | 接続が切れました | Disconnected |
+| 接続中 · %@ | Connected · %@ |
 | 接続待ち | Waiting |
 | 映像を送る | To send video |
 | 最大4K・60fpsでPCに保存 | Up to 4K · 60fps, saved to your computer |
@@ -307,26 +336,25 @@
 | 未送信 %@ | Pending %@ |
 | 標準 | Standard |
 | 横向き | Landscape |
+| 画質 | Quality |
 | 画質を下げると止まりにくくなります。 | Lowering the quality helps prevent stopping. |
 | 空き容量が2GBを切ったため録画を止めました | Recording stopped: less than 2 GB free |
 | 空き容量が2GB未満のため録画できません | Can't record: less than 2 GB free |
 | 続ける | Continue |
 | 縦向き | Portrait |
-| 背面のレンズ同士を、ズームでなめらかに切り替えます | Switches between back lenses smoothly with a zoom |
-| 自動切替 | Auto |
+| 背面 | Back |
 | 自撮り | Selfie |
 | 解像度 | Resolution |
 | 設定 | Settings |
 | 設定でカメラをオンにしてください。 | Turn on Camera in Settings. |
 | 設定を開く | Open Settings |
 | 許可する | Allow |
+| 警告が出たら「詳細情報」→「実行」 | If a warning appears: More info → Run anyway |
 | 警告は出ません。ダブルクリックで開けます | No warning. Just double-click to open |
 | 超広角 | Ultra Wide |
 | 録画 | Recording |
 | 録画が終わると %@ に戻ります | Back to %@ after recording |
-| 録画の向き。持ち方に合わせて上下は自動で直ります | Recording orientation. Upside down is fixed automatically. |
-| 録画の設定はPCと共有します | Recording settings are shared with your computer |
-| 録画はPCに保存。iPhoneには残りません | Saved to your computer. Nothing stays on iPhone. |
+| 録画の画質 | Recording quality |
 | 録画はiPhoneに残りません。ネットにも送りません | Recordings don't stay on iPhone and aren't sent to the internet |
 | 録画は続行中。つながったら残りを送ります。 | Still recording. The rest will be sent when reconnected. |
 | 録画を始められません | Can't start recording |

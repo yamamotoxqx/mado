@@ -9,6 +9,9 @@ window.MadoLinks = {
   github: 'https://github.com/yamamotoxqx/mado',
   license: 'https://github.com/yamamotoxqx/mado/blob/main/LICENSE',
   repoPublic: true,
+  // Windows で USB に要る Apple Devices (SPEC 6.1)。アプリからはストアのアプリで、ブラウザーからはストアのページを開く
+  appleDevices: 'https://apps.microsoft.com/detail/9np83lwlpz9k',
+  appleDevicesStore: 'ms-windows-store://pdp/?ProductId=9NP83LWLPZ9K',
   feedbackForm: '1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA',
   feedbackEntries: { app: '1235439822', device: '578293657', connection: '912961709' },
 };

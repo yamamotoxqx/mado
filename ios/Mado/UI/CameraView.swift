@@ -3,52 +3,162 @@ import SwiftUI
 /// 撮影画面 (MadoCameraIdle / MadoCamera / MadoCameraLost)
 struct CameraView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 画質のパネルを開いているか
+    @State private var qualityOpen = Self.debugQuality
+    #if DEBUG
+    static let debugQuality = ProcessInfo.processInfo.arguments.contains("quality")
+    #else
+    static let debugQuality = false
+    #endif
+
+    private func setQuality(open: Bool) {
+        guard qualityOpen != open else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { qualityOpen = open }
+    }
+    /// パネルの外を触ったら閉じる。触った部品もそのまま動く (透明なボタンを敷かない)
+    private var closeOnTap: some Gesture { TapGesture().onEnded { setQuality(open: false) } }
+    private var closeMask: GestureMask { qualityOpen ? .all : .subviews }
 
     var body: some View {
         ZStack {
             CameraPreview(session: model.camera.session).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .simultaneousGesture(closeOnTap)
+                .gesture(MagnifyGesture(minimumScaleDelta: 0.01)
+                    .onChanged { setQuality(open: false); model.pinch($0.magnification) }
+                    .onEnded { _ in model.pinchEnded() })
 
             VStack(spacing: 12) {
-                badges
-                if !model.connected {
-                    noticeCard(title: String(localized: "接続が切れました"),
-                               body: model.isRecording ? String(localized: "録画は続行中。つながったら残りを送ります。") : String(localized: "つながったら残りを送ります。"))
-                }
-                if model.showsThermalCard { thermalCard }
-                if let n = model.notice {
-                    noticeCard(title: n, body: nil, onClose: { model.notice = nil })
-                        .transition(.opacity)
-                }
-                if let e = model.lastError {
-                    noticeCard(title: e, body: nil, onClose: { model.lastError = nil })
-                }
+                // パネルはカードの上に重ねる
+                Group { if model.isRecording { badges } else { idleBadges } }.zIndex(1)
+                VStack(spacing: 12) { cards }.simultaneousGesture(closeOnTap, including: closeMask)
                 Spacer()
-                controls
+                controls.simultaneousGesture(closeOnTap, including: closeMask)
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
             .padding(.bottom, 8)
+            // ガラスの部分は、映像の上で読めるようにいつも暗い色と白い文字
+            .environment(\.colorScheme, .dark)
+            .foregroundStyle(.white)
         }
-        .sheet(isPresented: $model.showSettings) { SettingsSheet().environmentObject(model) }
+        .onChange(of: model.isRecording) { _, _ in setQuality(open: false) }
+        .onChange(of: model.showSettings) { _, _ in setQuality(open: false) }
+        .onChange(of: model.dimmed) { _, _ in setQuality(open: false) }
     }
 
-    // 上のバッジ: 録画状態・接続方法・解像度 fps
-    private var badges: some View {
-        HStack(spacing: 6) {
-            if model.isRecording {
-                Badge(text: String(localized: "録画中 \(model.recElapsed)"), icon: "record.circle", fg: Theme.danger, bg: Theme.dangerSoft)
-            } else {
-                Badge(text: String(localized: "待機中"))
-            }
-            if model.connected {
-                Badge(text: model.viaUSB ? "USB" : "Wi-Fi", icon: "checkmark", fg: Theme.ok, bg: Theme.okSoft)
-            } else {
-                Badge(text: String(localized: "再接続中"), icon: "arrow.triangle.2.circlepath", fg: Theme.info, bg: Theme.infoSoft)
-            }
-            Badge(text: model.formatBadge)
+    @ViewBuilder private var cards: some View {
+        if !model.connected {
+            noticeCard(title: String(localized: "接続が切れました"),
+                       body: model.isRecording ? String(localized: "録画は続行中。つながったら残りを送ります。") : String(localized: "つながったら残りを送ります。"))
         }
-        .padding(5)
-        .background(Theme.surface, in: Capsule())
+        if model.showsThermalCard { thermalCard }
+        if let n = model.notice {
+            noticeCard(title: n, body: nil, onClose: { model.notice = nil })
+                .transition(.opacity)
+        }
+        if let e = model.lastError {
+            noticeCard(title: e, body: nil, onClose: { model.lastError = nil })
+        }
+    }
+
+    // 上 (録画していないとき): 左につなぎ方、右端に画質のボタン。押すと、すぐ下にパネル
+    private var idleBadges: some View {
+        HStack(spacing: 8) {
+            connection
+                .padding(.horizontal, 13).frame(height: 34)
+                .madoGlass(in: Capsule())
+                .simultaneousGesture(closeOnTap, including: closeMask)
+            Spacer(minLength: 0)
+            Button { setQuality(open: !qualityOpen) } label: {
+                HStack(spacing: 7) {
+                    Text(verbatim: model.formatBadge)
+                    Image(systemName: qualityOpen ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .bold))
+                }
+                .padding(.horizontal, 13).frame(height: 34)
+                .foregroundStyle(qualityOpen ? .black : .white)
+                .background { if qualityOpen { Capsule().fill(.white) } else { Color.clear.madoGlass(in: Capsule()) } }
+                .padding(.vertical, 5).contentShape(Rectangle())   // 押せる範囲は 44pt
+            }
+            .buttonStyle(.plain).padding(.vertical, -5)
+            .accessibilityLabel("録画の画質")
+            .accessibilityValue(Text("\(model.settings.resolution.label)、\(model.settings.fps)fps"))
+        }
+        .font(.system(size: 14, weight: .bold)).monospacedDigit()
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .overlay(alignment: .topTrailing) {
+            if qualityOpen { qualityPanel.offset(y: 44).transition(.opacity) }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var qualityPanel: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach(Resolution.allCases, id: \.self) { r in
+                    quality(r.label, on: model.settings.resolution == r, can: model.canUse(r), hot: model.isCritical && r == .k4) { model.selectResolution(r) }
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityLabel("解像度")
+            Rectangle().fill(.white.opacity(0.3)).frame(height: 1).padding(.horizontal, 14)
+            HStack(spacing: 0) {
+                ForEach(RecSettings.fpsChoices, id: \.self) { f in
+                    quality("\(f)fps", on: model.settings.fps == f, can: model.canUse(fps: f), hot: model.isCritical && f == 60) { model.update { $0.fps = f } }
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityLabel("フレームレート")
+        }
+        .padding(8).frame(width: 280)
+        .contentShape(Rectangle())
+        .madoGlass(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { setQuality(open: false) }
+    }
+
+    /// `can`: このカメラで使えるか。`hot`: 高温で今は選べない (薄くするが、押すと理由を出す。出した文が隠れないように閉じる)
+    private func quality(_ label: String, on: Bool, can: Bool, hot: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            if hot && !on { setQuality(open: false) }
+        } label: {
+            Text(verbatim: label).font(.system(size: 15, weight: .bold)).monospacedDigit()
+                .foregroundStyle(on ? .black : .white.opacity(can && !hot ? 1 : 0.4))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background { if on { Capsule().fill(.white) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!can && !on)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var connection: some View {
+        HStack(spacing: 7) {
+            Image(systemName: model.connected ? "checkmark" : "arrow.triangle.2.circlepath").font(.system(size: 12, weight: .bold))
+            Text(model.connected ? (model.viaUSB ? "USB" : "Wi-Fi") : String(localized: "再接続中"))
+        }
+    }
+
+    // 上 (録画中): 録画中 (透けない赤) と、つなぎ方・画質。表示だけ
+    private var badges: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Circle().fill(.white).frame(width: 9, height: 9)
+                Text("録画中 \(model.recElapsed)")
+            }
+            .padding(.horizontal, 13).frame(height: 34)
+            .background(Theme.recSolid, in: Capsule())
+            HStack(spacing: 7) {
+                connection
+                Rectangle().fill(.white.opacity(0.4)).frame(width: 1, height: 14)
+                Text(model.formatBadge)
+            }
+            .padding(.horizontal, 13).frame(height: 34)
+            .madoGlass(in: Capsule())
+        }
+        .font(.system(size: 14, weight: .bold)).monospacedDigit()
+        .lineLimit(1).minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -59,20 +169,20 @@ struct CameraView: View {
                 Image(systemName: "thermometer.medium").font(.system(size: 20, weight: .semibold))
                 Text("高温です").font(.system(size: 19, weight: .bold))
             }
-            .foregroundStyle(Theme.ink)
-            Text("画質を下げると止まりにくくなります。").font(.system(size: 15)).foregroundStyle(Theme.muted)
+            Text("画質を下げると止まりにくくなります。").font(.system(size: 15)).foregroundStyle(.white.opacity(0.85))
             HStack(spacing: 8) {
                 if model.canLowerQuality {
                     Button { model.lowerQuality() } label: {
                         Text("1080p・30fpsに下げる").font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Theme.onAccent)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(.black)
                             .padding(.horizontal, 20).frame(height: 44)
-                            .background(Theme.accent, in: Capsule())
+                            .background(.white, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
                 Button { model.thermalCardDismissed = true } label: {
-                    Text("続ける").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.muted)
+                    Text("続ける").font(.system(size: 16, weight: .bold))
                         .padding(.horizontal, 16).frame(height: 44)
                 }
                 .buttonStyle(.plain)
@@ -80,68 +190,142 @@ struct CameraView: View {
         }
         .padding(.horizontal, 20).padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r28, style: .continuous))
+        .madoGlass(in: RoundedRectangle(cornerRadius: Theme.r28, style: .continuous))
     }
 
     private func noticeCard(title: String, body: String?, onClose: (() -> Void)? = nil) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
-                if let body { Text(body).font(.system(size: 14)).foregroundStyle(Theme.muted) }
+                Text(title).font(.system(size: 17, weight: .bold))
+                if let body { Text(body).font(.system(size: 14)).foregroundStyle(.white.opacity(0.85)) }
             }
             Spacer()
             if let onClose {
-                Button(action: onClose) { Image(systemName: "xmark").foregroundStyle(Theme.muted) }.buttonStyle(.plain)
+                Button(action: onClose) { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    .accessibilityLabel("閉じる")
+                    .padding(.vertical, -12).padding(.trailing, -12)
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r28, style: .continuous))
+        .madoGlass(in: RoundedRectangle(cornerRadius: Theme.r28, style: .continuous))
     }
 
-    // 下のカード: カメラ切替・ライト・黒画面・録画・設定
+    // 下: 状態の行、ズームと前面⇄背面、ライト・黒画面・録画・設定
     private var controls: some View {
-        VStack(spacing: 14) {
-            let lenses = model.cameras.filter(\.isSingleLens)
-            if lenses.count > 1 {
-                Segmented(items: lenses.map { ($0.id, $0.label) },
-                          selection: Binding(get: { model.settings.deviceId }, set: { model.selectCamera($0) }))
+        GlassGroup {
+            VStack(spacing: 14) {
+                Text(verbatim: footer)
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .madoGlass(in: Capsule())
+                if model.zoomRuler { ZoomRuler(zoom: model.zoom) }
+                else {
+                    ZStack(alignment: .trailing) {
+                        ZoomButtons(zoom: model.zoom).frame(maxWidth: .infinity)
+                        if model.hasBothSides {
+                            RoundIconButton(icon: "arrow.triangle.2.circlepath.camera", label: String(localized: "前面と背面を切り替え")) { model.flipCamera() }
+                        }
+                    }
+                }
+                HStack(spacing: 12) {
+                    RoundIconButton(icon: model.settings.torch ? "bolt.fill" : "bolt", label: String(localized: "ライト"),
+                                    enabled: model.currentCameraHasTorch, on: model.settings.torch) { model.toggleTorch() }
+                    RoundIconButton(icon: "moon", label: String(localized: "黒画面")) { model.dim() }
+                    recordButton
+                    RoundIconButton(icon: "gearshape", label: String(localized: "設定")) { model.showSettings = true }
+                }
             }
-            HStack(spacing: 10) {
-                RoundIconButton(icon: model.settings.torch ? "bolt.fill" : "bolt", label: String(localized: "ライト"),
-                                enabled: model.currentCameraHasTorch, on: model.settings.torch) { model.toggleTorch() }
-                RoundIconButton(icon: "moon", label: String(localized: "黒画面")) { model.dim() }
-                recordButton
-                RoundIconButton(icon: "gearshape", label: String(localized: "設定")) { model.showSettings = true }
-            }
-            HStack {
-                Text(footerLeft).monospacedDigit()
-                Spacer()
-                Text(!model.previewActive ? String(localized: "ライブ映像なし") : model.liveNote ?? String(localized: "ライブ映像 \(model.liveQuality.label)"))
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.muted)
-            .padding(.horizontal, 4)
         }
-        .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r28, style: .continuous))
     }
 
+    // 押し間違えないように、ここはガラスにしない
     private var recordButton: some View {
         Button { model.toggleRecording() } label: {
-            HStack(spacing: 10) {
-                Image(systemName: model.isRecording ? "square" : "circle").font(.system(size: 16, weight: .bold))
-                Text(model.isRecording ? String(localized: "録画停止") : String(localized: "録画開始")).font(.system(size: 17, weight: .bold))
+            HStack(spacing: 11) {
+                if model.isRecording { RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 14, height: 14) }
+                else { Circle().fill(Theme.recSolid).frame(width: 15, height: 15) }
+                Text(model.isRecording ? String(localized: "録画停止") : String(localized: "録画開始")).font(.system(size: 18, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .foregroundStyle(model.isRecording ? Theme.danger : Theme.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(model.isRecording ? Theme.dangerSoft : Theme.accent, in: Capsule())
+            .foregroundStyle(model.isRecording ? .white : .black)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(model.isRecording ? Theme.recSolid : .white, in: Capsule())
         }
         .buttonStyle(.plain)
     }
 
-    private var footerLeft: String {
-        if model.isRecording || model.pendingBytes > 0 { return String(localized: "未送信 \(Fmt.megabytes(model.pendingBytes))") }
-        return String(localized: "PCに保存します")
+    /// 「未送信 12 MB · ライブ映像 1080p60」
+    private var footer: String {
+        let live = !model.previewActive ? String(localized: "ライブ映像なし") : model.liveNote ?? String(localized: "ライブ映像 \(model.liveQuality.label)")
+        guard model.isRecording || model.pendingBytes > 0 else { return live }
+        return String(localized: "未送信 \(Fmt.megabytes(model.pendingBytes))") + "  ·  " + live
+    }
+}
+
+/// 機種にあるレンズの倍率のボタン。今の範囲のボタンだけ、今の倍率に変わる (SPEC 8.1)
+struct ZoomButtons: View {
+    @EnvironmentObject var model: AppModel
+    let zoom: ZoomState
+
+    var body: some View {
+        let current = zoom.stops.last { $0 <= zoom.factor + 0.04 } ?? zoom.stops.first ?? 1
+        HStack(spacing: 0) {
+            ForEach(zoom.stops, id: \.self) { s in
+                let on = s == current
+                Button { model.zoomButton(s) } label: {
+                    Text(verbatim: "\(ZoomMath.label(on ? zoom.factor : s))×")
+                        .font(.system(size: 15, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(on ? .black : .white)
+                        .frame(width: 60, height: 42)
+                        .background { if on { Capsule().fill(.white) } }
+                        .frame(height: 50)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 4)
+        .madoGlass(in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("ズーム"))
+        .accessibilityValue(Text("\(ZoomMath.label(zoom.factor))倍"))
+        .accessibilityAdjustableAction { d in
+            switch d { case .increment: model.zoomStep(up: true); case .decrement: model.zoomStep(up: false); @unknown default: break }
+        }
+    }
+}
+
+/// 2 本指でズームしているあいだの倍率と目盛り (目盛りは対数)
+struct ZoomRuler: View {
+    let zoom: ZoomState
+
+    private func x(_ f: Double, _ w: CGFloat) -> CGFloat {
+        guard zoom.max > zoom.min else { return 0 }
+        return w * CGFloat(log(f / zoom.min) / log(zoom.max / zoom.min))
+    }
+    private var marks: [Double] { ([zoom.min] + [1, 2, 3, 5].filter { $0 > zoom.min && $0 < zoom.max } + [zoom.max]) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(verbatim: "\(ZoomMath.label(zoom.factor))×").font(.system(size: 20, weight: .bold)).monospacedDigit().foregroundStyle(.black)
+                .padding(.horizontal, 18).frame(height: 38).background(.white, in: Capsule())
+            GeometryReader { g in
+                let w = g.size.width
+                ForEach(0..<33, id: \.self) { i in
+                    Rectangle().fill(.white.opacity(0.5)).frame(width: 1, height: 8).position(x: w * CGFloat(i) / 32, y: 12)
+                }
+                ForEach(marks, id: \.self) { m in
+                    Rectangle().fill(.white).frame(width: 2, height: 18).position(x: x(m, w), y: 12)
+                    Text(verbatim: ZoomMath.label(m)).font(.system(size: 12, weight: .semibold)).monospacedDigit().position(x: x(m, w), y: 34)
+                }
+                Capsule().fill(.white).frame(width: 5, height: 26).position(x: x(ZoomMath.clamp(zoom.factor, zoom.min, zoom.max), w), y: 12)
+            }
+            .frame(height: 44)
+            .padding(.horizontal, 28).padding(.vertical, 8)
+            .madoGlass(in: Capsule())
+        }
+        .accessibilityHidden(true)
     }
 }

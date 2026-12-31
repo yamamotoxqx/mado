@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "ja",
   "strings" : {
+    "%@ に接続" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last connected %@"
+          }
+        }
+      }
+    },
+    "%@、%lldfps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lldfps"
+          }
+        }
+      }
+    },
+    "%@倍" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ times"
+          }
+        }
+      }
+    },
     "%lld" : {
       "shouldTranslate" : false
     },
@@ -44,12 +74,12 @@
         }
       }
     },
-    "Macなら、ZoomなどのカメラでMadoを選ぶだけ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS" : {
+    "Macなら、ZoomなどのカメラでMadoを選ぶ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On a Mac, just choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS."
+            "value" : "On a Mac, choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS."
           }
         }
       }
@@ -117,12 +147,12 @@
         }
       }
     },
-    "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ" : {
+    "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶ" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Mado Server's URL as a Browser Source in OBS and start the virtual camera. On a Mac, just choose Mado as the camera in Zoom and others."
+            "value" : "Add Mado Server's URL as a Browser Source in OBS and start the virtual camera. On a Mac, choose Mado as the camera in Zoom and others."
           }
         }
       }
@@ -137,16 +167,6 @@
         }
       }
     },
-    "PCで %@ を入力" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter %@ on your computer"
-          }
-        }
-      }
-    },
     "PCに Mado サーバーを入れる" : {
       "localizations" : {
         "en" : {
@@ -157,22 +177,22 @@
         }
       }
     },
-    "PCにつないで使います" : {
+    "PCに入力" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect to your computer"
+            "value" : "Enter on your computer"
           }
         }
       }
     },
-    "PCに保存します" : {
+    "PCのMadoを更新してください" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saves to your computer"
+            "value" : "Update Mado on your computer"
           }
         }
       }
@@ -197,22 +217,12 @@
         }
       }
     },
-    "PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません" : {
+    "PCの画面とOBSの映像。録画には影響しません" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording."
-          }
-        }
-      }
-    },
-    "PCの画面に出る名前。空なら機種名（%@）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Name shown on your computer. If empty, the model name (%@)."
+            "value" : "Video for your computer and OBS. Doesn't affect recordings"
           }
         }
       }
@@ -247,12 +257,12 @@
         }
       }
     },
-    "USBは挿すだけ。Wi-Fiは同じネットワークに" : {
+    "USBケーブルか、同じWi-Fiでつなぐ" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For USB, just plug in. For Wi-Fi, use the same network."
+            "value" : "Use a USB cable or the same Wi-Fi"
           }
         }
       }
@@ -397,6 +407,26 @@
         }
       }
     },
+    "「%@」を保存しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved “%@”"
+          }
+        }
+      }
+    },
+    "「%@」を削除しますか？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”?"
+          }
+        }
+      }
+    },
     "いまは %@" : {
       "localizations" : {
         "en" : {
@@ -407,12 +437,12 @@
         }
       }
     },
-    "この iPhoneの名前" : {
+    "この iPhone" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone Name"
+            "value" : "This iPhone"
           }
         }
       }
@@ -423,16 +453,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This app"
-          }
-        }
-      }
-    },
-    "この機種で使えるものだけ表示" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only cameras on this model are shown"
           }
         }
       }
@@ -497,6 +517,16 @@
         }
       }
     },
+    "まだありません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None yet"
+          }
+        }
+      }
+    },
     "アクセスの許可" : {
       "localizations" : {
         "en" : {
@@ -517,12 +547,12 @@
         }
       }
     },
-    "オフにすると画角が広くなります" : {
+    "オフで画角が広く" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Off for a wider view"
+            "value" : "Off gives a wider view"
           }
         }
       }
@@ -597,6 +627,16 @@
         }
       }
     },
+    "キャンセル" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
     "サイト" : {
       "localizations" : {
         "en" : {
@@ -617,12 +657,12 @@
         }
       }
     },
-    "ズームで自動選択" : {
+    "ズーム" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chosen by zoom"
+            "value" : "Zoom"
           }
         }
       }
@@ -707,6 +747,16 @@
         }
       }
     },
+    "ライブ映像" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Video"
+          }
+        }
+      }
+    },
     "ライブ映像 %@" : {
       "localizations" : {
         "en" : {
@@ -723,16 +773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No live video"
-          }
-        }
-      }
-    },
-    "ライブ映像の画質" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Video Quality"
           }
         }
       }
@@ -797,12 +837,12 @@
         }
       }
     },
-    "例：書斎のiPhone" : {
+    "保存したPC" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "e.g. Study iPhone"
+            "value" : "Saved Computers"
           }
         }
       }
@@ -837,12 +877,12 @@
         }
       }
     },
-    "初回は「詳細情報」→「実行」" : {
+    "削除" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "First time: “More info” → “Run anyway”"
+            "value" : "Delete"
           }
         }
       }
@@ -853,6 +893,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Front"
+          }
+        }
+      }
+    },
+    "前面と背面を切り替え" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Between Front and Back"
+          }
+        }
+      }
+    },
+    "名前" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
           }
         }
       }
@@ -927,22 +987,22 @@
         }
       }
     },
-    "挿すだけで開始" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Just plug in to start"
-          }
-        }
-      }
-    },
     "接続が切れました" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disconnected"
+          }
+        }
+      }
+    },
+    "接続中 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected · %@"
           }
         }
       }
@@ -1047,6 +1107,16 @@
         }
       }
     },
+    "画質" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quality"
+          }
+        }
+      }
+    },
     "画質を下げると止まりにくくなります。" : {
       "localizations" : {
         "en" : {
@@ -1097,22 +1167,12 @@
         }
       }
     },
-    "背面のレンズ同士を、ズームでなめらかに切り替えます" : {
+    "背面" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Switches between back lenses smoothly with a zoom"
-          }
-        }
-      }
-    },
-    "自動切替" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto"
+            "value" : "Back"
           }
         }
       }
@@ -1177,6 +1237,16 @@
         }
       }
     },
+    "警告が出たら「詳細情報」→「実行」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If a warning appears: More info → Run anyway"
+          }
+        }
+      }
+    },
     "警告は出ません。ダブルクリックで開けます" : {
       "localizations" : {
         "en" : {
@@ -1217,32 +1287,12 @@
         }
       }
     },
-    "録画の向き。持ち方に合わせて上下は自動で直ります" : {
+    "録画の画質" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recording orientation. Upside down is fixed automatically."
-          }
-        }
-      }
-    },
-    "録画の設定はPCと共有します" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recording settings are shared with your computer"
-          }
-        }
-      }
-    },
-    "録画はPCに保存。iPhoneには残りません" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved to your computer. Nothing stays on iPhone."
+            "value" : "Recording quality"
           }
         }
       }

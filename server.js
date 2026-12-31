@@ -14,6 +14,7 @@
  *   USBMUXD_SOCKET_ADDRESS     usbmuxd の場所 (既定 macOS/Linux: /var/run/usbmuxd、Windows: 127.0.0.1:27015)
  *   PUBLIC_DIR                 ビューアーのファイルの場所 (既定 ./public)
  *   MDNS=0                     同じネットワークの iPhone を mDNS で探さない。MDNS_ADDRESS=host:port はテスト用の問い合わせ先
+ *   MADO_LAN=1                 ほかの PC からも開けるようにする (設定「ほかの PC からも開く」と同じ。SPEC 5)
  *   MADO_APP_TOKEN / MADO_EXIT_ON_STDIN_END   PC アプリ (desktop/) が sidecar として起動するときに渡す (SPEC 5, 6)
  */
 'use strict';
@@ -29,6 +30,8 @@ const { WebSocketServer, WebSocket } = require('ws');
 const usbmux = require('./usbmux');
 const mdns = require('./mdns');
 const fmp4 = require('./fmp4');
+const access = require('./access');
+const secure = require('./secure');
 
 // ---------------------------------------------------------------- 設定
 function arg(name, envName, def) {
@@ -46,12 +49,16 @@ const APP_PREFS_FILE = path.join(DATA_DIR, 'app.json');
 let REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
 // 言語 (SPEC 9.1): 'auto' (既定。PC アプリは OS、ブラウザーはブラウザーの言語) / 'ja' / 'en'。data/app.json の lang
 let LANG_SETTING = 'auto';
+// ほかの PC からも開く (SPEC 5)。既定はこの PC からだけ。data/app.json の lan。MADO_LAN=1 なら常にオン
+const LAN_ENV = process.env.MADO_LAN === '1';
+let LAN_SETTING = false;
 let appPrefs = {};
 try {
   const saved = JSON.parse(fs.readFileSync(APP_PREFS_FILE, 'utf8'));
   if (saved && typeof saved === 'object') appPrefs = saved;
   if (saved && typeof saved.recDir === 'string' && path.isAbsolute(saved.recDir)) REC_DIR = saved.recDir;
   if (saved && ['auto', 'ja', 'en'].includes(saved.lang)) LANG_SETTING = saved.lang;
+  if (saved && saved.lan === true) LAN_SETTING = true;
 } catch { /* 未設定 */ }
 function saveAppPrefs(patch) {
   appPrefs = { ...appPrefs, ...patch };
@@ -85,10 +92,12 @@ function reqLang(req) {
 const SERVER_STRINGS = {
   ja: {
     'handoff.title': 'Mado サーバーで開きました', 'handoff.body': 'iPhone ({ip}) につなぎます。このタブは閉じてかまいません。', 'handoff.here': 'このブラウザーで開く',
+    'deny.title': 'この PC からだけ開けます', 'deny.body': 'Mado の設定「この PC」で変えられます。',
     'dir.bad': 'フォルダの指定が正しくありません', 'dir.rec': '録画中は保存先を変えられません', 'dir.noWrite': 'このフォルダには保存できません ({e})',
   },
   en: {
     'handoff.title': 'Opened in Mado Server', 'handoff.body': 'Connecting to iPhone ({ip}). You can close this tab.', 'handoff.here': 'Open in This Browser',
+    'deny.title': 'Only available on this computer', 'deny.body': 'You can change this in Mado Settings, under This Computer.',
     'dir.bad': 'Invalid folder', 'dir.rec': "Can't change the folder while recording", 'dir.noWrite': "Can't save to this folder ({e})",
   },
 };
@@ -118,6 +127,7 @@ const DEFAULT_CONFIG = {
   orientation: 'landscape', // landscape / portrait
   torch: false,          // ライト
   nativeDeviceId: 'back-wide', // カメラ (iPhone とは config.deviceId でやりとりする)
+  zoom: null,            // 落ち着いた倍率 (広角が 1。SPEC 3.1)。null はまだ分からない (iPhone に送らない)
   webcam: '1080p60',     // ライブ映像の画質 (SPEC 3.4)
   lensSwitch: 'smooth',  // 背面レンズの切り替え smooth (ズームでなめらかに) / instant (すぐ。SPEC 3.1)
   bitrate: 0,            // 録画のビットレート Mbps。0 は自動 (SPEC 3.2)
@@ -127,6 +137,9 @@ const WEBCAM_CHOICES = ['720p30', '720p60', '1080p30', '1080p60', '4k30'];
 const BITRATE_CHOICES = [0, 20, 35, 50, 70, 100];
 const LIVE_BITRATE_CHOICES = [0, 2, 4, 6, 10, 20];
 
+const ZOOM_LIVE_MS = 34;
+const validZoom = v => typeof v === 'number' && v >= 0.1 && v <= 20;
+
 const CONFIG_RULES = {
   resolution: v => ['720p', '1080p', '4k'].includes(v),
   fps: v => [15, 24, 25, 30, 48, 50, 60].includes(v),
@@ -135,7 +148,8 @@ const CONFIG_RULES = {
   stabilization: v => ['off', 'standard', 'cinematic'].includes(v),
   orientation: v => ['landscape', 'portrait'].includes(v),
   torch: v => typeof v === 'boolean',
-  nativeDeviceId: v => /^(back-(ultrawide|wide|tele|auto)|front)$/.test(v),
+  nativeDeviceId: v => /^(back-(ultrawide|wide|tele)|front)$/.test(v),
+  zoom: validZoom,
   webcam: v => WEBCAM_CHOICES.includes(v),
   lensSwitch: v => ['smooth', 'instant'].includes(v),
   bitrate: v => BITRATE_CHOICES.includes(v),
@@ -148,14 +162,18 @@ const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orien
 let config = { ...DEFAULT_CONFIG };
 try {
   const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  if (saved && saved.nativeDeviceId === 'back-auto') saved.nativeDeviceId = 'back-wide';   // 前の版の「自動切替」
   for (const k of Object.keys(DEFAULT_CONFIG)) if (saved && CONFIG_RULES[k](saved[k])) config[k] = saved[k];
 } catch { /* first run */ }
 
 function applyConfigPatch(patch) {
   const changed = {};
+  if (patch && patch.nativeDeviceId === 'back-auto') patch.nativeDeviceId = 'back-wide';
   for (const [k, v] of Object.entries(patch || {})) {
     if (CONFIG_RULES[k] && CONFIG_RULES[k](v) && config[k] !== v) { config[k] = v; changed[k] = v; }
   }
+  // ズームの無い iPhone でレンズを替えた: 前の倍率は合わないので忘れる
+  if (changed.nativeDeviceId && !('zoom' in patch) && native.connected && !native.canZoom()) config.zoom = null;
   if (Object.keys(changed).length) {
     fs.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2), () => {});
   }
@@ -276,10 +294,14 @@ async function listRecordings() {
 }
 
 // 接続元と接続先のアドレスが同じ = この PC のブラウザーから (IP アドレスで開いても分かる)
-function bareAddr(a) { return String(a || '').replace(/^::ffff:/, ''); }
-function fromThisPc(req) {
-  const r = bareAddr(req.socket.remoteAddress);
-  return !!r && r === bareAddr(req.socket.localAddress);
+function fromThisPc(req) { return access.sameMachine(req.socket.remoteAddress, req.socket.localAddress); }
+function lanOpen() { return LAN_ENV || LAN_SETTING; }
+/** 開いてよい相手か。HTTP と /ws の入り口で必ず通す (access.js、SPEC 5) */
+function allowRequest(req) {
+  return access.allow({
+    remote: req.socket.remoteAddress, local: req.socket.localAddress, host: req.headers.host, origin: req.headers.origin,
+    lan: lanOpen(), addresses: lanAddresses().map(a => a.address), hostname: os.hostname(),
+  });
 }
 function hostIsLocalhost(req) {
   const h = String(req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -288,6 +310,10 @@ function hostIsLocalhost(req) {
 
 // 共有の URL をブラウザーで開いたときの案内 (PC アプリの窓でつなぐ)
 function handoffPage(ip, hereUrl, lang = 'ja') {
+  return noticePage(lang, st(lang, 'handoff.title'), st(lang, 'handoff.body', { ip }), hereUrl, st(lang, 'handoff.here'));
+}
+// サーバーが作る短い案内のページ
+function noticePage(lang, title, body, link, linkText) {
   const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mado</title><style>
@@ -303,9 +329,9 @@ p{color:var(--muted);font-size:14px;line-height:1.7;margin:0 0 20px}
 a{color:var(--ink);font-size:14px;font-weight:700}
 </style></head><body><div class="card">
 <div class="logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><rect x="18.5" y="18.5" width="63" height="63" rx="10" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" fill="var(--surface)" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></svg>Mado</div>
-<h1>${esc(st(lang, 'handoff.title'))}</h1>
-<p>${esc(st(lang, 'handoff.body', { ip }))}</p>
-<a href="${esc(hereUrl)}">${esc(st(lang, 'handoff.here'))}</a>
+<h1>${esc(title)}</h1>
+<p>${esc(body)}</p>
+${link ? `<a href="${esc(link)}">${esc(linkText)}</a>` : ''}
 </div></body></html>`;
 }
 
@@ -353,8 +379,13 @@ function setRecDir(dir) {
 }
 
 async function handleHttp(req, res) {
-  const url = new URL(req.url, 'http://x');
-  const p = decodeURIComponent(url.pathname);
+  if (!allowRequest(req)) {
+    if (!/text\/html/.test(req.headers.accept || '')) return send(res, 403, 'Forbidden');
+    const L = reqLang(req);
+    return send(res, 403, noticePage(L, st(L, 'deny.title'), st(L, 'deny.body')), { 'Content-Type': 'text/html; charset=utf-8' });
+  }
+  let url, p;
+  try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { return send(res, 400, 'Bad Request'); }
 
   // 同じ PC から IP アドレスで開かれたら localhost へ (http の IP アドレスは安全なコンテキストにならず WebCodecs が使えない。SPEC 5)
   if (['/', '/index.html', '/viewer'].includes(p) && fromThisPc(req) && !hostIsLocalhost(req)) {
@@ -372,8 +403,7 @@ async function handleHttp(req, res) {
     const t = parseNativeTarget(want);
     if (t) {
       console.log(`◎ 共有の URL から開かれました。Wi-Fi の接続先: ${t}`);
-      native.setTarget(t, true);
-      broadcastViewers(serverState());
+      native.connectTo(t);
       appFocusSeq++;
     }
     const here = new URLSearchParams(url.search); here.set('here', '1');
@@ -441,6 +471,7 @@ async function handleHttp(req, res) {
 
 // ---------------------------------------------------------------- ビューアー (/ws: 制御・状態・プレビューの中継)
 // role: 'viewer' (映像を出す画面) / 'settings' (設定の画面。状態と設定だけ受け取り、映像は送らない・ビューアーの数に入れない)
+//       'cli' (コマンド mado。同じ PC からだけ。settings と同じく映像は送らず、今の録画のファイル rec-files も受け取る。SPEC 6.4)
 //       'vcam' (Mac のカメラ = Camera Extension。同じ PC からだけ。映像の中継・キーフレーム・プレビューを止めるかの数え方はビューアーと同じ)
 const clients = new Map(); // id -> { ws, role }
 const STREAM_ROLES = ['viewer', 'vcam'];
@@ -461,6 +492,7 @@ function serverState() {
     native: native.info(),
     vcam: { active: vcamActive() },
     lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
+    lan: lanOpen(), lanEnv: LAN_ENV || undefined,
   };
 }
 // PC アプリのメニューバーに出す状態。recording は「終了すると録画が途切れる」か (iPhone で録画中、または書きかけのファイルがある)
@@ -472,6 +504,7 @@ function appStatus() {
     connected: native.connected, device: i.device, model: i.model || null, transport: i.transport,
     recording: !!rec || writing, startedAt: rec ? rec.startedAt || null : null, focusSeq: appFocusSeq,
     lang: appLang(), langSetting: LANG_SETTING,
+    usbHelpKey: i.usb.helpKey || null,
     vcam: { active: vcamActive() },
   };
 }
@@ -484,6 +517,7 @@ const wssMain = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 })
 wssMain.on('connection', (ws, req) => {
   const id = crypto.randomUUID();
   ws.isAlive = true;
+  ws.fromThisPc = fromThisPc(req);
   ws.on('pong', () => { ws.isAlive = true; });
 
   ws.on('message', (data, isBinary) => {
@@ -493,16 +527,21 @@ wssMain.on('connection', (ws, req) => {
 
     if (msg.type === 'hello') {
       if (me) return;
-      const role = msg.role === 'settings' || msg.role === 'vcam' ? msg.role : 'viewer';
+      const role = ['settings', 'vcam', 'cli'].includes(msg.role) ? msg.role : 'viewer';
       // Mac のカメラは同じ PC (ループバック) からだけ。ほかの PC から映像を抜き出す口にしない
       if (role === 'vcam' && !isLoopback(req)) {
         sendTo(ws, { type: 'error', key: 'err.vcamLocal', message: 'vcam は同じ PC からだけ使えます' });
+        return ws.close(4003, 'loopback only');
+      }
+      if (role === 'cli' && !isLoopback(req)) {
+        sendTo(ws, { type: 'error', key: 'err.cliLocal', message: 'コマンドは同じ PC からだけ使えます' });
         return ws.close(4003, 'loopback only');
       }
       clients.set(id, { ws, role, ip: req.socket.remoteAddress });
       sendTo(ws, { type: 'welcome', id, role, config });
       sendTo(ws, serverState());
       if (native.status) sendTo(ws, { type: 'native-status', status: native.status, rec: native.recInfo() });
+      if (role === 'cli') native.sendRecFiles();
       if (role === 'vcam') console.log('Mac のカメラ: ほかのアプリが映し始めました');
       if (STREAM_ROLES.includes(role)) {
         native.requestKeyframe(); // 途中から来たビューアーは次のキーフレームから表示する
@@ -521,6 +560,15 @@ wssMain.on('connection', (ws, req) => {
           console.log(`◎ 言語: ${LANG_SETTING}`);
           broadcastViewers(serverState());
         }
+        break;
+      }
+      case 'setLan': { // 設定ウィンドウの「ほかの PC からも開く」(同じ PC からだけ)
+        if (!isLoopback(req) || typeof msg.on !== 'boolean') return;
+        LAN_SETTING = msg.on;
+        saveAppPrefs({ lan: LAN_SETTING });
+        console.log(`◎ ほかの PC からも開く: ${lanOpen() ? 'オン' : 'オフ'}`);
+        if (!lanOpen()) for (const w of wssMain.clients) if (!w.fromThisPc) w.terminate();
+        broadcastViewers(serverState());
         break;
       }
       case 'setConfig': {
@@ -554,9 +602,16 @@ wssMain.on('connection', (ws, req) => {
       }
       case 'native-connect': { // ビューアーの IP 入力欄から
         const t = parseNativeTarget(msg.target);
-        if (msg.target && !t) return sendTo(ws, { type: 'error', key: 'err.badIp', message: 'IP の形式が正しくありません (例 192.168.1.23)' });
-        native.setTarget(t, true);
-        broadcastViewers(serverState());
+        if (msg.target && !t) return sendTo(ws, { type: 'error', key: 'err.badIp', message: 'IPアドレスの形が違います (例 192.168.1.23)' });
+        native.connectTo(t);
+        break;
+      }
+      case 'pair-code': native.enterCode(msg.code); break;       // iPhone に出た 6 桁
+      case 'pair-cancel': native.cancelPairing(); broadcastViewers(serverState()); break;
+      case 'native-forget': { // 設定の「保存した iPhone」の「削除」(同じ PC からだけ)
+        if (!isLoopback(req) || typeof msg.id !== 'string') return;
+        if (native.isRecording()) return sendTo(ws, { type: 'error', key: 'err.recLocked', message: '録画中は変更できません。止めてから変えてください' });
+        native.forget(msg.id);
         break;
       }
       case 'record': { // ビューアー → iPhone アプリ
@@ -565,6 +620,15 @@ wssMain.on('connection', (ws, req) => {
         if (!native.connected && action === 'stop' && native.stopWhileLost()) break;
         if (!native.connected) return sendTo(ws, { type: 'error', key: 'err.notConnected', message: 'iPhone がつながっていません' });
         native.send({ type: 'record', action });
+        break;
+      }
+      case 'zoom': { // SPEC 4
+        if (me.role !== 'viewer' && me.role !== 'cli') return;
+        if (msg.dir !== undefined) {
+          if (![-1, 0, 1].includes(msg.dir)) return;
+          me.zooming = msg.dir !== 0;
+          native.zoom({ type: 'zoom', dir: msg.dir });
+        } else if (validZoom(msg.to)) native.zoom({ type: 'zoom', to: msg.to, ...(msg.live === true ? { live: true } : {}) });
         break;
       }
       case 'keyframe': { // ビューアーがデコードに失敗した / 取りこぼした
@@ -593,6 +657,7 @@ wssMain.on('connection', (ws, req) => {
   ws.on('close', () => {
     const c = clients.get(id);
     if (c && c.role === 'vcam') console.log('Mac のカメラ: 止めました');
+    if (c && c.zooming) native.zoom({ type: 'zoom', dir: 0 });   // 長押しのまま閉じた
     if (clients.delete(id)) notifyViewerList();
   });
 });
@@ -659,6 +724,7 @@ function finalizeRecording(rec, reason, { keepFmp4 = false } = {}) {
     if (rec.resumeKey && rec.ended) resume.markEnded(rec.resumeKey);
     else if (rec.resumeKey && remuxed) resume.forget(rec.resumeKey);
     rec.done = true;
+    native.sendRecFiles();
     if (rec.onFinalized) { try { rec.onFinalized(); } catch (e) { console.warn(e.message); } }
     if (keepFmp4 && REMUX && rec.bytes > 0 && !shuttingDown) remuxLater(rec);
     broadcastViewers({ type: 'recordings-changed' });
@@ -729,11 +795,13 @@ function parseNativeTarget(s) {
 }
 
 // usbmuxd が無いとき (つながらないとき) の案内 (OS ごと)。ビューアーは usb.helpKey で訳す
-function usbHelpKey() { return process.platform === 'darwin' ? 'usb.helpMac' : process.platform === 'win32' ? 'usb.helpWin' : 'usb.helpLinux'; }
+// Windows は画面が「Apple Devices が入っていません」とストアのボタンを出す (SPEC 6.1)
+const USB_PLATFORM = process.env.MADO_TEST_PLATFORM || process.platform;   // テストで Windows の案内を確かめるため
+function usbHelpKey() { return USB_PLATFORM === 'darwin' ? 'usb.helpMac' : USB_PLATFORM === 'win32' ? 'usb.noAppleDevices' : 'usb.helpLinux'; }
 function usbHelp() {
-  switch (process.platform) {
+  switch (USB_PLATFORM) {
     case 'darwin': return 'Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください';
-    case 'win32': return 'Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください';
+    case 'win32': return 'Apple Devices が入っていません (Microsoft Store から入れられます)';
     default: return 'sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください';
   }
 }
@@ -754,6 +822,7 @@ function wifiErrorReason(e) {
 
 // ビューアーで訳すためのキー ({key, vars})。wifiErrorReason と同じ分け方
 function wifiErrorKey(e) {
+  if (SECURE_ERRORS[e.mado]) return { key: SECURE_ERRORS[e.mado][0], full: true };
   const code = e.code || '';
   if (code === 'ECONNREFUSED') return { key: 'wifi.refused' };
   if (code === 'ETIMEDOUT' || code === 'EHOSTDOWN' || /timed out/i.test(e.message || '')) return { key: 'wifi.timeout' };
@@ -906,6 +975,22 @@ function readLog(jsonPath) {
   try { const j = JSON.parse(fs.readFileSync(jsonPath, 'utf8')); return j && Array.isArray(j.events) ? j : null; } catch { return null; }
 }
 
+// Wi-Fi の iPhone に断られた理由 (secure.js の e.mado)。10 秒待たずに出す
+const SECURE_ERRORS = {
+  old: ['wifi.updateIphone', 'iPhone の Mado を更新してください'],
+  version: ['wifi.updateBoth', 'iPhone と PC の Mado を更新してください'],
+  busy: ['wifi.busy', 'ほかの PC が使用中です'],
+  wait: ['wifi.wait', '数字が 5 回違いました。1 分後につないでください'],
+};
+const PAIR_MS = 130e3;                    // iPhone は 2 分で数字を捨てる。PC 側の保険
+const USB_BUSY_MS = 10e3;                 // 有線でほかの PC が使用中のとき、次に試すまで
+
+// この PC の名前 (iPhone の「保存したPC」に出る)。Mac はコンピュータ名
+let PC_NAME = os.hostname().replace(/\.local$/, '').slice(0, 60);
+if (process.platform === 'darwin') {
+  require('child_process').execFile('/usr/sbin/scutil', ['--get', 'ComputerName'], (e, out) => { if (!e && out.trim()) PC_NAME = out.trim().slice(0, 60); });
+}
+
 const native = {
   target: null,       // "host:port"
   ws: null,
@@ -929,7 +1014,15 @@ const native = {
   usb: { watcher: null, ready: false, missing: false, lastErr: null, disabled: false, devices: new Map() },   // devices: DeviceID -> {id, udid, name}
   browser: null,      // mDNS で同じネットワークの iPhone を探す (mdns.js)
   found: [],          // 見つかった iPhone [{id, name, ip, port}]
-  known: new Map(),   // 一度つないだ iPhone: id -> {id, name}。data/native.json に保存
+  // 保存した iPhone: id -> {id, name, pair, key (Buffer), lastUsed, lastIp, udid}。data/native.json に保存 (SPEC 4.1)。
+  // key の無い項目は前の版が書いたもの。自動ではつながない
+  known: new Map(),
+  pcId: null,         // この PC の ID (UUID)
+  rejected: new Set(), // 鍵が合わないと iPhone に断られた id。自動ではつながず、「つなぐ」でペアリングする
+  hold: false,        // 版が合わない。もう一度「つなぐ」を押すまで自動で試さない
+  pairing: null,      // 進んでいるペアリング {p, target, name, error}
+  wifiEntry: null,    // Wi-Fi で今使っている known の項目
+  usbBusyUntil: 0,
   pendingStop: new Set(), // つながっていないあいだに PC で止めた録画の recId (つながり直したら iPhone でも止める)
 
   info() {
@@ -939,11 +1032,17 @@ const native = {
     // 名前の優先順 (SPEC 3.5): アプリで付けた名前 (hello.device) > USB なら lockdown の端末名 > 'iPhone'
     const usbName = this.route === 'usb' && (u.devices.get(+String(this.target).slice(4)) || {}).name;
     return {
-      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, build: h.build, cameras: h.cameras || [],
+      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, build: h.build, cameras: h.cameras || [], features: Array.isArray(h.features) ? h.features : [],
       transport: this.route || 'wifi', error: this.wifiErrorText() || undefined, errorKey: this.wifiErrorText() ? wifiErrorKey(this.wifiErr) : undefined,
       usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, helpKey: u.missing ? usbHelpKey() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
       // mDNS で見つかった iPhone。known = 一度つないだことがある (自動でつなぐ)。初めての iPhone は「つなぐ」を押すまでつながない
-      found: this.found.map(d => ({ id: d.id, name: d.name, ip: d.ip, port: d.port, target: `${d.ip}:${d.port}`, known: this.known.has(d.id), current: !!(this.connected && h.id === d.id) })),
+      found: this.found.map(d => ({ id: d.id, name: d.name, ip: d.ip, port: d.port, target: `${d.ip}:${d.port}`, known: this.usable(d.id), current: !!(this.connected && h.id === d.id) })),
+      // 今つなごうとしている Wi-Fi の接続先 (「つないでいます…」)
+      trying: this.connected ? null : this.pairing ? this.pairing.target : this.entryFor(this.wifiTarget) && !this.hold ? this.wifiTarget : null,
+      // 鍵と数字は入れない
+      saved: [...this.known.values()].filter(k => k.key).sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0))
+        .map(k => ({ id: k.id, name: k.name, lastUsed: k.lastUsed || null, current: !!(this.connected && h.id === k.id) })),
+      pairing: this.pairing ? { stage: this.pairing.p.stage, name: this.pairing.name, error: this.pairing.error || undefined } : null,
     };
   },
 
@@ -963,9 +1062,14 @@ const native = {
     this.wifiTarget = env || parseNativeTarget(saved.target);
     this.wifiSince = Date.now();
     for (const k of Array.isArray(saved.known) ? saved.known : []) {
-      if (k && typeof k.id === 'string' && k.id) this.known.set(k.id, { id: k.id, name: typeof k.name === 'string' ? k.name : '' });
+      if (k && typeof k.id === 'string' && k.id) {
+        const key = typeof k.key === 'string' ? Buffer.from(k.key, 'base64') : null;
+        const ok = key && key.length === 32 && typeof k.pair === 'string';
+        this.known.set(k.id, { id: k.id, name: typeof k.name === 'string' ? k.name : '', ...(ok ? { pair: k.pair, key, lastUsed: +k.lastUsed || 0, lastIp: k.lastIp || '', udid: k.udid || '' } : {}) });
+      }
     }
-    if (env) this.save();
+    this.pcId = typeof saved.pcId === 'string' && saved.pcId ? saved.pcId : crypto.randomUUID();
+    if (env || this.pcId !== saved.pcId) this.save();
     this.usb.disabled = process.env.NATIVE_USB === '0';   // テストや USB を使わない環境用
     this.startUsb();
     this.startMdns();
@@ -975,7 +1079,93 @@ const native = {
   },
 
   save() {
-    fs.writeFile(NATIVE_FILE, JSON.stringify({ target: this.wifiTarget || '', known: [...this.known.values()] }, null, 2), () => {});
+    // 鍵が入るので自分だけ読めるようにし、書きかけが残らないよう一時ファイルから置き換える
+    const known = [...this.known.values()].map(k => (k.key ? { ...k, key: k.key.toString('base64') } : k));
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = NATIVE_FILE + '.tmp';
+      fs.rmSync(tmp, { force: true });
+      fs.writeFileSync(tmp, JSON.stringify({ target: this.wifiTarget || '', pcId: this.pcId, known }, null, 2), { mode: 0o600 });
+      fs.renameSync(tmp, NATIVE_FILE);
+    } catch (e) { console.warn('iPhone の一覧を保存できません', e.message); }
+  },
+
+  // 自動でつないでよい iPhone か (鍵があり、断られていない)
+  usable(id) { const k = this.known.get(id); return !!(k && k.key && !this.rejected.has(id)); },
+  // この接続先に使う known の項目。mDNS で見つかっていればその id、無ければ最後の IP で選ぶ
+  entryFor(target) {
+    if (!target) return null;
+    const d = this.found.find(f => `${f.ip}:${f.port}` === target);
+    if (d) return this.usable(d.id) ? this.known.get(d.id) : null;
+    const ip = target.replace(/:\d+$/, '');
+    return [...this.known.values()].filter(k => this.usable(k.id) && k.lastIp === ip).sort((a, b) => b.lastUsed - a.lastUsed)[0] || null;
+  },
+  // iPhone からもらった鍵を保存する (有線の pair-key・ペアリングの最後)
+  saveKey(v, extra) {
+    this.known.set(v.id, { ...(this.known.get(v.id) || {}), id: v.id, name: v.name, pair: v.pair, key: v.key, lastUsed: Date.now(), ...extra });
+    this.rejected.delete(v.id);
+    this.save();
+    console.log(`◎ iPhone を保存: ${v.name || 'iPhone'}`);
+  },
+  // 設定の「削除」。Wi-Fi でつながっていれば切る。次はもう一度ペアリングから
+  forget(id) {
+    const k = this.known.get(id);
+    if (!k || this.isRecording()) return;
+    this.known.delete(id);
+    this.rejected.delete(id);
+    const cur = this.connected && this.route === 'wifi' && this.wifiEntry === k;
+    if (k.lastIp && this.wifiTarget && this.wifiTarget.replace(/:\d+$/, '') === k.lastIp) this.wifiTarget = null;
+    this.save();
+    if (cur) this.disconnect();
+    this.dropCandidate('wifi');
+    broadcastViewers(serverState());
+  },
+
+  // 使う人が「つなぐ」を押した・IP を入れた・共有の URL を開いた: 鍵があればつなぎ、無ければペアリング。
+  // 自動の再試行 (tick) はここを通らない = ペアリングを始めない
+  connectTo(target) {
+    if (this.pairing && this.pairing.target === target) return;
+    this.cancelPairing();
+    this.setTarget(target, true);
+    if (target && !this.connected && !this.entryFor(target)) this.startPairing(target);
+    broadcastViewers(serverState());
+  },
+  startPairing(target, error) {
+    const d = this.found.find(f => `${f.ip}:${f.port}` === target);
+    let ws;
+    try { ws = nativeWs(target, 1024 * 1024); } catch { return; }
+    const p = new secure.Pairing(ws, { id: this.pcId, name: PC_NAME });
+    const me = this.pairing = { p, target, name: (d && d.name) || (this.pairing && this.pairing.name) || '', error };
+    me.timer = setTimeout(() => { if (this.pairing === me) { this.cancelPairing(); broadcastViewers(serverState()); } }, PAIR_MS);
+    p.on('shown', i => { if (typeof i.name === 'string' && i.name) me.name = i.name.slice(0, 60); broadcastViewers(serverState()); });
+    p.on('key', v => this.saveKey(v, { lastIp: target.replace(/:\d+$/, '') }));
+    p.on('done', () => {
+      if (this.pairing !== me) return;
+      clearTimeout(me.timer); this.pairing = null;
+      this.setTarget(target, true);
+      broadcastViewers(serverState());
+    });
+    p.on('fail', (reason, e) => {
+      if (this.pairing !== me) return;
+      clearTimeout(me.timer);
+      if (reason === 'wrong') { this.startPairing(target, 'wrong'); broadcastViewers(serverState()); return; }   // 次の新しい数字を入れてもらう
+      this.pairing = null;
+      if (e) { e.now = true; this.wifiErr = e; }
+      broadcastViewers(serverState());
+    });
+  },
+  enterCode(code) {
+    if (!this.pairing || !/^\d{6}$/.test(String(code))) return;
+    this.pairing.error = null;
+    this.pairing.p.enter(String(code));
+    broadcastViewers(serverState());
+  },
+  cancelPairing() {
+    const me = this.pairing;
+    if (!me) return;
+    this.pairing = null;
+    clearTimeout(me.timer);
+    me.p.cancel();
   },
 
   // mDNS で同じネットワークの iPhone を探す (SPEC 5)。覚えている iPhone は tick で自動でつなぐ
@@ -987,7 +1177,7 @@ const native = {
     this.browser = b;
     b.on('change', list => {
       const added = list.filter(d => !this.found.some(f => f.id === d.id && f.ip === d.ip));
-      for (const d of added) console.log(`◎ Wi-Fi の iPhone を発見: ${d.name} (${d.ip}:${d.port})${this.known.has(d.id) ? ' 一度つないだ iPhone' : ''}`);
+      for (const d of added) console.log(`◎ Wi-Fi の iPhone を発見: ${d.name} (${d.ip}:${d.port})${this.usable(d.id) ? ' 保存した iPhone' : ''}`);
       this.found = list;
       broadcastViewers(serverState());
       this.tick();
@@ -997,19 +1187,23 @@ const native = {
     b.start();
   },
 
-  // つながった iPhone を覚える (hello.id。次からは見つけたら自動でつなぐ)
-  remember(id, name) {
-    if (typeof id !== 'string' || !id || id.length > 80) return;
-    const old = this.known.get(id);
-    if (old && old.name === name) return;
-    this.known.set(id, { id, name: name || (old && old.name) || '' });
+  // hello が来た: 保存した iPhone の名前と最後に使った日を直す。有線なら端末の UDID も (次に挿したとき、どの鍵か分かるように)
+  touch(id, name) {
+    const k = this.known.get(id);
+    if (!k) return;
+    if (name) k.name = name;
+    if (k.key) {
+      k.lastUsed = Date.now();
+      if (this.route === 'usb') k.udid = this.usbUdid(); else k.lastIp = String(this.target).replace(/:\d+$/, '');
+    }
     this.save();
   },
+  usbUdid() { const d = this.usb.devices.get(+String(this.target).slice(4)); return (d && d.udid) || ''; },
 
   // Wi-Fi の接続先を変える
   setTarget(target, save) {
     this.wifiTarget = target;
-    this.wifiErr = null; this.wifiSince = Date.now();
+    this.wifiErr = null; this.wifiSince = Date.now(); this.hold = false;
     if (save) this.save();
     this.dropCandidate('wifi');
     if (this.route === 'wifi' && this.connected && this.target !== target) this.disconnect();
@@ -1033,20 +1227,20 @@ const native = {
       broadcastViewers(serverState());
     }
     const usbOk = !!this.usbDevice() && !this.usb.disabled;
-    // どこにもつながっていなくて、覚えている iPhone が同じネットワークに見つかったら、その IP を Wi-Fi の接続先にする。
-    // 初めての iPhone は自動ではつながない (合言葉なしでつながる作りなので、ほかの人の iPhone に勝手につながらないように)
-    if (!this.connected) {
-      const k = this.found.find(d => this.known.has(d.id));
+    // どこにもつながっていなくて、保存した iPhone が同じネットワークに見つかったら、その IP を Wi-Fi の接続先にする。
+    // 自動でつなぐのは鍵を持っている iPhone だけ (SPEC 4.1)
+    if (!this.connected && !this.pairing) {
+      const k = this.found.find(d => this.usable(d.id));
       const t = k && `${k.ip}:${k.port}`;
       if (t && this.wifiTarget !== t && !(this.cand.wifi && this.cand.wifi.readyState === WebSocket.OPEN)) {
-        console.log(`◎ 一度つないだ iPhone (${k.name}) が見つかったので Wi-Fi でつなぎます: ${t}`);
+        console.log(`◎ 保存した iPhone (${k.name}) が見つかったので Wi-Fi でつなぎます: ${t}`);
         return this.setTarget(t, true);
       }
     }
     if (!this.connected) {
-      if (usbOk && !this.cand.usb) this.attempt('usb');
-      if (this.wifiTarget && !this.cand.wifi) this.attempt('wifi');
-    } else if (this.route === 'wifi' && usbOk && !this.cand.usb && this.status) {
+      if (usbOk && !this.cand.usb && Date.now() > this.usbBusyUntil) this.attempt('usb');
+      if (this.wifiTarget && !this.cand.wifi && !this.pairing && !this.hold) this.attempt('wifi');
+    } else if (this.route === 'wifi' && usbOk && !this.cand.usb && this.status && Date.now() > this.usbBusyUntil) {
       this.attempt('usb');   // iPhone の状態をまだ受け取っていない接続直後は待つ (受け取ってから切り替える)
     }
   },
@@ -1054,23 +1248,37 @@ const native = {
   attempt(route) {
     const dev = route === 'usb' && this.usbDevice();
     const target = route === 'usb' ? dev && `usb:${dev.id}` : this.wifiTarget;
-    if (!target) return;
+    const entry = route === 'wifi' ? this.entryFor(target) : null;
+    if (!target || (route === 'wifi' && !entry)) return;   // 鍵が無ければ、使う人が「つなぐ」を押すまで待つ
     let ws;
-    try { ws = nativeWs(target, 512 * 1024 * 1024); } catch { return; }
+    try { ws = this.open(target, 'main', entry); } catch { return; }
     this.cand[route] = ws;
-    ws.on('error', e => { if (route === 'wifi' && this.cand.wifi === ws) this.wifiErr = e; });
+    ws.on('error', e => {
+      if (route !== 'wifi' || this.cand.wifi !== ws) return;
+      this.wifiErr = e;
+      if (e.mado === 'pair-required') { this.rejected.add(entry.id); this.wifiErr = null; console.log(`○ ${entry.name || 'iPhone'}: 鍵が合いません。「つなぐ」からつなぎ直してください`); }
+      if (e.mado === 'old' || e.mado === 'version') this.hold = true;
+      if (e.mado) broadcastViewers(serverState());
+    });
     ws.on('close', () => { if (this.cand[route] === ws) this.cand[route] = null; });
     ws.on('open', () => {
       if (this.cand[route] !== ws) return;
-      const go = () => { if (this.cand[route] === ws && ws.readyState === WebSocket.OPEN) this.adopt(route, ws, target); };
+      const go = () => { if (this.cand[route] === ws && ws.readyState === WebSocket.OPEN) this.adopt(route, ws, target, entry); };
       // USB を試している最中に Wi-Fi が先に開いたら、少し待って USB を優先する
       if (route === 'wifi' && !this.connected && this.cand.usb && this.cand.usb.readyState === WebSocket.CONNECTING) setTimeout(go, 400);
       else go();
     });
   },
 
+  // iPhone への接続を開く。有線は平文のまま (ケーブルの中)、Wi-Fi は鍵で暗号化する
+  open(target, channel, entry) {
+    const ws = nativeWs(target, (channel === 'main' ? 512 : 32) * 1024 * 1024);
+    return entry ? new secure.SecureSocket(ws, { mode: 'session', pair: entry.pair, key: entry.key, channel }) : ws;
+  },
+
   // この経路を使う。使っていた経路 (Wi-Fi) があれば切り替え、ほかの試行は止める
-  adopt(route, ws, target) {
+  adopt(route, ws, target, entry) {
+    this.cancelPairing();
     this.cand[route] = null;
     this.dropCandidate(route === 'usb' ? 'wifi' : 'usb');
     const swap = !!this.ws && this.ws !== ws;
@@ -1082,10 +1290,11 @@ const native = {
       console.log(`◎ ${route === 'usb' ? 'USB' : 'Wi-Fi'} に切り替え ${this.label(route, target)}`);
     }
     this.ws = ws; this.route = route; this.target = target;
-    this.wifiErr = null;
+    this.wifiErr = null; this.wifiEntry = entry;
+    const saved = entry || [...this.known.values()].find(k => k.key && k.udid && k.udid === this.usbUdid());
     ws.isAlive = true;
     ws.removeAllListeners('close');
-    ws.send(JSON.stringify({ type: 'channel', name: 'main', version: APP_VERSION, build: APP_BUILD }));
+    ws.send(JSON.stringify({ type: 'channel', name: 'main', version: APP_VERSION, build: APP_BUILD, pc: { id: this.pcId, name: PC_NAME }, pair: saved ? saved.pair : null }));
     this.connected = true;
     console.log(`◎ ネイティブカメラに接続 ${this.label(route, target)} (${route === 'usb' ? 'USB' : 'Wi-Fi'})`);
     for (const rec of this.parts.values()) {
@@ -1120,7 +1329,9 @@ const native = {
   // 「つながりません: …」。Wi-Fi の接続先があり、つながらないまま 10 秒たってから出す
   wifiErrorText() {
     const e = this.wifiErr;
-    if (this.connected || !this.wifiTarget || !e || Date.now() - this.wifiSince < WIFI_ERROR_AFTER_MS) return '';
+    if (this.connected || this.pairing || !e) return '';
+    if (SECURE_ERRORS[e.mado]) return SECURE_ERRORS[e.mado][1];
+    if (!this.wifiTarget || (!e.now && Date.now() - this.wifiSince < WIFI_ERROR_AFTER_MS)) return '';
     return 'つながりません: ' + wifiErrorReason(e);
   },
 
@@ -1202,6 +1413,7 @@ const native = {
     u.ready = false; u.devices.clear();
     if (this.browser) { this.browser.stop(); this.browser = null; }
     this.wifiTarget = null;
+    this.cancelPairing();
     this.dropCandidate('usb'); this.dropCandidate('wifi');
     this.disconnect();
   },
@@ -1216,7 +1428,7 @@ const native = {
   connectPreview() {
     clearTimeout(this.pvRetry); this.pvRetry = null;
     if (!this.connected || !this.target || this.pws) return;
-    const ws = nativeWs(this.target, 32 * 1024 * 1024);
+    const ws = this.open(this.target, 'preview', this.wifiEntry);
     this.pws = ws;
     ws.on('open', () => {
       ws.send(JSON.stringify({ type: 'channel', name: 'preview' }));
@@ -1269,7 +1481,21 @@ const native = {
 
   send(obj) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj)); },
   // iPhone へは config.deviceId でカメラを渡す (サーバーでは nativeDeviceId として持つ)
-  sendConfig() { this.send({ type: 'config', config: { ...config, deviceId: config.nativeDeviceId } }); },
+  sendConfig() {
+    const c = { ...config, deviceId: config.nativeDeviceId };
+    if (c.zoom === null) delete c.zoom;
+    this.send({ type: 'config', config: c });
+  },
+  canZoom() { return !!(this.hello && Array.isArray(this.hello.features) && this.hello.features.includes('zoom')); },
+  // ズームの命令。live は 1 秒に 30 回まで (多すぎる分は最後の 1 つだけ送る)
+  zoom(m) {
+    clearTimeout(this.zoomTimer); this.zoomTimer = null;
+    if (!this.connected || !this.canZoom()) return;
+    const wait = m.live ? (this.zoomAt || 0) + ZOOM_LIVE_MS - Date.now() : 0;
+    if (wait > 0) { this.zoomTimer = setTimeout(() => this.zoom(m), wait); return; }
+    if (m.live) this.zoomAt = Date.now();
+    this.send(m);
+  },
   // ビューアーが 1 つも無いときはプレビューを止めてもらう (電池・発熱)
   sendPreviewEnabled() { this.send({ type: 'preview', enabled: streamCount() > 0 }); },
   requestKeyframe() {
@@ -1295,6 +1521,16 @@ const native = {
       recId: id, fileName: best.fileName, bytes: best.bytes, totalBytes: total, part: best.native.part, closed: best.closed,
       gapSeconds: best.log && Number.isFinite(best.log.gapSeconds) ? best.log.gapSeconds : null,
     } : null;
+  },
+
+  // 今の (止めた直後なら最後の) 録画のファイル。コマンド mado が、仕上がった場所を出すために使う
+  sendRecFiles() {
+    const to = [...clients.values()].filter(c => c.role === 'cli');
+    const rec = to.length && this.recInfo();
+    if (!rec) return;
+    const files = [...this.parts.values()].filter(r => r.native.recId === rec.recId).sort((a, b) => a.native.part - b.native.part || a.order - b.order)
+      .map(r => ({ path: r.filePath, done: !!r.done, duration: r.log && Number.isFinite(r.log.duration) ? r.log.duration : null }));
+    for (const c of to) sendTo(c.ws, { type: 'rec-files', recId: rec.recId, files });
   },
 
   // 同じ録画の、この part より前でいちばん新しいファイル
@@ -1327,7 +1563,7 @@ const native = {
         this.hello = msg;
         console.log(`  iPhone: ${msg.device || '?'} (${msg.model || '?'}) Mado ${msg.version || '?'}`);
         const f = this.found.find(d => d.id === msg.id);
-        this.remember(msg.id, msg.device || (f && f.name) || '');
+        this.touch(msg.id, msg.device || (f && f.name) || '');
         this.sendConfig();
         this.sendPreviewEnabled();
         broadcastViewers(serverState());
@@ -1345,6 +1581,10 @@ const native = {
           this.pendingStop.clear();
         }
         broadcastViewers({ type: 'native-status', status: msg, rec: this.recInfo() });
+        this.sendRecFiles();
+        break;
+      case 'zoom-state': // ズームが動いているあいだ
+        if (validZoom(msg.factor)) broadcastViewers({ type: 'zoom-state', factor: msg.factor });
         break;
       case 'config': { // iPhone 側で設定を変えた / PC の設定を当てた結果
         const p = { ...(msg.config || {}) };
@@ -1355,6 +1595,21 @@ const native = {
         }
         break;
       }
+      case 'pair-key': { // 有線でつないだ iPhone から、Wi-Fi 用の鍵 (SPEC 4.1)
+        const v = this.route === 'usb' && secure.readKey(msg);
+        if (!v) break;
+        this.saveKey(v, { udid: this.usbUdid() });
+        this.send({ type: 'pair-ok', pair: v.pair });
+        broadcastViewers(serverState());
+        break;
+      }
+      case 'secure': // 有線で断られた (ほかの PC が録画中)
+        if (this.route !== 'usb' || msg.error !== 'busy') break;
+        this.usbBusyUntil = Date.now() + USB_BUSY_MS;
+        this.disconnect();
+        this.wifiErr = Object.assign(new Error('busy'), { mado: 'busy' });
+        broadcastViewers(serverState());
+        break;
       case 'rec-end': this.onRecEnd(msg); break;
       case 'log': console.log('[iPhone]', String(msg.message).slice(0, 500)); break;
     }
@@ -1572,9 +1827,10 @@ setInterval(() => {
 }, 15000).unref();
 
 (async () => {
-  const httpServer = http.createServer(handleHttp);
+  const httpServer = http.createServer((req, res) => handleHttp(req, res).catch(e => { console.warn('HTTP:', e.message); if (!res.headersSent) send(res, 500, 'Error'); else res.destroy(); }));
   httpServer.on('upgrade', (req, socket, head) => {
-    if (new URL(req.url, 'http://x').pathname !== '/ws') return socket.destroy();
+    if (!allowRequest(req)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    if (!/^\/ws(\?|$)/.test(req.url)) return socket.destroy();
     wssMain.handleUpgrade(req, socket, head, ws => wssMain.emit('connection', ws, req));
   });
   await new Promise((resolve, reject) => httpServer.listen(HTTP_PORT, '0.0.0.0', resolve).on('error', reject));
@@ -1586,7 +1842,7 @@ setInterval(() => {
   console.log(`録画の仕上げ : ${REMUX ? '普通の mp4 にする' : 'しない (REMUX=off。fMP4 のまま)'}`);
   console.log('\n[PC で開く] ビューアー / 操作ページ');
   console.log(`  http://localhost:${HTTP_PORT}/viewer`);
-  for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer   (${a.name})`);
+  if (lanOpen()) for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer   (${a.name})`);
   console.log(`  OBS ブラウザソース: http://localhost:${HTTP_PORT}/viewer?clean=1`);
   console.log(`\n[iPhone アプリ Mado] USB (usbmuxd) と Wi-Fi の両方を待ち受け中 / Wi-Fi の接続先: ${native.wifiTarget || '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
 })().catch(e => {

@@ -13,7 +13,17 @@ final class AppModel: ObservableObject {
     @Published var viaUSB = false
     @Published var settings = RecSettings.load()
     @Published var actual = CameraActual()
-    @Published var recStartedAt: Date?
+    /// ズーム (今の倍率・範囲・ボタン。SPEC 3.1)
+    @Published var zoom = ZoomState()
+    /// 2 本指でズームしているあいだ (離して 1 秒まで) 目盛りを出す
+    @Published var zoomRuler = false
+    private var pinchBase: Double?
+    private var rulerTask: Task<Void, Never>?
+    /// PC と最後にやりとりした倍率。PC から違う値が来たときだけ動かす (動いている途中に、ほかの設定と一緒に古い倍率が届いても戻さない)
+    private var sharedZoom: Double?
+    @Published var recStartedAt: Date? {
+        didSet { server.setRecording(recStartedAt != nil); updatePairingAllowed() }
+    }
     @Published var pendingBytes: Int64 = 0
     /// 撮影画面のカード (空き容量など)。出すときは showNotice を通す (知らせるだけのものは数秒で消す)
     @Published var notice: String? {
@@ -26,6 +36,17 @@ final class AppModel: ObservableObject {
     @Published var wifiAddress: String?
     @Published var listenerError: String?
     @Published var showSettings = false
+    /// 接続待ちの「共有」のシート
+    @Published var showShare = false
+    private var pairingTask: Task<Void, Never>?
+    /// ペアリング中に出す 6 桁 (SPEC 4.1)。接続待ちの画面だけ
+    @Published var pairing: PairPrompt?
+    /// 保存した PC (設定の一覧) と、今つながっている PC の ID
+    @Published var savedPCs: [SavedPC] = []
+    @Published var connectedPC: String?
+    /// 前の版の PC が Wi-Fi でつなごうとしている (接続待ちの画面に出す)
+    @Published var oldPC = false
+    private var oldPCTask: Task<Void, Never>?
     @Published var now = Date()
     /// PC にプレビューを送っているか (撮影画面の「PC表示 720p」)
     @Published var previewActive = false
@@ -54,6 +75,13 @@ final class AppModel: ObservableObject {
     let camera: CameraController
     let server: CameraServer
 
+    /// つながっていないあいだに iPhone で変えた共有設定の項目。次につないだときは iPhone の値を優先する (SPEC 4)
+    private var offlineKeys = Set(UserDefaults.standard.stringArray(forKey: "offlineKeys") ?? []) {
+        didSet { if offlineKeys != oldValue { UserDefaults.standard.set(offlineKeys.sorted(), forKey: "offlineKeys") } }
+    }
+    /// 今の接続で PC の設定を受け取ったか (受け取るまでに変えた分も offlineKeys に入れる)
+    private var configSynced = false
+
     private var recId: String?
     private var timer: Timer?
     private var previewChannel = false
@@ -74,10 +102,18 @@ final class AppModel: ObservableObject {
     @Published var serverVersion: String?
 
     init() {
+        // Keychain はアプリを消しても残る。installId が無い = 入れてから初めての起動なら、鍵を消してから始める (SPEC 4.1)
+        let store = KeychainPairs(freshInstall: UserDefaults.standard.string(forKey: "installId") == nil)
         outbox = Outbox()
         camera = CameraController(outbox: outbox)
-        server = CameraServer(outbox: outbox)
+        server = CameraServer(outbox: outbox, store: store)
         pendingBytes = outbox.pendingBytes
+        // 前の版の設定には倍率が無い: 選んでいたレンズの倍率にする
+        if settings.zoom <= 0 { settings.zoom = camera.option(settings.deviceId)?.factor ?? 1 }
+        if !settings.isFront { settings.backZoom = settings.zoom }
+        camera.place(settings.deviceId, zoom: settings.zoom)
+        camera.onZoom = { [weak self] z in self?.zoomChanged(z) }
+        camera.onZoomSettled = { [weak self] id, f in self?.zoomSettled(id, f) }
 
         camera.onActual = { [weak self] a in self?.actualChanged(a) }
         camera.onError = { [weak self] e in self?.lastError = e }
@@ -90,8 +126,10 @@ final class AppModel: ObservableObject {
         server.onConnectedChange = { [weak self] c in
             guard let self else { return }
             self.connected = c
-            if !c { self.serverVersion = nil }
-            if c { self.lastError = nil; self.previewWanted = true }
+            self.configSynced = false
+            if !c { self.serverVersion = nil; self.camera.zoomDrive(0) }
+            if c { self.lastError = nil; self.previewWanted = true; self.oldPC = false }
+            self.updatePairingAllowed()
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
             self.undimIfWaiting()
         }
@@ -106,6 +144,24 @@ final class AppModel: ObservableObject {
         }
         server.onPreviewChannel = { [weak self] on in self?.previewChannel = on; self?.updatePreview() }
         server.onMessage = { [weak self] m in self?.handle(m) }
+        server.onPairing = { [weak self] p in
+            guard let self else { return }
+            self.pairingTask?.cancel()
+            // 設定や使い方を開いていても数字が見えるように閉じる (閉じ終わる前に次のシートは出せないので、少し待つ)
+            guard p != nil, self.showSettings || self.showGuide || self.showShare else { self.pairing = p; return }
+            self.showSettings = false; self.showGuide = false; self.showShare = false
+            self.pairingTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(0.7))
+                if !Task.isCancelled { self?.pairing = p }
+            }
+        }
+        server.onSaved = { [weak self] list, connected in
+            self?.savedPCs = list.sorted { $0.lastUsed > $1.lastUsed }
+            self?.connectedPC = connected
+        }
+        server.onNewPC = { [weak self] name in self?.showNotice(String(localized: "「\(name)」を保存しました"), autoHide: true) }
+        server.onOldPC = { [weak self] in self?.showOldPC() }
+        server.loadSaved()
         server.onListenerError = { [weak self] e in self?.listenerError = e }
         // プレビュー: エンコード → 送信。送信側で捨てたら次はキーフレーム
         let encoder = camera.preview
@@ -135,7 +191,7 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|guide|camera|settings で、その画面を直接出す。
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|quality|recording|settings で、その画面を直接出す。
     /// 言語は -AppleLanguages "(en)" で変えられる
     private func debugScreen() -> Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -145,8 +201,11 @@ final class AppModel: ObservableObject {
         case "permission": phase = .permission
         case "denied": phase = .denied
         case "connect": enterMain()
+        case "connect-settings": enterMain(); showSettings = true
+        case "pairing": enterMain(); pairing = PairPrompt(pcName: "MacBook Pro", code: "482913")
         case "guide": enterMain(); showGuide = true
-        case "camera": debugCamera = true; enterMain()
+        case "camera", "quality": debugCamera = true; enterMain()
+        case "recording": debugCamera = true; enterMain(); recStartedAt = Date(timeIntervalSinceNow: -754)
         case "settings": debugCamera = true; enterMain(); showSettings = true
         default: return false
         }
@@ -196,6 +255,7 @@ final class AppModel: ObservableObject {
         if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { settings.audio = false }
         UIApplication.shared.isIdleTimerDisabled = true
         applyCamera()
+        updatePairingAllowed()
         server.start()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-madoDumpFormats") { camera.dumpFormats() }
@@ -204,6 +264,27 @@ final class AppModel: ObservableObject {
         wifiAddress = DeviceInfo.wifiAddress
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
+        }
+    }
+
+    // MARK: ペアリング (SPEC 4.1)
+
+    /// 数字を出してよいのは、接続待ちの画面を見ているあいだだけ
+    private func updatePairingAllowed() {
+        server.setPairingAllowed(phase == .main && started && !showsCamera && !inBackground)
+    }
+    private var inBackground = false
+
+    func cancelPairing() { server.cancelPairing() }
+    func forgetPC(_ pcId: String) { server.forget(pcId: pcId) }
+
+    /// 前の版の PC は 2 秒ごとに試してくるので、来なくなって 10 秒で消す
+    private func showOldPC() {
+        oldPC = true
+        oldPCTask?.cancel()
+        oldPCTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.oldPC = false }
         }
     }
 
@@ -231,6 +312,7 @@ final class AppModel: ObservableObject {
         now = Date()
         pendingBytes = outbox.pendingBytes
         undimIfWaiting()
+        updatePairingAllowed()
         previewActive = server.previewStats.fps > 0
         if !connected { wifiAddress = DeviceInfo.wifiAddress }
         if isRecording, DeviceInfo.freeBytes < Self.minFreeBytes {
@@ -288,14 +370,80 @@ final class AppModel: ObservableObject {
         if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
         // ライブ映像: 録画中・Wi-Fi は 4K30 を選べない。Wi-Fi で録画中は 1080p60 も (SPEC 3.4)
         if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
-        settings = s
-        s.save()
-        applyCamera(force: true)
-        updatePreview()
-        server.sendJSON(["type": "config", "config": s.asConfig])
+        if !configSynced { offlineKeys.formUnion(s.changedKeys(from: settings).subtracting(["torch"])) }
+        setSettings(s)
+        sendConfig()
     }
 
-    func selectCamera(_ id: String) { update { $0.deviceId = id } }
+    /// 設定を当てる。カメラか倍率が変わったら、そこへ動かす
+    private func setSettings(_ s: RecSettings) {
+        let moves = s.deviceId != settings.deviceId || s.zoom != settings.zoom
+        settings = s
+        s.save()
+        if moves { camera.place(s.deviceId, zoom: s.zoom) }
+        applyCamera(force: true)
+        updatePreview()
+    }
+
+    private func sendConfig() {
+        sharedZoom = settings.zoom
+        server.sendJSON(["type": "config", "config": settings.asConfig])
+    }
+
+    // MARK: カメラとズーム (SPEC 3.1)
+
+    var hasBothSides: Bool { cameras.contains { $0.position == .front } && cameras.contains { $0.position == .back } }
+
+    /// 前面⇄背面。背面は前の倍率に戻り、前面は 1× から
+    func selectSide(front: Bool) {
+        guard front != settings.isFront else { return }
+        update { s in
+            if front { s.backZoom = self.zoom.factor; s.deviceId = "front"; s.zoom = 1 }
+            else { s.zoom = s.backZoom; s.deviceId = ZoomMath.lens(for: s.zoom, in: self.camera.lenses) }
+        }
+    }
+    func flipCamera() { selectSide(front: !settings.isFront) }
+
+    /// ズームのボタン。今の範囲のボタンを押すと、そのレンズの倍率に戻る
+    func zoomButton(_ stop: Double) { camera.zoom(to: stop, live: false) }
+    /// VoiceOver の上下のスワイプ
+    func zoomStep(up: Bool) { camera.zoom(to: ZoomMath.next(zoom.factor, up: up, min: zoom.min, max: zoom.max), live: false) }
+
+    /// 2 本指。始めたときの倍率 × 指の広がり
+    func pinch(_ scale: Double) {
+        if pinchBase == nil { pinchBase = zoom.factor }
+        rulerTask?.cancel()
+        if !zoomRuler { withAnimation(.easeOut(duration: 0.15)) { zoomRuler = true } }
+        camera.zoom(to: (pinchBase ?? 1) * scale, live: true)
+    }
+    func pinchEnded() {
+        pinchBase = nil
+        rulerTask?.cancel()
+        rulerTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { self?.zoomRuler = false } }
+        }
+    }
+
+    private func zoomChanged(_ z: ZoomState) {
+        zoom = z
+        guard connected else { return }
+        server.sendJSON(z.moving ? ["type": "zoom-state", "factor": ZoomMath.round2(z.factor)] : statusJSON())
+    }
+
+    /// 止まって 0.5 秒たった倍率を保存して、PC にも送る
+    private func zoomSettled(_ id: String, _ f: Double) {
+        var s = settings
+        s.deviceId = id
+        s.zoom = f
+        if !s.isFront { s.backZoom = f }
+        guard s != settings else { return }
+        if !configSynced { offlineKeys.formUnion(["deviceId", "zoom"]) }
+        settings = s
+        s.save()
+        appliedCapture = captureSettings   // カメラはもうこの倍率なので、当て直さない
+        sendConfig()
+    }
 
     func toggleTorch() { update { $0.torch.toggle() } }
 
@@ -316,6 +464,18 @@ final class AppModel: ObservableObject {
         if refused { lastError = String(localized: "高温のため4K・60fpsは使えません") }
     }
 
+    /// 撮影画面の画質ボタン (SPEC 8.1)。使えない組み合わせは今のカメラの modes で決める
+    private var cameraModes: [String] { camera.option(settings.deviceId)?.modes ?? [] }
+    func canUse(_ r: Resolution) -> Bool { RecSettings.fps(for: r, keeping: settings.fps, modes: cameraModes) != nil }
+    func canUse(fps: Int) -> Bool { cameraModes.isEmpty || cameraModes.contains("\(settings.resolution.rawValue)\(fps)") }
+    /// 解像度を変える。今の fps がその解像度に無ければ、fps も一緒に変える
+    func selectResolution(_ r: Resolution) {
+        guard let f = RecSettings.fps(for: r, keeping: settings.fps, modes: cameraModes) else { return }
+        // 高温で 4K を断るときは、fps も変えない (断るのは update の limitForThermal)
+        let refused = isCritical && r == .k4 && settings.resolution != .k4
+        update { $0.resolution = r; if !refused { $0.fps = f } }
+    }
+
     var isHot: Bool { thermal == .serious || thermal == .critical }
     var showsThermalCard: Bool { isHot && !thermalCardDismissed }
     /// 1080p・30fps より重い設定か (下げるボタンを出すか)
@@ -332,17 +492,14 @@ final class AppModel: ObservableObject {
 
     var currentCameraHasTorch: Bool { camera.option(settings.deviceId)?.hasTorch == true }
 
-    /// 接続待ちの「切り替え」: 単体レンズと前面を順に
-    func cycleCamera() {
-        let list = cameras.filter(\.isSingleLens)
-        guard !list.isEmpty else { return }
-        let i = list.firstIndex { $0.id == settings.deviceId } ?? -1
-        selectCamera(list[(i + 1) % list.count].id)
-    }
-
     /// PC からの設定。録画中は録画の項目を変えない。最後に iPhone の実際の設定を送り返す (設定を 1 つに保つ。SPEC 4)
     private func applyRemoteConfig(_ c: [String: Any]) {
         var s = settings.merged(with: c, cameraIds: Set(cameras.map(\.id)))
+        // つながっていないあいだに変えた項目は iPhone の値にして送り返す
+        if !offlineKeys.isEmpty { s = s.overlaying(offlineKeys, from: settings) }
+        let z = (c["zoom"] as? NSNumber)?.doubleValue
+        s = s.placingCamera(from: settings, hasZoom: z != nil || offlineKeys.contains("zoom"),
+                            takeZoom: !configSynced || z != sharedZoom, lenses: camera.lenses)
         if isRecording {
             s.resolution = settings.resolution; s.fps = settings.fps; s.codec = settings.codec
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
@@ -350,13 +507,10 @@ final class AppModel: ObservableObject {
         }
         fixTorch(&s)
         limitForThermal(&s)
-        if s != settings {
-            settings = s
-            s.save()
-            applyCamera(force: true)
-            updatePreview()
-        }
-        server.sendJSON(["type": "config", "config": s.asConfig])
+        if s != settings { setSettings(s) }
+        sendConfig()
+        configSynced = true
+        offlineKeys = []
     }
 
     // MARK: プレビュー (SPEC 3.4)
@@ -522,11 +676,15 @@ final class AppModel: ObservableObject {
     func scenePhaseChanged(_ p: ScenePhase) {
         switch p {
         case .background:
+            inBackground = true
+            updatePairingAllowed()
             outbox.spillAll()   // 落とされても tmp から続きを送れるように
             if dimmed { UIScreen.main.brightness = savedBrightness }
             // バックグラウンドでは iOS がハードウェアエンコーダーを無効にする。ライブ映像のエンコーダーは戻ったら作り直す (SPEC 3.4)
             camera.preview.reset()
         case .active:
+            inBackground = false
+            updatePairingAllowed()
             if phase == .denied || phase == .permission { routeByPermission() }
             camera.preview.requestKeyframe()
             if dimmed { UIScreen.main.brightness = 0 }
@@ -550,6 +708,9 @@ final class AppModel: ObservableObject {
             if let c = m["config"] as? [String: Any] { applyRemoteConfig(c) }
         case "record":
             (m["action"] as? String) == "stop" ? stopRecording() : startRecording()
+        case "zoom":
+            if let d = (m["dir"] as? NSNumber)?.intValue { camera.zoomDrive(d) }
+            else if let to = (m["to"] as? NSNumber)?.doubleValue, to >= 0.1, to <= 20 { camera.zoom(to: to, live: m["live"] as? Bool ?? false) }
         case "keyframe":
             camera.preview.requestKeyframe()
         case "preview":
@@ -572,7 +733,7 @@ final class AppModel: ObservableObject {
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "build": DeviceInfo.appBuild, "model": DeviceInfo.machine, "cameras": cams,
-                                    "id": DeviceInfo.installId]
+                                    "id": DeviceInfo.installId, "features": ["zoom"]]
         if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
         return hello
     }
@@ -596,6 +757,7 @@ final class AppModel: ObservableObject {
                        "lens": actual.lens, "zoom": Double(actual.zoom), "focal35": actual.focal35, "rotation": actual.rotation, "seamless": actual.seamless],
             "caps": ["width": actual.maxWidth, "frameRate": actual.maxFps],
             "camera": actual.cameraId,
+            "zoom": zoom.json,
             "codec": settings.codec.rawValue,
             "recording": recording,
             "pendingBytes": outbox.pendingBytes,

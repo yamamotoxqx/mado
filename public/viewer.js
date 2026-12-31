@@ -31,12 +31,19 @@ const S = {
 };
 
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
-function setConfig(patch) { send({ type: 'setConfig', patch }); }
+function setConfig(patch) {
+  if ('nativeDeviceId' in patch) lensChange(patch.nativeDeviceId !== ((S.native || {}).camera || (S.config || {}).nativeDeviceId));
+  send({ type: 'setConfig', patch });
+}
+// 映像が一瞬止まる形式 (4K60 など) で、レンズが替わる操作をしたとき
+function lensChange(on) { if (on && S.native && (S.native.actual || {}).seamless === false) toast(T('bar.switching')); }
+const rearLens = f => lensList().filter(c => c.id !== 'front' && parseFloat(c.detail) <= f + 0.001).length;
 let toastTimer = null;
 function toast(msg, kind) {
   const t = $('toast'); t.textContent = msg; t.className = 'toast' + (kind ? ' ' + kind : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 5000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4000);
 }
+C.setBlocked(why => toast(why));
 
 // iPhone アプリがつながっていれば 'native'、なければ null
 function source() {
@@ -54,7 +61,7 @@ function syncConnection() {
   if (now === S.wasConnected) return;
   S.wasConnected = now;
   S.frameSinceConn = false;
-  if (!now) S.lostAt = Date.now();
+  if (!now) { S.lostAt = Date.now(); if (zoom) zoom.stop(); }
 }
 
 // ------------------------------------------------------------------ 接続
@@ -94,7 +101,7 @@ function handle(m) {
       if (want && !S.iphoneParamSent) {
         S.iphoneParamSent = true;
         const t = want.includes(':') ? want : `${want}:8765`;
-        if (!m.native || m.native.target !== t) send({ type: 'native-connect', target: want });
+        if (!m.native || m.native.target !== t || !m.native.connected) send({ type: 'native-connect', target: want });
         $('ip').value = want;
       }
       break;
@@ -106,7 +113,9 @@ function handle(m) {
       if (m.rec !== undefined) S.nativeRec = m.rec;
       if (m.status && m.status.error && m.status.error !== S.lastNativeErr) toast(T('err.iphone', { err: m.status.error }), 'err');
       S.lastNativeErr = m.status && m.status.error;
+      if (zoom && m.status && m.status.zoom) zoom.setState(m.status.zoom);
       break;
+    case 'zoom-state': if (zoom) zoom.setState({ factor: m.factor }); return;
     case 'recordings-changed': loadRecordings(); break;
     case 'error': toast(T.msg(m.key, m.vars, m.message), 'err'); break;
     case 'pong': onPong(m); break;
@@ -287,12 +296,18 @@ function render() {
   // 操作バー。切断中は薄くして押せない (表示の回転と全画面は使える)
   const cams = lensList();
   const curCam = (n.cameras || []).find(c => c.id === (st.camera || cfg.nativeDeviceId));
-  const lensItems = cams.length ? cams : [{ id: 'back-ultrawide' }, { id: 'back-wide' }, { id: 'front' }];
-  C.segment($('lensSeg'), lensItems.map(c => [c.id, C.camLabel(c)]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
+  // ズームの無い前の版の iPhone には、レンズの切り替えを出す
+  const old = src === 'native' && !canZoom();
+  $('lensSeg').classList.toggle('hidden', !old);
+  $('zoomBox').classList.toggle('hidden', old);
+  $('flipBtn').classList.toggle('hidden', old);
+  for (const id of ['zoomOut', 'zoomVal', 'zoomIn']) $(id).disabled = src !== 'native';
+  $('flipBtn').disabled = src !== 'native' || !cams.some(c => c.id === 'front') || cams.length < 2;
+  if (old) C.segment($('lensSeg'), cams.map(c => [c.id, C.camLabel(c)]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
   const hot = src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical');
   const torchOk = src === 'native' && curCam && curCam.hasTorch && !hot;
   $('torchBtn').disabled = !torchOk;
-  $('torchBtn').title = hot ? T('bar.torchHot') : T('bar.torch');
+  $('torchBtn').title = hot ? T('bar.torchHot') : curCam && !curCam.hasTorch ? T('bar.torchNone') : T('bar.torch');
   $('torchBtn').classList.toggle('on', !!(torchOk && st.torch));
   $('dimBtn').disabled = src !== 'native';
   $('dimBtn').classList.toggle('on', !!(src === 'native' && st.dimmed));
@@ -302,6 +317,7 @@ function render() {
   $('fsBtn').title = isImmersive() ? T('bar.exitFull') : T('bar.full');
   const rb = $('recBtn');
   rb.disabled = !src && !recNow;
+  rb.title = rb.disabled ? T('err.notConnected') : T('bar.recTitle');
   rb.classList.toggle('on', recNow);
   $('recIcon').setAttribute('href', recNow ? '#i-stop' : '#i-circle');
   $('recLabel').textContent = recNow ? T('bar.recStop') : T('bar.recStart');
@@ -321,47 +337,67 @@ function render() {
 function renderWait(src, n, connWait) {
   const ip = $('ip');
   const usb = n.usb || {};
+  // ペアリング中 (SPEC 4.1): つなぎ方の代わりに 6 桁の入力を出す
+  const pair = !n.connected && n.pairing && (n.pairing.stage !== 'connecting' || n.pairing.error) ? n.pairing : null;
+  $('pairBox').classList.toggle('hidden', !pair);
+  $('ways').classList.toggle('hidden', !!pair);
+  if (pair) {
+    const inp = $('pairCode');
+    const fresh = S.pairStage !== 'code' && pair.stage === 'code';
+    S.pairStage = pair.stage;
+    $('pairName').textContent = pair.name || 'iPhone';
+    $('pairErr').textContent = pair.error === 'wrong' ? T('pair.wrong') : '';
+    inp.disabled = pair.stage !== 'code';
+    if (fresh) { inp.value = ''; if (!CLEAN) inp.focus(); }
+    drawDigits();
+  } else S.pairStage = null;
   const viaUsb = !!(n.connected && n.transport === 'usb');
   if (document.activeElement !== ip && !ip.value && n.target && !viaUsb) ip.value = n.target.replace(/:8765$/, '');
   // 10 秒つながらなければ、サーバーが理由を付けてくる (n.error)。再試行は続く
-  const nErr = n.errorKey ? T('wifi.fail', { r: T(n.errorKey.key, n.errorKey.vars) }) : n.error;
-  $('ipState').textContent = !src && n.target && !viaUsb ? nErr || T('wait.connecting', { ip: n.target.replace(/:8765$/, '') }) : '';
-  $('ipState').classList.toggle('err', !src && !!n.error && !viaUsb);
+  const nErr = !n.errorKey ? n.error : n.errorKey.full ? T(n.errorKey.key) : T('wifi.fail', { r: T(n.errorKey.key, n.errorKey.vars) });
+  // 裏で自動で試しているあいだは出さない。人が「つなぐ」を押したときと、直し方のあるもの (更新・許可) だけ
+  if (n.connected || pair) S.asked = false;
+  const err = nErr && (S.asked || (n.errorKey && (n.errorKey.full || n.errorKey.key === 'wifi.unreachableMac'))) ? nErr : '';
+  $('ipState').textContent = src || viaUsb ? '' : err || (S.asked && n.trying ? T('wait.connecting', { ip: n.trying.replace(/:8765$/, '') }) : '');
+  $('ipState').classList.toggle('err', !!err);
   // USB の欄は状態だけ (USB と Wi-Fi は常に両方待ち受けていて、先につながった方を使う。両方なら USB)
   // グレーアウト (.off) は本当に使えないとき (サーバーで USB を切っている) だけ。待機中は通常の濃さ
   const viaWifi = !!(n.connected && n.transport !== 'usb');
   $('waitTitle').textContent = connWait ? T('wait.titleConn') : T('wait.title');
-  $('waitSub').textContent = connWait ? T('wait.subConn') : T('wait.sub');
   $('usbWay').classList.toggle('on', viaUsb);
   $('usbWay').classList.toggle('quiet', viaWifi);
   $('usbWay').classList.toggle('off', !!usb.disabled);
   $('usbIc').setAttribute('href', viaUsb ? '#i-check' : '#i-cable');
-  $('usbSub').textContent = viaUsb ? T('wait.usbOn') : usb.disabled ? T('wait.usbDisabled') : usb.missing ? T('wait.usbMissing') : T('wait.usbIdle');
-  $('usbHelp').textContent = usb.missing && !usb.disabled ? (usb.helpKey ? T(usb.helpKey) : usb.help || '') : '';
+  // Windows で Apple Devices が無いとき (SPEC 6.1): 行を注意の色にして、ストアのボタンを出す
+  const noDriver = !viaUsb && !usb.disabled && usb.missing && usb.helpKey === 'usb.noAppleDevices';
+  $('usbWay').classList.toggle('attn', !!noDriver);
+  $('usbStore').classList.toggle('hidden', !noDriver);
+  $('usbSub').textContent = noDriver ? T('usb.noAppleDevices') : viaUsb ? T('wait.usbOn') : usb.disabled ? T('wait.usbDisabled') : '';
+  $('usbHelp').textContent = usb.missing && !usb.disabled && !noDriver ? (usb.helpKey ? T(usb.helpKey) : usb.help || '') : '';
   $('wifiWay').classList.toggle('quiet', viaUsb);
   $('wifiWay').classList.toggle('on', viaWifi);
-  $('wifiSub').textContent = viaWifi ? T('wait.wifiOn') : T('wait.wifiIdle');
+  $('wifiSub').textContent = viaWifi ? T('wait.wifiOn') : '';
 
-  // mDNS で見つかった iPhone。一度つないだ iPhone はサーバーが自動でつなぐので、ここには初めての iPhone だけ「つなぐ」を出す
+  // mDNS で見つかった iPhone。保存した iPhone はサーバーが自動でつなぐ。それ以外には「つなぐ」を出す
   const found = (n.found || []).filter(d => !d.current);
   const box = $('foundList');
-  const key = JSON.stringify(found.map(d => [d.id, d.name, d.target, d.known, n.target === d.target]));
+  const key = JSON.stringify(found.map(d => [d.id, d.name, d.target, d.known, n.trying === d.target]));
   if (box._key !== key) {
     box._key = key;
     box.innerHTML = '';
     for (const d of found) {
       const row = document.createElement('div');
       row.className = 'founditem';
-      row.innerHTML = '<div class="grow"><b></b><span class="num"></span></div>';
+      row.innerHTML = '<div class="grow"><b></b></div>';
       row.querySelector('b').textContent = d.name;
-      row.querySelector('span').textContent = d.ip;
-      if (n.target === d.target) {
+      row.title = d.ip;
+      if (n.trying === d.target) {
         const s = document.createElement('span'); s.className = 'small muted'; s.textContent = T('wait.connecting', { ip: '' }).replace(/^\s*/, '');
         row.appendChild(s);
       } else {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn pill'; b.textContent = T('wait.connect');
-        b.onclick = () => send({ type: 'native-connect', target: d.target });
+        b.onclick = () => { S.asked = true; send({ type: 'native-connect', target: d.target }); };
         row.appendChild(b);
       }
       box.appendChild(row);
@@ -370,8 +406,50 @@ function renderWait(src, n, connWait) {
   $('foundBox').classList.toggle('hidden', !found.length || viaWifi || viaUsb);
 }
 
-// 操作バーに出すレンズ (iPhone が報告した単体レンズと前面。自動切替は iPhone の設定で選ぶ)
+C.appleDevicesLink($('usbStore'), IN_APP);
+$('ipOpen').onclick = () => { $('ipOpen').classList.add('hidden'); $('ipForm').classList.remove('hidden'); $('ip').focus(); };
+
+// 6 桁の入力。1 つの入力欄に受けて、6 つのマスに 1 桁ずつ見せる (貼り付け・読み上げはふつうの入力欄として動く)
+function drawDigits() {
+  const v = $('pairCode').value;
+  $('digits').querySelectorAll('i').forEach((c, i) => { c.textContent = v[i] || ''; c.classList.toggle('cur', i === Math.min(v.length, 5)); });
+}
+$('pairCode').oninput = () => {
+  const inp = $('pairCode');
+  // 全角の数字も受ける
+  inp.value = inp.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+  drawDigits();
+  if (inp.value.length === 6) send({ type: 'pair-code', code: inp.value });
+};
+// 「482 913」のような貼り付けも受ける (maxlength で切られる前に自分で入れる)
+$('pairCode').addEventListener('paste', e => {
+  e.preventDefault();
+  $('pairCode').value = (e.clipboardData || window.clipboardData).getData('text');
+  $('pairCode').oninput();
+});
+$('pairCode').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); $('pairCancel').click(); } };
+$('pairCancel').onclick = () => send({ type: 'pair-cancel' });
+
+// iPhone が報告したレンズと前面 (back-auto は前の版の iPhone の「自動切替」)
 function lensList() { return ((S.server.native || {}).cameras || []).filter(c => c.id !== 'back-auto'); }
+
+function canZoom() { return !!source() && (S.server.native.features || []).includes('zoom'); }
+function isFront() { return ((S.native && S.native.camera) || (S.config || {}).nativeDeviceId) === 'front'; }
+const zoom = CLEAN ? null : window.MadoZoom({
+  send: o => { if (o.to && !o.live && S.native && S.native.zoom) lensChange(rearLens(o.to) !== rearLens(S.native.zoom.factor)); send(o); }, stage: $('stage'), enabled: canZoom,
+  els: { out: $('zoomOut'), in: $('zoomIn'), value: $('zoomVal'), tip: $('zoomTip') },
+});
+$('flipBtn').onclick = () => { zoom.stop(); setConfig({ nativeDeviceId: isFront() ? 'back-wide' : 'front' }); };
+// キー 1〜4: 機種にあるレンズの倍率、最後が前面
+function lensKey(n) {
+  const c = lensList()[n - 1];
+  if (!c) return;
+  if (!canZoom() || c.id === 'front') return setConfig({ nativeDeviceId: c.id });
+  // 前面からは、背面に替えてから (前の倍率に戻るので) その倍率へ
+  if (isFront()) setConfig({ nativeDeviceId: 'back-wide' });
+  const f = parseFloat(c.detail);
+  zoom.to(f > 0 ? f : 1); zoom.tip();
+}
 
 // 録画カード: 録画中は今書いているファイル、待機中は最後に保存したファイル (SPEC 9)
 function renderRecCard(recNow, elapsed, st) {
@@ -411,16 +489,16 @@ function renderRecCard(recNow, elapsed, st) {
 
 function renderQuality(src, cfg, st) {
   if (!S.config) return;
-  const locked = src === 'native' && nativeRecording();
-  const crit = src === 'native' && st.thermal === 'critical';   // 高温 (critical) のあいだは 4K・60fps に上げられない
+  const locked = src === 'native' && nativeRecording() ? T('q.locked') : false;
+  const crit = src === 'native' && st.thermal === 'critical' ? T('s.hot') : false;   // 高温 (critical) のあいだは 4K・60fps に上げられない
   C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), locked);
   C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), locked);
   // ライブ映像 (録画中も変えられる)。選択は選んでいた画質のまま、自動で下げているときは下に「いつ元に戻るか」(SPEC 3.4)
   const wifi = src === 'native' && (S.server.native || {}).transport !== 'usb';
-  const ls = { wifi, recording: locked, hot: src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical') };
+  const ls = { wifi, recording: !!locked, hot: src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical') };
   const q = cfg.webcam || '1080p60';
   // 4K30 は有線で録画していないときだけ選べる。1080p60 は Wi-Fi で録画中は選べない
-  C.segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60', wifi && locked], ['4k30', '4K30', locked || wifi]], q, v => setConfig({ webcam: v }), false);
+  C.segment($('liveSeg'), [['1080p30', '1080p30'], ['1080p60', '1080p60', wifi && locked ? T('err.wifiRec60') : false], ['4k30', '4K30', wifi ? T('err.wifi4k') : locked ? T('q.liveLocked') : false]], q, v => setConfig({ webcam: v }), false);
   // 設定ウィンドウで 720p にしているときは、3 つとも選ばれていない表示にして「いまは 720p60」
   const other = !['1080p30', '1080p60', '4k30'].includes(q);
   $('liveNow').textContent = C.liveNote(q, ls) || (other ? T('q.liveNow', { q: C.webcamLabel(q) }) : '');
@@ -428,7 +506,6 @@ function renderQuality(src, cfg, st) {
   const warn = src === 'native' ? C.modeWarnings(cfg, st, (S.server.native || {}).cameras) : [];
   $('modeWarn').textContent = warn.join(' ');
   $('modeWarn').classList.toggle('hidden', !warn.length);
-  $('qualNote').classList.toggle('hidden', !locked);
 }
 if (!CLEAN) setInterval(render, 500);   // OBS 用の画面は、状態が変わったとき (handle) と映像が戻ったときだけ更新する
 window.addEventListener('resize', () => { for (const b of document.querySelectorAll('.seg')) b._placed = false; render(); });
@@ -514,13 +591,15 @@ window.addEventListener('message', e => {
 });
 
 // ------------------------------------------------------------------ キーボード
-// R = 録画開始/停止 (停止は確認。もう一度 R か Enter で止める)、F = 全画面の切替、L = ライト、1〜4 = カメラ切替、Esc = 確認・設定を閉じる (全画面の解除はブラウザー)。
+// R = 録画開始/停止 (停止は確認。もう一度 R か Enter で止める)、F = 全画面の切替、L = ライト、＋ と − = ズーム (押しっぱなしで動き続ける)、0 = 1×、1〜4 = レンズの倍率と前面、Esc = 確認・設定を閉じる (全画面の解除はブラウザー)。
 // 入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときは何もしない。
 function typing(el) {
   return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 }
 document.addEventListener('keydown', e => {
-  if (CLEAN || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (CLEAN || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (canZoom() && !sheetOpen() && !typing(e.target) && !typing(document.activeElement) && zoom.key(e)) return e.preventDefault();
+  if (e.repeat) return;
   const confirming = !$('stopConfirm').classList.contains('hidden');
   if (e.key === 'Escape') {
     if (confirming) { closeConfirm(); e.preventDefault(); } else if (sheetOpen()) { closeSettings(); e.preventDefault(); }
@@ -539,8 +618,7 @@ document.addEventListener('keydown', e => {
   } else if (k === 'l') {
     if (src === 'native' && !$('torchBtn').disabled) { e.preventDefault(); $('torchBtn').click(); }
   } else if (/^[1-4]$/.test(e.key)) {
-    const c = lensList()[Number(e.key) - 1];
-    if (src === 'native' && c) { e.preventDefault(); setConfig({ nativeDeviceId: c.id }); }
+    if (src === 'native') { e.preventDefault(); lensKey(Number(e.key)); }
   }
 });
 
@@ -589,7 +667,7 @@ $('fsBtn').onclick = toggleFullscreen;
 $('ipForm').onsubmit = e => {
   e.preventDefault();
   const v = $('ip').value.trim();
-  if (v) send({ type: 'native-connect', target: v });
+  if (v) { S.asked = true; send({ type: 'native-connect', target: v }); }
 };
 $('openDir').onclick = async () => {
   const r = await fetch('/api/open-folder', { method: 'POST' }).catch(() => null);

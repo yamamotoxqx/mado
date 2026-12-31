@@ -80,6 +80,10 @@ struct RecSettings: Codable, Equatable {
     var fps: Int = 30
     var codec: VideoCodec = .hevc
     var deviceId: String = "back-wide"
+    /// 落ち着いた倍率 (広角が 1。SPEC 3.1)。0 = まだ無い (前の版の保存データ。レンズの倍率にする)
+    var zoom: Double = 1
+    /// 背面の倍率 (前面から戻ったときに使う。PC には送らない)
+    var backZoom: Double = 1
     var stabilization: String = "off"   // off / standard / cinematic (既定オフ。SPEC 3.1)
     var orientation: String = "landscape"
     var audio: Bool = true
@@ -95,6 +99,13 @@ struct RecSettings: Codable, Equatable {
     var smoothLens: Bool { lensSwitch != "instant" }
 
     static let fpsChoices = [24, 30, 60]
+    /// その解像度で使う fps。`modes` はカメラの使える組み合わせ (「4k60」など。空ならまだ分からないので変えない)。
+    /// 今の fps が無ければ、使える中で一番近い小さい fps。解像度が 1 つも使えなければ nil
+    static func fps(for r: Resolution, keeping fps: Int, modes: [String]) -> Int? {
+        if modes.isEmpty { return fps }
+        let can = fpsChoices.filter { modes.contains("\(r.rawValue)\($0)") }
+        return can.contains(fps) ? fps : can.last { $0 < fps } ?? can.first
+    }
     static let bitrateChoices = [0, 20, 35, 50, 70, 100]
     static let liveBitrateChoices = [0, 2, 4, 6, 10, 20]
 
@@ -134,6 +145,9 @@ struct RecSettings: Codable, Equatable {
         fps = (try? c.decode(Int.self, forKey: .fps)) ?? d.fps
         codec = (try? c.decode(VideoCodec.self, forKey: .codec)) ?? d.codec
         deviceId = (try? c.decode(String.self, forKey: .deviceId)) ?? d.deviceId
+        if deviceId == "back-auto" { deviceId = "back-wide" }   // 前の版の「自動切替」
+        zoom = (try? c.decode(Double.self, forKey: .zoom)) ?? 0
+        backZoom = (try? c.decode(Double.self, forKey: .backZoom)) ?? 1
         stabilization = (try? c.decode(String.self, forKey: .stabilization)) ?? d.stabilization
         orientation = (try? c.decode(String.self, forKey: .orientation)) ?? d.orientation
         audio = (try? c.decode(Bool.self, forKey: .audio)) ?? d.audio
@@ -148,7 +162,18 @@ struct RecSettings: Codable, Equatable {
     var asConfig: [String: Any] {
         ["resolution": resolution.rawValue, "fps": fps, "codec": codec.rawValue, "deviceId": deviceId,
          "stabilization": stabilization, "orientation": orientation, "audio": audio, "torch": torch, "webcam": webcam.rawValue,
-         "lensSwitch": lensSwitch, "bitrate": bitrateMbps, "liveBitrate": liveBitrateMbps]
+         "lensSwitch": lensSwitch, "zoom": zoom, "bitrate": bitrateMbps, "liveBitrate": liveBitrateMbps]
+    }
+
+    /// `o` と値の違う共有設定の項目 (asConfig のキー)
+    func changedKeys(from o: RecSettings) -> Set<String> {
+        let a = asConfig, b = o.asConfig
+        return Set(a.keys.filter { !(a[$0] as! NSObject).isEqual(b[$0] as! NSObject) })
+    }
+
+    /// 指定した項目だけ `o` の値にしたもの
+    func overlaying(_ keys: Set<String>, from o: RecSettings) -> RecSettings {
+        merged(with: o.asConfig.filter { keys.contains($0.key) }, cameraIds: [o.deviceId])
     }
 
     /// サーバーの config を取り込む。知らない値は近いものに丸めるか無視する
@@ -159,7 +184,11 @@ struct RecSettings: Codable, Equatable {
             s.fps = Self.fpsChoices.min(by: { abs($0 - f) < abs($1 - f) }) ?? 30
         }
         if let k = c["codec"] as? String { s.codec = k == "h264" ? .h264 : .hevc }
-        if let d = c["deviceId"] as? String, cameraIds.contains(d) { s.deviceId = d }
+        if let v = c["deviceId"] as? String {
+            let d = v == "back-auto" ? "back-wide" : v
+            if cameraIds.contains(d) { s.deviceId = d }
+        }
+        if let v = (c["zoom"] as? NSNumber)?.doubleValue, v >= 0.1, v <= 20 { s.zoom = v }
         if let v = c["stabilization"] as? String, ["off", "standard", "cinematic"].contains(v) { s.stabilization = v }
         if let v = c["orientation"] as? String, ["landscape", "portrait"].contains(v) { s.orientation = v }
         if let v = c["audio"] as? Bool { s.audio = v }
