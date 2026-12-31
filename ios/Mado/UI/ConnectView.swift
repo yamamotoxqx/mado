@@ -45,7 +45,7 @@ struct ConnectView: View {
                     Card {
                         Text("つなぎ方").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.ink).padding(.bottom, 2)
                         // USB はいつでも使える (PC が usbmuxd 経由でつなぐ)。待機中も通常の濃さで出す
-                        InfoRow(icon: "cable.connector", title: "USB", detail: String(localized: "挿すだけで開始"))
+                        InfoRow(icon: "cable.connector", title: "USB")
                         InfoRow(icon: "wifi", title: "Wi-Fi", detail: wifiDetail) {
                             Button { model.showShare = true } label: {
                                 HStack(spacing: 6) {
@@ -69,7 +69,6 @@ struct ConnectView: View {
                     }
 
                     HStack {
-                        Text("録画はPCに保存。iPhoneには残りません").font(.system(size: 12)).foregroundStyle(Theme.muted)
                         Spacer()
                         Button { model.showGuide = true } label: {
                             HStack(spacing: 6) {
@@ -100,7 +99,7 @@ struct ConnectView: View {
     }
 
     private var wifiDetail: String {
-        if let ip = model.wifiAddress { return String(localized: "PCで \(ip) を入力") }
+        if let ip = model.wifiAddress { return ip }
         return String(localized: "Wi-Fiにつないでください")
     }
 }

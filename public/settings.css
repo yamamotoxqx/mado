@@ -33,7 +33,7 @@ body.settings { background: var(--surface); min-height: 100vh; }
 .dot.ok { background: var(--ok); }
 .dot.wait { background: var(--info); }
 .dirrow .path { margin: 0; flex: 1; min-width: 0; font-family: var(--font-num), var(--font); }
-.settings .toast { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0; z-index: 5; }
+.settings .toast { top: auto; bottom: 16px; }
 .settings .select select { height: 50px; font-size: 16px; }
 /* Mado について (設定の一番下。小さめ・薄い色。区切りの線のあと。SPEC 9.2) */
 .about { margin: 4px 26px 0; padding: 18px 0 32px; border-top: 1px solid var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1.7; }

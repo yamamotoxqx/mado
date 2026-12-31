@@ -44,11 +44,11 @@
     <button class="switch" id="stabSw" role="switch" aria-checked="false" data-t-aria="s.stab"><i></i></button>
   </div>
   <div class="row toggle-row">
-    <div><b class="small" data-t="s.audio">音声</b><p class="note tight" data-t="s.audioSub">iPhone のマイクで録音</p></div>
+    <b class="small" data-t="s.audio">音声</b>
     <button class="switch" id="audioSw" role="switch" aria-checked="false" data-t-aria="s.audio"><i></i></button>
   </div>
   <p class="warn hidden" id="modeWarn"></p>
-  <p class="note" data-t="s.recNote">iPhone と共有。録画中は変えられません。</p>
+  <p class="note hidden" id="recLocked" data-t="s.locked">録画中は変えられません</p>
 </main>
 
 <main class="spane hidden" id="pane-live">
@@ -61,7 +61,7 @@
   <p class="note" id="liveNote"></p>
   <label class="lbl" for="obsUrl" data-t="s.obsUrl">OBS に入れる URL</label>
   <div class="row tight copyrow"><input id="obsUrl" type="text" readonly><button class="icon" id="copyBtn" type="button" data-t-title="s.copy" data-t-aria="s.copy"><svg class="ic"><use href="#i-copy"/></svg></button></div>
-  <p class="note" data-t="s.obsNote">OBS のブラウザソースに入れて「仮想カメラ開始」。</p>
+  <p class="note" data-t="s.obsNote">OBS のブラウザソースに入れて「仮想カメラ開始」</p>
 </main>
 
 <!-- PC アプリのときだけ -->
@@ -69,12 +69,12 @@
   <label class="lbl" data-t="s.saved">保存した iPhone</label>
   <div id="savedList"></div>
   <div class="row toggle-row">
-    <div><b class="small" data-t="s.lan">ほかの PC からも開く</b><p class="note tight" data-t="s.lanSub">オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます。</p></div>
+    <div><b class="small" data-t="s.lan">ほかの PC からも開く</b><p class="note tight" data-t="s.lanSub">オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます</p></div>
     <button class="switch" id="lanSw" role="switch" aria-checked="false" data-t-aria="s.lan"><i></i></button>
   </div>
   <label class="lbl" data-t="s.recDir">保存先</label>
   <div class="row dirrow"><p class="path" id="recDir">—</p><button class="btn" id="changeDir" type="button" data-t="s.change">変更</button></div>
-  <p class="note hidden" id="dirNote" data-t="s.recDirLocked">録画中は変えられません。</p>
+  <p class="note hidden" id="dirNote" data-t="s.locked">録画中は変えられません</p>
   <div class="row toggle-row">
     <b class="small" data-t="s.login">ログイン時に起動</b>
     <button class="switch" id="loginSw" role="switch" aria-checked="false" data-t-aria="s.login"><i></i></button>
@@ -101,7 +101,6 @@
       </div>
       <button class="btn pill" id="vcamBtn" type="button"></button>
     </div>
-    <p class="note" data-t="s.vcamNote">Zoom や FaceTime で「Mado」を選ぶと、ライブ映像が映ります。</p>
   </section>
 </main>
 
@@ -115,7 +114,7 @@
   <p class="aby">Built with care by yamamotoxqx, assisted by Claude</p>
 </footer>
 
-<div class="toast hidden" id="toast"></div>
+<div class="toast hidden" id="toast" role="status"></div>
 
 <script src="/strings.js"></script>
 <script src="/links.js"></script>

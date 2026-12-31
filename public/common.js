@@ -25,6 +25,8 @@ window.CamCommon = (() => {
   }
 
   // セグメント。items: [[値, 文字, 押せない]]。選択中の丸 (.thumb) は作り直さず、選択が変わると横にすべる
+  // items は [値, 文字, 押せない理由]。disabled は全部まとめて。理由が文字なら、押したとき (onBlocked) と title で見せる
+  let onBlocked = () => {};
   function segment(box, items, value, onPick, disabled) {
     const key = JSON.stringify([items, disabled]);
     if (box._key !== key) {
@@ -34,8 +36,9 @@ window.CamCommon = (() => {
       for (const [v, label, dis] of items) {
         const b = document.createElement('button');
         b.type = 'button'; b.textContent = label; b.dataset.v = String(v);
-        b.disabled = !!(disabled || dis);
-        b.onclick = () => onPick(v);
+        const why = dis || disabled;
+        if (typeof why === 'string') { b.setAttribute('aria-disabled', 'true'); b.title = why; } else b.disabled = !!why;
+        b.onclick = () => (typeof why === 'string' ? onBlocked(why) : onPick(v));
         box.appendChild(b);
       }
     }
@@ -129,7 +132,6 @@ window.CamCommon = (() => {
     if (a.width && !liveRaised && (Math.min(a.width, a.height) !== wantShort || Math.round(a.frameRate || 0) !== cfg.fps)) {
       warn.push(T('warn.actual', { mode: `${resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` }));
     }
-    if (a.seamless === false && curCam && curCam.position === 'back') warn.push(T('warn.seamless'));
     return warn;
   }
 
@@ -150,5 +152,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { zoomLabel, zoomNext, camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText, appleDevicesLink };
+  return { zoomLabel, zoomNext, camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, setBlocked: f => { onBlocked = f; }, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText, appleDevicesLink };
 })();

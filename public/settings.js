@@ -31,6 +31,8 @@ function toast(msg, kind) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4000);
 }
 
+C.setBlocked(why => toast(why));
+
 // PC アプリから状態を伝えてもらう口
 window.MadoApp = {
   set(v) {
@@ -77,12 +79,14 @@ function render() {
   const connected = !!n.connected;
   const st = connected ? S.native || {} : {};
   const recording = !!(connected && st.recording);
-  const crit = connected && st.thermal === 'critical';
+  const crit = connected && st.thermal === 'critical' ? T('s.hot') : false;
+  const lock = recording ? T('s.locked') : false;
+  $('recLocked').classList.toggle('hidden', !recording);
   const wifi = connected && n.transport !== 'usb';
 
   // ---- 録画 (iPhone と共有。録画中はレンズ切り替えだけ変えられる)
-  C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), recording);
-  C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), recording);
+  C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), lock);
+  C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), lock);
   const codecs = [['hevc', T('s.codecHevc')], ['h264', T('s.codecH264')]];
   const cs = $('codecSel');
   if (!cs.options.length) C.fillSelect(cs, codecs, cfg.codec);
@@ -94,7 +98,7 @@ function render() {
   if (bs._auto !== auto) { bs._auto = auto; C.fillSelect(bs, rates, cfg.bitrate || 0); }
   if (document.activeElement !== bs) bs.value = String(cfg.bitrate || 0);
   bs.disabled = recording;
-  C.segment($('oriSeg'), [['landscape', T('s.landscape')], ['portrait', T('s.portrait')]], cfg.orientation, v => setConfig({ orientation: v }), recording);
+  C.segment($('oriSeg'), [['landscape', T('s.landscape')], ['portrait', T('s.portrait')]], cfg.orientation, v => setConfig({ orientation: v }), lock);
   C.segment($('lensSeg'), [['smooth', T('s.lensSmooth')], ['instant', T('s.lensInstant')]], cfg.lensSwitch, v => setConfig({ lensSwitch: v }), false);
   $('stabSw').setAttribute('aria-checked', String(!!cfg.stabilization && cfg.stabilization !== 'off'));
   $('stabSw').disabled = recording;
@@ -124,7 +128,8 @@ function render() {
   if (ls._auto !== lauto) { ls._auto = lauto; C.fillSelect(ls, lrates, cfg.liveBitrate || 0); }
   if (document.activeElement !== ls) ls.value = String(cfg.liveBitrate || 0);
   const back = C.liveNote(q, lstate);
-  $('liveNote').textContent = (back ? back + (T.lang === 'ja' ? '。' : '. ') : '') + T('s.liveNote');
+  $('liveNote').textContent = back;
+  $('liveNote').classList.toggle('hidden', !back);
 
   // ---- この PC (アプリのときだけ)
   if (IN_APP) {

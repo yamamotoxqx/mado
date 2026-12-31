@@ -91,7 +91,7 @@ struct Card<Content: View>: View {
 struct InfoRow<Trailing: View>: View {
     let icon: String
     let title: String
-    let detail: String
+    let detail: String?
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -99,7 +99,7 @@ struct InfoRow<Trailing: View>: View {
             Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 24).foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink)
-                Text(detail).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+                if let detail { Text(detail).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted) }
             }
             Spacer(minLength: 8)
             trailing
@@ -112,7 +112,7 @@ struct InfoRow<Trailing: View>: View {
 }
 
 extension InfoRow where Trailing == EmptyView {
-    init(icon: String, title: String, detail: String) {
+    init(icon: String, title: String, detail: String? = nil) {
         self.init(icon: icon, title: title, detail: detail) { EmptyView() }
     }
 }

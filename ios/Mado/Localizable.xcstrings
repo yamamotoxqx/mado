@@ -64,12 +64,12 @@
         }
       }
     },
-    "Macなら、ZoomなどのカメラでMadoを選ぶだけ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS" : {
+    "Macなら、ZoomなどのカメラでMadoを選ぶ（Mado サーバーの設定 →「この PC」で入れる）。Windows・LinuxはOBS" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On a Mac, just choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS."
+            "value" : "On a Mac, choose Mado as the camera in Zoom and others (install it in Mado Server's Settings → This Computer). On Windows and Linux, use OBS."
           }
         }
       }
@@ -137,12 +137,12 @@
         }
       }
     },
-    "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶだけ" : {
+    "OBSのブラウザソースに Mado サーバーの URL を入れて、仮想カメラを開始。MacならZoomなどのカメラでMadoを選ぶ" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Mado Server's URL as a Browser Source in OBS and start the virtual camera. On a Mac, just choose Mado as the camera in Zoom and others."
+            "value" : "Add Mado Server's URL as a Browser Source in OBS and start the virtual camera. On a Mac, choose Mado as the camera in Zoom and others."
           }
         }
       }
@@ -153,16 +153,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To Zoom and more via OBS"
-          }
-        }
-      }
-    },
-    "PCで %@ を入力" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter %@ on your computer"
           }
         }
       }
@@ -257,12 +247,12 @@
         }
       }
     },
-    "USBは挿すだけ。Wi-Fiは同じネットワークに" : {
+    "USBケーブルか、同じWi-Fiでつなぐ" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For USB, just plug in. For Wi-Fi, use the same network."
+            "value" : "Use a USB cable or the same Wi-Fi"
           }
         }
       }
@@ -877,16 +867,6 @@
         }
       }
     },
-    "初回は「詳細情報」→「実行」" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "First time: “More info” → “Run anyway”"
-          }
-        }
-      }
-    },
     "削除" : {
       "localizations" : {
         "en" : {
@@ -993,16 +973,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stabilization"
-          }
-        }
-      }
-    },
-    "挿すだけで開始" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Just plug in to start"
           }
         }
       }
@@ -1257,6 +1227,16 @@
         }
       }
     },
+    "警告が出たら「詳細情報」→「実行」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If a warning appears: More info → Run anyway"
+          }
+        }
+      }
+    },
     "警告は出ません。ダブルクリックで開けます" : {
       "localizations" : {
         "en" : {
@@ -1293,16 +1273,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back to %@ after recording"
-          }
-        }
-      }
-    },
-    "録画はPCに保存。iPhoneには残りません" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved to your computer. Nothing stays on iPhone."
           }
         }
       }

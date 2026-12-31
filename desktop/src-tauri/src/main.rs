@@ -1316,7 +1316,7 @@ mod i18n {
         ("minimize", "しまう", "Minimize"),
         ("fullscreen", "フルスクリーン", "Enter Full Screen"),
         ("close", "閉じる", "Close"),
-        ("waiting", "iPhone を待っています", "Waiting for iPhone"),
+        ("waiting", "接続待ち", "Waiting"),
         ("no_apple_devices", "Apple Devices が入っていません", "Apple Devices isn't installed"),
         ("starting", "サーバーを起動しています", "Starting server…"),
         ("recording", "録画中", "REC"),

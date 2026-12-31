@@ -602,7 +602,7 @@ wssMain.on('connection', (ws, req) => {
       }
       case 'native-connect': { // ビューアーの IP 入力欄から
         const t = parseNativeTarget(msg.target);
-        if (msg.target && !t) return sendTo(ws, { type: 'error', key: 'err.badIp', message: 'IP の形式が正しくありません (例 192.168.1.23)' });
+        if (msg.target && !t) return sendTo(ws, { type: 'error', key: 'err.badIp', message: 'IPアドレスの形が違います (例 192.168.1.23)' });
         native.connectTo(t);
         break;
       }

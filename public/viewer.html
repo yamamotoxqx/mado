@@ -69,7 +69,6 @@ if (!new URLSearchParams(location.search).has('clean')) {
         </div>
         <div id="ways">
         <h2 id="waitTitle"></h2>
-        <p class="sub" id="waitSub"></p>
         <div class="way" id="usbWay">
           <svg class="ic"><use href="#i-cable" id="usbIc"/></svg>
           <div class="grow">
@@ -83,10 +82,10 @@ if (!new URLSearchParams(location.search).has('clean')) {
           <div class="grow">
             <b data-t="wait.wifi">同じWi-Fiでつなぐ</b><span id="wifiSub"></span>
             <div class="found hidden" id="foundBox">
-              <p class="lbl2" data-t="wait.found">見つかった iPhone</p>
               <div id="foundList"></div>
             </div>
-            <form class="ipform" id="ipForm">
+            <button class="btn iplink" id="ipOpen" type="button" aria-controls="ipForm" data-t="wait.enterIp">IPアドレスを入力</button>
+            <form class="ipform hidden" id="ipForm">
               <input id="ip" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.23" data-t-aria="wait.ipLabel">
               <button class="btn primary" type="submit" data-t="wait.connect">つなぐ</button>
             </form>
@@ -119,7 +118,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
     </div>
     </div>
     <div class="foot"><span id="pvInfo"></span></div>
-    <div class="toast hidden" id="toast"></div>
+    <div class="toast hidden" id="toast" role="status"></div>
   </section>
 
   <aside class="right">
@@ -129,7 +128,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
         <div class="grow"><b id="fileName"></b><span id="fileSub"></span></div>
         <button class="btn pill" id="revealBtn" type="button" data-t="rec.reveal">表示</button>
       </div>
-      <p class="note none hidden" id="noFile" data-t="rec.none">まだありません。</p>
+      <p class="note none hidden" id="noFile" data-t="rec.none">まだありません</p>
       <div class="amount hidden" id="amountBox">
         <div class="row tight"><b class="small" data-t="rec.got">PCに届いた分</b><b class="small num" id="recAmount"></b></div>
         <div class="meter"><i id="recMeter"></i></div>
@@ -151,7 +150,6 @@ if (!new URLSearchParams(location.search).has('clean')) {
       <div class="seg wide" id="liveSeg"></div>
       <p class="note" id="liveNow"></p>
       <p class="warn hidden" id="modeWarn"></p>
-      <p class="note hidden" id="qualNote" data-t="q.lockedNote">録画中は録画の画質を変えられません。</p>
     </section>
   </aside>
 </main>
