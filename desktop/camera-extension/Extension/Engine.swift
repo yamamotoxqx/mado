@@ -1,6 +1,6 @@
 // 映すものを決めて、決まった間隔でほかのアプリへ送る。
 //   つながっている → ライブ映像 / 切断中 → 最後のフレームをぼかして暗く / iPhone を待っている・サーバーにつながらない → 選んだ画面
-//   選んだ画面 = Mado のマーク (はじめの設定)・画像・グリーンバック (SPEC 6.5)。画像と緑は、切断中も 5 秒ぼかしてから出す
+//   選んだ画面 = Mado のマーク (はじめの設定)・画像・グリーンバック (SPEC 6.5)。切断中も 5 秒ぼかしてから出す
 // 新しいフレームが来なくても、fps の間隔で最後の画像を出し続ける (止まると映らなくなるアプリがあるため)。左右反転はしない
 import CoreMediaIO
 import Foundation
@@ -118,8 +118,8 @@ final class Engine {
             serverOpen = false
             cameraConnected = false
             decoder.reset()
-            // サーバーにつながらないとき: マークならすぐマーク。画像・緑なら、映っていた映像を 5 秒ぼかしてから
-            setPhase(standby.mode != .mark && lastLive != nil ? .lost : .waiting)
+            // サーバーと切れたときも、映っていた映像があれば 5 秒ぼかしてから。まだ何も映っていなければ、すぐ選んだ画面
+            setPhase(lastLive != nil ? .lost : .waiting)
         case .server(let connected):
             if connected == cameraConnected { return }
             cameraConnected = connected
@@ -244,7 +244,7 @@ final class Engine {
         case .live:
             if let lastLive { return lastLive }
         case .lost:
-            if standby.mode != .mark && DispatchTime.now().uptimeNanoseconds - lostNs >= Self.standbyAfterNs { break }
+            if DispatchTime.now().uptimeNanoseconds - lostNs >= Self.standbyAfterNs { break }
             if blurredFrame == nil, let lastLive { blurredFrame = renderer.blurred(lastLive) }
             if let blurredFrame { return blurredFrame }
         case .waiting:

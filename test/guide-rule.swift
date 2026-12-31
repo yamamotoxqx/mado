@@ -26,7 +26,7 @@ struct Main {
         }
         for (name, base) in [("縦", 0.0), ("左横", 90.0), ("右横", -90.0), ("逆さ", 180.0)] {
             let a = up(base), b = up(base + 4), c = up(base - 4)
-            ok(a.base == base && a.level && b.base == base && b.tilt == 4 && !b.level && b.degrees == 4 && c.base == base && c.tilt == -4 && c.degrees == 4, "\(name): 0°・4°・-4°")
+            ok(a.base == base && a.level && b.base == base && b.tilt == 4 && !b.level && c.base == base && c.tilt == -4, "\(name): 0°・4°・-4°")
         }
         // 端末を時計回りに傾けると右の端が下がり、重力の x が正になる。本当の水平は画面では反時計回り
         ok(LevelState().next(x: 0.07, y: -0.998, z: 0).tilt == -4, "端末を時計回りに 4° 傾けると、線は反時計回りに 4°")
@@ -45,6 +45,17 @@ struct Main {
         ok(d.dx == 0 && d.dy == 30, "下の端が下がると下へ")
         func z(_ v: Double, _ from: LevelState) -> LevelState { from.next(x: 0, y: -(1 - v * v).squareRoot(), z: v) }
         ok(!z(0.88, LevelState()).flat && z(0.88, flat(0, 1)).flat && !z(0.86, flat(0, 1)).flat && z(0.9, LevelState()).flat, "線と十字の切り替えは 0.9 と 0.87")
-        ok(z(0.95, up(90)).base == 90, "寝かせても、文字の向きは置いた向きのまま")
+        ok(!LevelState().shown, "はじめは出さない")
+        for (name, base) in [("縦", 0.0), ("左横", 90.0), ("右横", -90.0), ("逆さ", 180.0)] {
+            let on = up(base + 7.9), edge = up(base + 9.9, on)
+            ok(up(base).shown && on.shown && up(base - 7.9).shown && !up(base + 8.2).shown && !up(base - 8.2).shown, "\(name): 8° 以内で出る")
+            ok(edge.shown && up(base - 9.9, on).shown && !up(base + 10.2, on).shown && !up(base + 9.9, up(base + 10.2, on)).shown, "\(name): 10° を超えると消え、8° まで戻るまで出ない")
+        }
+        for s in [1.0, -1.0] {
+            let on = flat(7.9, s)
+            ok(flat(0, s).shown && on.shown && !flat(8.2, s).shown && flat(9.9, s, on).shown && !flat(10.2, s, on).shown, "\(s > 0 ? "真上" : "真下"): 十字も 8° で出て 10° で消える")
+        }
+        ok(!up(30).shown && !up(45).shown && !z(0.9, up(0)).shown, "大きく傾いているとき・線と十字の切り替わりでは出ていない")
+        ok(z(0.95, up(90)).base == 90, "寝かせても、置いた向きは覚えたまま")
     }
 }

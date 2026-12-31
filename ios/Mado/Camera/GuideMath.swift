@@ -28,6 +28,8 @@ struct LevelState: Equatable {
     var flat = false
     /// まっすぐ (黄色)。1° 未満でなり、1.5° を超えるまで戻さない
     var level = false
+    /// 出すか。8° 以内に入ったら出し、10° を超えるまで消さない
+    var shown = false
     /// 置いた向き (度、時計回り。0 = 縦、90・-90 = 横、180 = 逆さ)
     var base = 0.0
     /// 立てているとき: base からの線の傾き (度、時計回り)。flat: 水平からの傾きの大きさ
@@ -35,8 +37,6 @@ struct LevelState: Equatable {
     /// flat: 動く十字の位置 (pt。画面の右と下が正)
     var dx = 0.0
     var dy = 0.0
-
-    var degrees: Int { Int(abs(tilt).rounded()) }
 
     /// 重力 (端末の座標: x = 右、y = 上、z = 手前) から次の表示を決める
     func next(x: Double, y: Double, z: Double) -> LevelState {
@@ -54,6 +54,7 @@ struct LevelState: Equatable {
         }
         // 線と十字が替わったときは、前の「まっすぐ」を引き継がない
         s.level = abs(s.tilt) < 1 || (level && s.flat == flat && s.base == base && abs(s.tilt) <= 1.5)
+        s.shown = abs(s.tilt) <= 8 || (shown && s.flat == flat && s.base == base && abs(s.tilt) <= 10)
         s.dx = 0; s.dy = 0
         if s.flat, !s.level, across > 0 {
             let move = min(s.tilt / 10, 1) * 60
