@@ -92,6 +92,12 @@
 | `s.audio` | 音声 | Audio |
 | `s.obsUrl` | OBS に入れる URL | URL for OBS |
 | `s.obsNote` | OBS のブラウザソースに入れて「仮想カメラ開始」 | Add it as a Browser Source in OBS, then Start Virtual Camera |
+| `s.standby` | iPhone がつながっていないとき | When no iPhone is connected |
+| `s.sbMark` | マーク | Mark |
+| `s.sbImage` | 画像 | Image |
+| `s.sbGreen` | グリーンバック | Green screen |
+| `s.sbChange` | 画像を変える | Change Image |
+| `s.sbBad` | この画像は使えません | Can't use this image |
 | `s.copy` | コピー | Copy |
 | `s.copied` | コピーしました | Copied |
 | `s.copyFail` | コピーできませんでした。URL を選んでコピーしてください | Couldn't copy. Select the URL and copy it. |

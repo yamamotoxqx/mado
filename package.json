@@ -15,6 +15,7 @@
     "test:pairing": "node test/pairing-sim.js",
     "test:noise": "node test/noise.js",
     "test:zoom": "node test/zoom-sim.js",
+    "test:standby": "node test/standby-sim.js",
     "test:cli": "node test/cli-sim.js",
     "test:strings": "node test/strings-check.js"
   },

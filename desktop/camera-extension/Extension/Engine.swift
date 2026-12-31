@@ -1,5 +1,6 @@
 // 映すものを決めて、決まった間隔でほかのアプリへ送る。
-//   つながっている → ライブ映像 / 切断中 → 最後のフレームをぼかして暗く / iPhone を待っている・サーバーにつながらない → Mado のマーク
+//   つながっている → ライブ映像 / 切断中 → 最後のフレームをぼかして暗く / iPhone を待っている・サーバーにつながらない → 選んだ画面
+//   選んだ画面 = Mado のマーク (はじめの設定)・画像・グリーンバック (SPEC 6.5)。画像と緑は、切断中も 5 秒ぼかしてから出す
 // 新しいフレームが来なくても、fps の間隔で最後の画像を出し続ける (止まると映らなくなるアプリがあるため)。左右反転はしない
 import CoreMediaIO
 import Foundation
@@ -26,20 +27,32 @@ final class Engine {
 
     private var lastLive: CVPixelBuffer?   // 出力の大きさにした最後のライブ映像
     private var blurredFrame: CVPixelBuffer?
-    private var markFrame: CVPixelBuffer?
+    private var idleFrame: CVPixelBuffer?
     private var lastSendNs: UInt64 = 0
     private var nextSlotNs: UInt64 = 0
     private var stats = Stats()
 
-    private static let serverPort = 8080
+    private let serverPort: Int
+    private var standby: Standby
+    private let store: StandbyStore
+    private var lostNs: UInt64 = 0
+    private static let standbyAfterNs: UInt64 = 5_000_000_000
+    /// 出したフレームを横から見る口 (test/vcam-peer.swift だけが使う)
+    var tap: ((CVPixelBuffer) -> Void)?
+
+    init(port: Int = 8080, store: StandbyStore = StandbyStore()) {
+        serverPort = port
+        self.store = store
+        standby = store.load()   // Mado を起動していないときも、選んだ画面を出す
+    }
 
     func setMode(_ m: OutputMode) {
         queue.async {
-            guard m != self.renderer.mode || self.markFrame == nil else { return }
+            guard m != self.renderer.mode || self.idleFrame == nil else { return }
             let old = self.renderer.mode
             self.renderer.setMode(m)
             // fps だけ変わったとき: 出す間隔だけ変える (いまの画像はそのまま使える)
-            if old.width == m.width && old.height == m.height && self.markFrame != nil {
+            if old.width == m.width && old.height == m.height && self.idleFrame != nil {
                 if self.running { self.startTimer() }
                 log.info("形式: \(m.width)x\(m.height) \(m.fps)fps (fps だけ変更)")
                 return
@@ -47,7 +60,7 @@ final class Engine {
             // 大きさが変わったら作り直す (ライブ映像は次のフレームで)
             self.lastLive = nil
             self.blurredFrame = nil
-            self.markFrame = nil
+            self.idleFrame = nil
             if self.phase == .lost { self.phase = .waiting }
             self.needKey = true
             self.receiver?.sendJSON(["type": "keyframe"])
@@ -64,7 +77,7 @@ final class Engine {
             self.needKey = true
             self.stats = Stats()
             log.info("ほかのアプリが映し始めました。サーバーにつなぎます")
-            let r = Receiver(port: Self.serverPort, queue: self.queue) { [weak engine = self] ev in engine?.on(ev) }
+            let r = Receiver(port: self.serverPort, queue: self.queue) { [weak engine = self] ev in engine?.on(ev) }
             self.receiver = r
             r.connect()
             self.startTimer()
@@ -105,8 +118,8 @@ final class Engine {
             serverOpen = false
             cameraConnected = false
             decoder.reset()
-            // サーバーにつながらないときはマーク
-            setPhase(.waiting)
+            // サーバーにつながらないとき: マークならすぐマーク。画像・緑なら、映っていた映像を 5 秒ぼかしてから
+            setPhase(standby.mode != .mark && lastLive != nil ? .lost : .waiting)
         case .server(let connected):
             if connected == cameraConnected { return }
             cameraConnected = connected
@@ -121,9 +134,25 @@ final class Engine {
                 setPhase(lastLive != nil ? .lost : .waiting)
             }
             // つながり直したときは、最初の映像が届くまでぼかしたまま (ビューアーと同じ)
+        case .standby(let mode, let rev):
+            // 画像は中身 (standbyImage) が届いてから変える。知らない種類はマーク
+            let m = Standby.Mode(rawValue: mode) ?? .mark
+            if m == .image && (standby.jpeg == nil || standby.rev != rev) { return }
+            setStandby(Standby(mode: m, rev: rev, jpeg: standby.jpeg))
+        case .standbyImage(let rev, let jpeg):
+            setStandby(Standby(mode: .image, rev: rev, jpeg: jpeg))
         case .frame(let header, let payload, let recvAt):
             onFrame(header, payload, recvAt)
         }
+    }
+
+    private func setStandby(_ s: Standby) {
+        guard s != standby else { return }
+        standby = s
+        idleFrame = nil
+        store.save(s)
+        log.info("つながっていないとき: \(s.mode.rawValue, privacy: .public)")
+        sendNow()
     }
 
     private func onFrame(_ h: [String: Any], _ payload: Data, _ recvAt: Double) {
@@ -179,7 +208,8 @@ final class Engine {
     private func setPhase(_ p: Phase, send: Bool = true) {
         guard p != phase else { return }
         phase = p
-        log.info("映すもの: \(p == .live ? "ライブ映像" : p == .lost ? "ぼかした最後のフレーム" : "Mado のマーク", privacy: .public)")
+        if p == .lost { lostNs = DispatchTime.now().uptimeNanoseconds }
+        log.info("映すもの: \(p == .live ? "ライブ映像" : p == .lost ? "ぼかした最後のフレーム" : "待っているときの画面", privacy: .public)")
         if send { sendNow() }
     }
 
@@ -214,17 +244,28 @@ final class Engine {
         case .live:
             if let lastLive { return lastLive }
         case .lost:
+            if standby.mode != .mark && DispatchTime.now().uptimeNanoseconds - lostNs >= Self.standbyAfterNs { break }
             if blurredFrame == nil, let lastLive { blurredFrame = renderer.blurred(lastLive) }
             if let blurredFrame { return blurredFrame }
         case .waiting:
             break
         }
-        if markFrame == nil { markFrame = renderer.mark() }
-        return markFrame
+        // 出力の大きさに合わせて 1 回だけ作って使い回す
+        if idleFrame == nil {
+            switch standby.mode {
+            case .mark: break
+            case .image: idleFrame = standby.jpeg.flatMap(renderer.image)   // 壊れていたらマーク
+            case .green: idleFrame = renderer.green()
+            }
+            if idleFrame == nil { idleFrame = renderer.mark() }
+        }
+        return idleFrame
     }
 
     private func sendNow() {
-        guard running, let stream, let pb = currentFrame() else { return }
+        guard running, let pb = currentFrame() else { return }
+        tap?(pb)
+        guard let stream else { return }
         var fd: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pb, formatDescriptionOut: &fd) == noErr,
               let fd else { return }
