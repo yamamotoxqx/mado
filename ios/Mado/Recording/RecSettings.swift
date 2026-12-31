@@ -99,6 +99,13 @@ struct RecSettings: Codable, Equatable {
     var smoothLens: Bool { lensSwitch != "instant" }
 
     static let fpsChoices = [24, 30, 60]
+    /// その解像度で使う fps。`modes` はカメラの使える組み合わせ (「4k60」など。空ならまだ分からないので変えない)。
+    /// 今の fps が無ければ、使える中で一番近い小さい fps。解像度が 1 つも使えなければ nil
+    static func fps(for r: Resolution, keeping fps: Int, modes: [String]) -> Int? {
+        if modes.isEmpty { return fps }
+        let can = fpsChoices.filter { modes.contains("\(r.rawValue)\($0)") }
+        return can.contains(fps) ? fps : can.last { $0 < fps } ?? can.first
+    }
     static let bitrateChoices = [0, 20, 35, 50, 70, 100]
     static let liveBitrateChoices = [0, 2, 4, 6, 10, 20]
 

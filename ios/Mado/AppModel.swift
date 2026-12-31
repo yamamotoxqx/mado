@@ -191,7 +191,7 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|settings で、その画面を直接出す。
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|quality|recording|settings で、その画面を直接出す。
     /// 言語は -AppleLanguages "(en)" で変えられる
     private func debugScreen() -> Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -204,7 +204,8 @@ final class AppModel: ObservableObject {
         case "connect-settings": enterMain(); showSettings = true
         case "pairing": enterMain(); pairing = PairPrompt(pcName: "MacBook Pro", code: "482913")
         case "guide": enterMain(); showGuide = true
-        case "camera": debugCamera = true; enterMain()
+        case "camera", "quality": debugCamera = true; enterMain()
+        case "recording": debugCamera = true; enterMain(); recStartedAt = Date(timeIntervalSinceNow: -754)
         case "settings": debugCamera = true; enterMain(); showSettings = true
         default: return false
         }
@@ -461,6 +462,18 @@ final class AppModel: ObservableObject {
         if s.resolution == .k4, settings.resolution != .k4 { s.resolution = settings.resolution; refused = true }
         if s.fps > 30, s.fps > settings.fps { s.fps = settings.fps; refused = true }
         if refused { lastError = String(localized: "高温のため4K・60fpsは使えません") }
+    }
+
+    /// 撮影画面の画質ボタン (SPEC 8.1)。使えない組み合わせは今のカメラの modes で決める
+    private var cameraModes: [String] { camera.option(settings.deviceId)?.modes ?? [] }
+    func canUse(_ r: Resolution) -> Bool { RecSettings.fps(for: r, keeping: settings.fps, modes: cameraModes) != nil }
+    func canUse(fps: Int) -> Bool { cameraModes.isEmpty || cameraModes.contains("\(settings.resolution.rawValue)\(fps)") }
+    /// 解像度を変える。今の fps がその解像度に無ければ、fps も一緒に変える
+    func selectResolution(_ r: Resolution) {
+        guard let f = RecSettings.fps(for: r, keeping: settings.fps, modes: cameraModes) else { return }
+        // 高温で 4K を断るときは、fps も変えない (断るのは update の limitForThermal)
+        let refused = isCritical && r == .k4 && settings.resolution != .k4
+        update { $0.resolution = r; if !refused { $0.fps = f } }
     }
 
     var isHot: Bool { thermal == .serious || thermal == .critical }
