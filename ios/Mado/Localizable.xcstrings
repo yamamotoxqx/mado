@@ -24,6 +24,46 @@
     "%lld" : {
       "shouldTranslate" : false
     },
+    "%lld台で撮影中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld recording"
+          }
+        }
+      }
+    },
+    "%lld台で録画" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record on %lld"
+          }
+        }
+      }
+    },
+    "%lld台の録画停止" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop %lld"
+          }
+        }
+      }
+    },
+    "%lld台共通" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All %lld iPhones"
+          }
+        }
+      }
+    },
     "1080p・30fpsに下げる" : {
       "localizations" : {
         "en" : {
@@ -503,6 +543,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get Started"
+          }
+        }
+      }
+    },
+    "ほかに%lld台" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld more"
           }
         }
       }
@@ -1253,6 +1303,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ultra Wide"
+          }
+        }
+      }
+    },
+    "通話・配信に表示中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In calls & streams"
           }
         }
       }

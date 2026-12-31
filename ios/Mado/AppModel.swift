@@ -87,6 +87,7 @@ final class AppModel: ObservableObject {
     private var previewChannel = false
     private var transportKnown = false
     private var previewWanted = true   // サーバーの {type:"preview", enabled}。ビューアーが 1 つも無ければ false
+    @Published private var previewSmall = false   // {type:"preview", size:"small"}
     private var started = false
     private var savedBrightness: CGFloat = 0.5
 
@@ -127,7 +128,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.connected = c
             self.configSynced = false
-            if !c { self.group = Group(); self.serverVersion = nil; self.camera.zoomDrive(0) }
+            if !c { self.group = Group(); self.previewSmall = false; self.serverVersion = nil; self.camera.zoomDrive(0) }
             if c { self.lastError = nil; self.previewWanted = true; self.oldPC = false }
             self.updatePairingAllowed()
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
@@ -191,7 +192,7 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|settings で、その画面を直接出す。
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|settings|group|group-rec|group-settings|identify で、その画面を直接出す。
     /// 言語は -AppleLanguages "(en)" で変えられる
     private func debugScreen() -> Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -206,6 +207,10 @@ final class AppModel: ObservableObject {
         case "guide": enterMain(); showGuide = true
         case "camera": debugCamera = true; enterMain()
         case "settings": debugCamera = true; enterMain(); showSettings = true
+        case "group": debugCamera = true; enterMain(); group = Group(count: 3, recording: 0, webcam: true)
+        case "group-rec": debugCamera = true; enterMain(); group = Group(count: 3, recording: 3, webcam: true); recStartedAt = Date(timeIntervalSinceNow: -754)
+        case "group-settings": debugCamera = true; enterMain(); group = Group(count: 3); showSettings = true
+        case "identify": debugCamera = true; enterMain(); identify()
         default: return false
         }
         return true
@@ -415,6 +420,25 @@ final class AppModel: ObservableObject {
     /// 複数の iPhone がつながっているときの様子 (SPEC 14.8)。PC から届く
     struct Group: Equatable { var count = 1, recording = 0, webcam = false }
     @Published var group = Group()
+    /// 画面に出す名前。付けていなければ機種名
+    var shownName: String {
+        let n = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? DeviceInfo.modelName : n
+    }
+    /// PC の「iPhone に名前を表示」: 名前を大きく 3 秒出す。黒画面なら、そのあいだだけ明るくする
+    @Published var identifying = false
+    private var identifyTask: Task<Void, Never>?
+    func identify() {
+        identifyTask?.cancel()
+        identifying = true
+        if dimmed { UIScreen.main.brightness = savedBrightness }
+        identifyTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            self.identifying = false
+            if self.dimmed, !self.inBackground { UIScreen.main.brightness = 0 }
+        }
+    }
 
     // MARK: カメラとズーム (SPEC 3.1)
 
@@ -538,10 +562,13 @@ final class AppModel: ObservableObject {
     // MARK: プレビュー (SPEC 3.4)
 
     /// ライブ映像の画質を決め直す。カメラの形式 (captureSettings) も合わせて決め直す
+    /// 実際に送るライブ映像の画質。PC で小さく出しているときは 720p30
+    var sentQuality: PreviewQuality { previewSmall ? .p720x30 : liveQuality }
     private func updatePreview() {
         let q = liveQuality
         let on = previewChannel && previewWanted
-        camera.setPreview(enabled: on, quality: q, bitrate: settings.liveBitrate(for: q))
+        let sent = sentQuality   // 小さくするのは送る映像だけ。カメラの形式は選んだ画質のまま (SPEC 14.7)
+        camera.setPreview(enabled: on, quality: sent, bitrate: previewSmall ? sent.bitrate : settings.liveBitrate(for: q))
         holdLiveCamera(on)
         applyCamera()
     }
@@ -747,7 +774,12 @@ final class AppModel: ObservableObject {
             camera.preview.requestKeyframe()
         case "preview":
             previewWanted = (m["enabled"] as? Bool) ?? true
+            previewSmall = m["size"] as? String == "small"
             updatePreview()
+        case "set-name":
+            if let n = m["name"] as? String { deviceName = String(n.prefix(40)) }
+        case "identify":
+            identify()
         case "dim":
             if (m["on"] as? Bool) ?? true { if !dimmed { dim() } } else if dimmed { undim() }
         default: break
