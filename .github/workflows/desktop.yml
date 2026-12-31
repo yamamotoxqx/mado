@@ -91,6 +91,11 @@ jobs:
         shell: pwsh
         run: desktop/scripts/test-msix.ps1 -Step install
 
+      - name: コマンド mado を呼んでみる
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: desktop/scripts/test-msix.ps1 -Step command
+
       - name: MSIX を起動してみる
         if: runner.os == 'Windows'
         continue-on-error: true

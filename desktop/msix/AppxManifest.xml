@@ -4,9 +4,11 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap desktop desktop2 rescap">
+  IgnorableNamespaces="uap uap5 desktop desktop2 desktop4 rescap">
 
   <Identity Name="{{IDENTITY_NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
 
@@ -38,6 +40,12 @@
         <desktop:Extension Category="windows.startupTask" Executable="Mado.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="MadoStartup" Enabled="false" DisplayName="Mado" />
         </desktop:Extension>
+        <!-- コマンド mado (SPEC 6.4)。サーバーの実行ファイルが兼ねる -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="mado-server.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="mado.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
       </Extensions>
     </Application>
   </Applications>

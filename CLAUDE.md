@@ -7,6 +7,7 @@ Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web 
 
 ```
 server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone アプリへの接続・ビューアー配信
+cli.js               コマンド mado (/ws に role:"cli" で入る。SPEC 6.4)。sea-main.js はアプリに入れる mado-server の入り口 (サーバーとコマンドを兼ねる)
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
 access.js            画面・録画・/ws を開いてよい相手の判定 (既定はこの PC からだけ。SPEC 5)
 noise.js             暗号の型 (Noise の NN・NNpsk0。node:crypto だけ。iPhone 側は ios/Mado/Net/Noise.swift。SPEC 4.1)
@@ -50,12 +51,13 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 暗号の部品のテスト: `npm run test:noise` (公開の試験データ・Node と Swift の通信)
 - ペアリングのテスト: `npm run test:pairing` (本物の CameraServer.swift を Mac で動かす。6 桁・暗号化した録画・使い回し・間に入る相手・有線で鍵を渡す)
 - ズームのテスト: `npm run test:zoom` (命令の中継・PC の操作をヘッドレスの Chrome で確認。Chrome が無ければ操作は飛ばす)
+- コマンドのテスト: `npm run test:cli` (`MADO_CLI=<実行ファイル>` でアプリに入れる mado-server も同じに確かめられる)
 - 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
 - Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・鍵の無い端末は自動でつながない・消える)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 先頭が 0 秒でない・fMP4 のままの以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (普通の mp4 に仕上げる。ffmpeg 不要。`REMUX=off` で時刻だけ直す)
-- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check noise.js && node --check secure.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done`
+- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check noise.js && node --check secure.js && node --check fmp4.js && node --check cli.js && node --check sea-main.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / connect-settings / pairing / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
 - バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)

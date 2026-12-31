@@ -137,6 +137,7 @@
 | `cam.back-tele` | 望遠 | Telephoto |
 | `cam.front` | 前面 | Front |
 | `err.vcamLocal` | Mac のカメラは同じ PC からだけ使えます | Mac Camera only works on this computer |
+| `err.cliLocal` | コマンドは同じ PC からだけ使えます | The command only works on this computer |
 | `err.recLocked` | 録画中は変更できません。止めてから変えてください | Can't change while recording. Stop first. |
 | `err.wifi4k` | Wi-Fi では 4K30 にできません | 4K30 isn't available over Wi-Fi |
 | `err.wifiRec60` | Wi-Fi で録画中は 1080p60 にできません | 1080p60 isn't available while recording over Wi-Fi |
@@ -145,6 +146,12 @@
 | `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
 | `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
 | `pair.cancel` | キャンセル | Cancel |
+| `s.cli` | コマンド | Command |
+| `s.cliSub` | ターミナルで mado を使う | Use mado in Terminal |
+| `s.cliInstall` | 入れる | Install |
+| `s.cliRemove` | 削除 | Remove |
+| `s.cliUsed` | /usr/local/bin/mado は使用中です | /usr/local/bin/mado is already in use |
+| `s.cliMoved` | Mado を「アプリケーション」フォルダに移してください | Move Mado to the Applications folder |
 | `s.usb` | USB で使う | Use USB |
 | `s.usbReady` | 使えます | Ready |
 | `s.saved` | 保存した iPhone | Saved iPhones |

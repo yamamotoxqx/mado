@@ -471,6 +471,7 @@ async function handleHttp(req, res) {
 
 // ---------------------------------------------------------------- ビューアー (/ws: 制御・状態・プレビューの中継)
 // role: 'viewer' (映像を出す画面) / 'settings' (設定の画面。状態と設定だけ受け取り、映像は送らない・ビューアーの数に入れない)
+//       'cli' (コマンド mado。同じ PC からだけ。settings と同じく映像は送らず、今の録画のファイル rec-files も受け取る。SPEC 6.4)
 //       'vcam' (Mac のカメラ = Camera Extension。同じ PC からだけ。映像の中継・キーフレーム・プレビューを止めるかの数え方はビューアーと同じ)
 const clients = new Map(); // id -> { ws, role }
 const STREAM_ROLES = ['viewer', 'vcam'];
@@ -526,16 +527,21 @@ wssMain.on('connection', (ws, req) => {
 
     if (msg.type === 'hello') {
       if (me) return;
-      const role = msg.role === 'settings' || msg.role === 'vcam' ? msg.role : 'viewer';
+      const role = ['settings', 'vcam', 'cli'].includes(msg.role) ? msg.role : 'viewer';
       // Mac のカメラは同じ PC (ループバック) からだけ。ほかの PC から映像を抜き出す口にしない
       if (role === 'vcam' && !isLoopback(req)) {
         sendTo(ws, { type: 'error', key: 'err.vcamLocal', message: 'vcam は同じ PC からだけ使えます' });
+        return ws.close(4003, 'loopback only');
+      }
+      if (role === 'cli' && !isLoopback(req)) {
+        sendTo(ws, { type: 'error', key: 'err.cliLocal', message: 'コマンドは同じ PC からだけ使えます' });
         return ws.close(4003, 'loopback only');
       }
       clients.set(id, { ws, role, ip: req.socket.remoteAddress });
       sendTo(ws, { type: 'welcome', id, role, config });
       sendTo(ws, serverState());
       if (native.status) sendTo(ws, { type: 'native-status', status: native.status, rec: native.recInfo() });
+      if (role === 'cli') native.sendRecFiles();
       if (role === 'vcam') console.log('Mac のカメラ: ほかのアプリが映し始めました');
       if (STREAM_ROLES.includes(role)) {
         native.requestKeyframe(); // 途中から来たビューアーは次のキーフレームから表示する
@@ -617,7 +623,7 @@ wssMain.on('connection', (ws, req) => {
         break;
       }
       case 'zoom': { // SPEC 4
-        if (me.role !== 'viewer') return;
+        if (me.role !== 'viewer' && me.role !== 'cli') return;
         if (msg.dir !== undefined) {
           if (![-1, 0, 1].includes(msg.dir)) return;
           me.zooming = msg.dir !== 0;
@@ -718,6 +724,7 @@ function finalizeRecording(rec, reason, { keepFmp4 = false } = {}) {
     if (rec.resumeKey && rec.ended) resume.markEnded(rec.resumeKey);
     else if (rec.resumeKey && remuxed) resume.forget(rec.resumeKey);
     rec.done = true;
+    native.sendRecFiles();
     if (rec.onFinalized) { try { rec.onFinalized(); } catch (e) { console.warn(e.message); } }
     if (keepFmp4 && REMUX && rec.bytes > 0 && !shuttingDown) remuxLater(rec);
     broadcastViewers({ type: 'recordings-changed' });
@@ -1516,6 +1523,16 @@ const native = {
     } : null;
   },
 
+  // 今の (止めた直後なら最後の) 録画のファイル。コマンド mado が、仕上がった場所を出すために使う
+  sendRecFiles() {
+    const to = [...clients.values()].filter(c => c.role === 'cli');
+    const rec = to.length && this.recInfo();
+    if (!rec) return;
+    const files = [...this.parts.values()].filter(r => r.native.recId === rec.recId).sort((a, b) => a.native.part - b.native.part || a.order - b.order)
+      .map(r => ({ path: r.filePath, done: !!r.done, duration: r.log && Number.isFinite(r.log.duration) ? r.log.duration : null }));
+    for (const c of to) sendTo(c.ws, { type: 'rec-files', recId: rec.recId, files });
+  },
+
   // 同じ録画の、この part より前でいちばん新しいファイル
   prevPart(recId, part) {
     let prev = null;
@@ -1564,6 +1581,7 @@ const native = {
           this.pendingStop.clear();
         }
         broadcastViewers({ type: 'native-status', status: msg, rec: this.recInfo() });
+        this.sendRecFiles();
         break;
       case 'zoom-state': // ズームが動いているあいだ
         if (validZoom(msg.factor)) broadcastViewers({ type: 'zoom-state', factor: msg.factor });

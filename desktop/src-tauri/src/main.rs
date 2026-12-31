@@ -69,6 +69,18 @@ impl AppState {
 }
 
 fn main() {
+    // Linux: 引数が付いていたらコマンド mado (SPEC 6.4)。窓を出さず、同梱の mado-server にそのまま渡す
+    #[cfg(target_os = "linux")]
+    if std::env::args().nth(1).is_some_and(|a| a != AUTOSTART_ARG) {
+        use std::os::unix::process::CommandExt;
+        let exe = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("mado-server")));
+        if let Some(exe) = exe {
+            let e = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env_remove("MADO_APP_TOKEN").exec();
+            eprintln!("mado: {e}");
+        }
+        std::process::exit(1);
+    }
+
     tauri::Builder::default()
         // 二重起動を止める (2 つ目はサーバーを起動できない)。2 つ目を開いたら 1 つ目の窓を前に出して、2 つ目は終わる
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
@@ -385,6 +397,10 @@ fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
             set_login(&app, on);
         }
         #[cfg(target_os = "macos")]
+        "/app/cli-install" => cli_link::change(&app, true),
+        #[cfg(target_os = "macos")]
+        "/app/cli-remove" => cli_link::change(&app, false),
+        #[cfg(target_os = "macos")]
         "/app/vcam-install" => vcam::activate(),
         #[cfg(target_os = "macos")]
         "/app/vcam-uninstall" => vcam::deactivate(),
@@ -417,6 +433,9 @@ fn open_settings(app: &AppHandle) {
     if vcam::bundled(app) {
         query.push_str(&format!("&mac=1&vcam={}", vcam::last_state()));
     }
+    // Mac のアプリだけ「コマンド」の行を出す (SPEC 6.4)
+    #[cfg(target_os = "macos")]
+    query.push_str(&format!("&cli={}", cli_link::state()));
     // Windows のアプリだけ「USB で使う」の行を出す (SPEC 6.1)
     #[cfg(target_os = "windows")]
     query.push_str("&win=1");
@@ -482,6 +501,63 @@ fn set_login(app: &AppHandle, on: bool) {
     }
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.eval(format!("window.MadoApp && window.MadoApp.set({{login: {now}}})"));
+    }
+}
+
+/// コマンド mado (SPEC 6.4)。/usr/local/bin/mado から、アプリの中の mado-server へのリンクを作る・消す。
+/// 管理者の確認は macOS のダイアログ。シェルに渡すのは下の決まった文字だけ (外からの文字をつなげない)
+#[cfg(target_os = "macos")]
+mod cli_link {
+    use tauri::{AppHandle, Manager};
+
+    const LINK: &str = "/usr/local/bin/mado";
+    const TARGET: &str = "/Applications/Mado.app/Contents/MacOS/mado-server";
+    const INSTALL: &str = "/bin/mkdir -p /usr/local/bin && /bin/ln -s /Applications/Mado.app/Contents/MacOS/mado-server /usr/local/bin/mado";
+    const REMOVE: &str = "[ $(/usr/bin/readlink /usr/local/bin/mado) = /Applications/Mado.app/Contents/MacOS/mado-server ] && /bin/rm /usr/local/bin/mado";
+
+    /// none: 入っていない / installed: 入っている / used: 同じ名前の別のものがある / moved: アプリが /Applications に無い
+    pub fn state() -> &'static str {
+        let link = std::path::Path::new(LINK);
+        match link.symlink_metadata() {
+            Ok(_) if std::fs::read_link(link).is_ok_and(|t| t.as_os_str() == TARGET) => "installed",
+            Ok(_) => "used",
+            Err(_) if !std::env::current_exe().is_ok_and(|p| p.starts_with("/Applications/Mado.app")) => "moved",
+            Err(_) => "none",
+        }
+    }
+
+    pub fn change(app: &AppHandle, on: bool) {
+        if state() != if on { "none" } else { "installed" } {
+            return notify(app);
+        }
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let script = format!("do shell script \"{}\" with administrator privileges", if on { INSTALL } else { REMOVE });
+            match std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).output() {
+                Ok(o) if o.status.success() => {}
+                // キャンセルしたときもここに来る。画面は今の状態のまま
+                Ok(o) => app.state::<super::AppState>().log(&format!("[app] コマンドの{}: {}", if on { "追加" } else { "削除" }, String::from_utf8_lossy(&o.stderr).trim())),
+                Err(e) => app.state::<super::AppState>().log(&format!("[app] osascript を動かせません: {e}")),
+            }
+            notify(&app);
+        });
+    }
+
+    fn notify(app: &AppHandle) {
+        if let Some(w) = app.get_webview_window("settings") {
+            let _ = w.eval(format!("window.MadoApp && window.MadoApp.set({{cli: '{}'}})", state()));
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn scripts_use_the_same_paths() {
+            assert!(INSTALL.ends_with(&format!("/bin/ln -s {TARGET} {LINK}")));
+            assert!(REMOVE.contains(&format!("readlink {LINK}) = {TARGET} ]")) && REMOVE.ends_with(&format!("/bin/rm {LINK}")));
+        }
     }
 }
 

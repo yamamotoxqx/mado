@@ -79,6 +79,11 @@
     <b class="small" data-t="s.login">ログイン時に起動</b>
     <button class="switch" id="loginSw" role="switch" aria-checked="false" data-t-aria="s.login"><i></i></button>
   </div>
+  <!-- Mac のアプリだけ (&cli=…。SPEC 6.4) -->
+  <div class="row toggle-row hidden" id="cliRow">
+    <div><b class="small" data-t="s.cli">コマンド</b><p class="note tight" id="cliNote" data-t="s.cliSub">ターミナルで mado を使う</p></div>
+    <button class="btn" id="cliBtn" type="button"></button>
+  </div>
   <!-- Windows のアプリだけ (SPEC 6.1) -->
   <div class="row toggle-row hidden" id="usbRow">
     <div><b class="small" data-t="s.usb">USB で使う</b><p class="note tight" id="usbState"></p></div>

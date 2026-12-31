@@ -6,6 +6,7 @@
 //   &mac=1      Mac のアプリで、Mac のカメラ (Camera Extension) が入っているビルド。「Mac のカメラ」の行を出す
 //   &vcam=…     Mac のカメラの最後に分かった状態。変わったらアプリが window.MadoApp.set({vcam: {state, busy, error, errorSeq}}) を呼ぶ
 //               入れる・外す・システム設定を開く・確かめ直すは /app/vcam-* へのリンク (アプリが横取り)
+//   &cli=…      Mac のアプリ。コマンド mado の状態 (none / installed / used / moved)。「コマンド」の行を出す (SPEC 6.4)
 //   &win=1      Windows のアプリ。「USB で使う」の行を出す (SPEC 6.1)
 //   ?overlay=1  ブラウザーでメイン画面の上に重ねて出すとき (閉じるボタンと Esc)
 (() => {
@@ -20,7 +21,7 @@ const OVERLAY = params.get('overlay') === '1';
 T.apply();
 document.title = T("settings");
 
-const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', info: {},
+const S = { ws: null, config: null, server: {}, native: null, tab: 'rec', login: params.get('login') === '1', cli: params.get('cli'), info: {},
   vcam: { state: params.get('vcam') || 'unknown', busy: false, errorSeq: 0 } };
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
 function setConfig(patch) { send({ type: 'setConfig', patch }); }
@@ -34,6 +35,7 @@ function toast(msg, kind) {
 window.MadoApp = {
   set(v) {
     if (v && 'login' in v) S.login = !!v.login;
+    if (v && v.cli) S.cli = v.cli;
     if (v && v.vcam) {
       if (v.vcam.error && v.vcam.errorSeq !== S.vcam.errorSeq) toast(T('vcam.error', { err: v.vcam.error }), 'err');
       S.vcam = v.vcam;
@@ -137,6 +139,14 @@ function render() {
     // 言語 (SPEC 9.1)。変えるとサーバーが覚え、開いている画面はすべて読み込み直す。アプリのメニューも作り直す
     const langNow = S.server.lang || T.setting;
     C.segment($('langSeg'), [['auto', T('lang.auto')], ['ja', T('lang.ja')], ['en', T('lang.en')]], langNow, v => send({ type: 'setLang', lang: v }), false);
+    if (S.cli) {
+      const on = S.cli === 'installed';
+      $('cliRow').classList.remove('hidden');
+      $('cliNote').textContent = T(S.cli === 'used' ? 's.cliUsed' : 's.cliSub');
+      $('cliBtn').textContent = T(on ? 's.cliRemove' : 's.cliInstall');
+      $('cliBtn').disabled = S.cli === 'used' || S.cli === 'moved';
+      $('cliBtn').title = S.cli === 'moved' ? T('s.cliMoved') : '';
+    }
     if (WINDOWS_APP) {
       const usb = n.usb || {};
       $('usbRow').classList.toggle('hidden', !!usb.disabled || !(usb.missing || usb.ready));
@@ -266,6 +276,7 @@ $('lanSw').onclick = () => send({ type: 'setLan', on: !S.server.lan });
 $('copyBtn').onclick = () => C.copyText($('obsUrl'), toast);
 // アプリが横取りするリンク (ブラウザーではサーバーが 204 を返すだけで何も起きない)
 $('changeDir').onclick = () => { location.href = '/app/pick-rec-dir'; };
+$('cliBtn').onclick = () => { location.href = S.cli === 'installed' ? '/app/cli-remove' : '/app/cli-install'; };
 $('loginSw').onclick = () => { S.login = !S.login; render(); location.href = `/app/login?on=${S.login ? 1 : 0}`; };
 
 // 閉じる (ブラウザーで重ねて出しているとき)

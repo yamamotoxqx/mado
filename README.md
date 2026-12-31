@@ -278,10 +278,27 @@ Mac が正式版で、Windows・Linux はベータです (動作確認は十分�
 
 - Windows (10 / 11、64 ビット): 署名なしの `.exe` (NSIS のインストーラー)。初回は SmartScreen の「Windows によって PC が保護されました」が出るので、「詳細情報」→「実行」。スマート アプリ コントロールがオンの PC では、署名がないため開けません (オフにすると元に戻せないことがあるので、無理にオフにしないでください)。USB でつなぐなら Microsoft Store の「Apple Devices」も入れます。Wi-Fi で使うときは、初回に出るファイアウォールの確認で「許可」を選びます。
 - Linux (x86_64): `.AppImage` は実行権限を付けて開きます (`chmod +x Mado-linux.AppImage && ./Mado-linux.AppImage`)。`.deb` は `sudo apt install ./Mado-linux.deb`。USB でつなぐなら `usbmuxd` も入れます。
-- 配布物は GitHub Actions (`.github/workflows/desktop.yml`) が作ります。`v*` のタグで下書きの Release に置き、`ci/win-linux` への push と手動実行では Actions の artifact に置きます。
+- 配布物は GitHub Actions (`.github/workflows/desktop.yml`) が作ります。`v*` のタグで下書きの Release に置き、`ci/`・`release/` で始まるブランチへの push と手動実行では Actions の artifact に置きます。
 - 手元で作る場合も `cd desktop && npm install && npm run build` (Windows は `nsis`、Linux は `appimage,deb` を作ります。Linux は WebKitGTK などの開発パッケージが要ります。ワークフローの「Linux の依存を入れる」を参照)。
 
 `npm run build` は、まず `scripts/build-server.mjs` で server.js を単体実行ファイルにします (esbuild で 1 つにまとめ、nodejs.org 公式の Node に `--build-sea` で埋め込む。公式 Node は初回に `desktop/build/node/` へ取得してチェックサムを確かめる)。Homebrew の node は Homebrew のライブラリに依存していて、ほかの Mac で動かないので使いません。
+
+## コマンド
+
+開いている Mado を、ターミナルや Stream Deck・スクリプトから動かせます。
+
+```bash
+mado record 30m   # 30 分録画して止め、ファイルの場所を出す
+mado stop         # 録画を止めて、ファイルの場所を出す
+mado help         # ほかのコマンド (status・zoom・camera・light・list など)
+```
+
+- Mac: 設定 →「この PC」→「コマンド」の「入れる」。`/usr/local/bin/mado` ができます (Mado は「アプリケーション」フォルダに置いてください)。
+- Windows: Microsoft Store 版で使えます。`.exe` 版では使えません。
+- Linux: `.deb` はそのまま `mado`、AppImage は `./Mado-linux.AppImage record 30m` のように使います。
+- `--json` を付けると結果が JSON になります。終了コードは 0 成功 / 1 失敗 / 2 打ち間違い / 3 Mado が開いていない / 4 iPhone がつながっていない。
+- `mado record 30m` を Ctrl+C で止めると、録画も止まります。PC のスリープや強制終了では止められません。録画は iPhone で続きます。
+- 開発中は `node cli.js …`。
 
 ## 設定 (環境変数 / 引数)
 

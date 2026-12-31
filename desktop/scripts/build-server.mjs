@@ -1,5 +1,5 @@
 // server.js を単体実行ファイル (Node SEA) にして、Tauri の sidecar の場所に置く (SPEC 6)。
-//   1. esbuild で server.js・usbmux.js・ws を 1 つの CommonJS にまとめる (SEA は組み込み以外を require できない)
+//   1. esbuild で sea-main.js (server.js・cli.js)・ws を 1 つの CommonJS にまとめる (SEA は組み込み以外を require できない)
 //   2. node --build-sea で Node 本体に埋め込む
 //   3. macOS は署名 (Developer ID か ad-hoc。scripts/signing.mjs)
 //   4. src-tauri/binaries/mado-server-<target triple> に置く
@@ -38,12 +38,13 @@ fs.mkdirSync(OUT, { recursive: true });
 // 1. まとめる
 const bundle = path.join(OUT, 'server.cjs');
 await build({
-  entryPoints: [path.join(ROOT, 'server.js')],
+  entryPoints: [path.join(ROOT, 'sea-main.js')],   // サーバーとコマンド mado を兼ねる (SPEC 6.4)
   outfile: bundle,
   bundle: true,
   platform: 'node',
   format: 'cjs',
   target: 'node22',
+  define: { 'process.env.MADO_CLI_VERSION': JSON.stringify(JSON.parse(fs.readFileSync(path.join(DESKTOP, 'src-tauri', 'tauri.conf.json'), 'utf8')).version) },
   // ws の任意の高速化モジュール。無ければ ws が自分で使わない
   external: ['bufferutil', 'utf-8-validate'],
   logLevel: 'warning',

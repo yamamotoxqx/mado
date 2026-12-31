@@ -1,7 +1,7 @@
 # 作った MSIX が Windows に入るか・起動するかを、CI のランナーの中だけで確かめる (SPEC 6.1)。
 # その場で作る使い捨ての証明書で、写しに署名して入れる。証明書と写しは外に出さない
-#   -Step install … 署名して入れる   -Step launch … 起動して 8080 が応答するか
-param([Parameter(Mandatory)][ValidateSet('install', 'launch')][string]$Step)
+#   -Step install … 署名して入れる   -Step command … コマンド mado が答えるか   -Step launch … 起動して 8080 が応答するか
+param([Parameter(Mandatory)][ValidateSet('install', 'command', 'launch')][string]$Step)
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw '証明書を PC に入れるので、CI の中だけで動かします' }
 $desktop = Split-Path -Parent $PSScriptRoot
@@ -23,6 +23,19 @@ if ($Step -eq 'install') {
   # Appx のコマンドは Windows PowerShell の側で動かす
   powershell.exe -NoProfile -Command "`$ErrorActionPreference='Stop'; Add-AppxPackage -Path '$copy'; Get-AppxPackage -Name '$name' | Format-List Name,Version,PackageFamilyName,Status,SignatureKind"
   if ($LASTEXITCODE -ne 0) { throw 'MSIX を入れられません' }
+  exit 0
+}
+
+# コマンド mado (App execution alias)。まだ Mado を開いていないので status は 3
+if ($Step -eq 'command') {
+  $mado = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\mado.exe'
+  if (-not (Test-Path $mado)) { throw "$mado がありません" }
+  $PSNativeCommandUseErrorActionPreference = $false
+  $v = (& $mado --version | Out-String).Trim(); $vc = $LASTEXITCODE
+  $s = (& $mado status --json | Out-String).Trim(); $sc = $LASTEXITCODE
+  Write-Host "mado --version → $v ($vc)"
+  Write-Host "mado status --json → $s ($sc)"
+  if ($vc -ne 0 -or "$v.0" -ne $m.Package.Identity.Version -or $sc -ne 3 -or $s -notmatch 'not_running') { throw 'mado の答えが違います' }
   exit 0
 }
 

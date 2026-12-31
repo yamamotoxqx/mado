@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "iPhone アプリ Mado のカメラを PC への高画質録画と Web カメラに使うためのサーバー",
   "main": "server.js",
+  "bin": {
+    "mado": "cli.js"
+  },
   "scripts": {
     "start": "node server.js",
     "test:native": "node test/native-sim.js",
@@ -12,6 +15,7 @@
     "test:pairing": "node test/pairing-sim.js",
     "test:noise": "node test/noise.js",
     "test:zoom": "node test/zoom-sim.js",
+    "test:cli": "node test/cli-sim.js",
     "test:strings": "node test/strings-check.js"
   },
   "dependencies": {
