@@ -167,24 +167,72 @@ const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orien
 
 // 保存済みの設定を読む。知らない項目 (廃止した Web 版の previewMode など) と、使えない値 (古い選択肢の webcam 540p30 や codec auto など) は読み飛ばして既定に戻す
 let config = { ...DEFAULT_CONFIG };
+// iPhone ごとの設定 (SPEC 14.5)。iPhone の ID -> {PHONE_KEYS}。config.json の phones に保存する。
+// config の同じ項目は、はじめてつなぐ iPhone に写す値 (1 台だけのときは一緒に変わる)
+const PHONE_KEYS = ['nativeDeviceId', 'zoom', 'torch', 'orientation'];
+const phoneConfig = new Map();
 try {
   const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
   if (saved && saved.nativeDeviceId === 'back-auto') saved.nativeDeviceId = 'back-wide';   // 前の版の「自動切替」
   for (const k of Object.keys(DEFAULT_CONFIG)) if (saved && CONFIG_RULES[k](saved[k])) config[k] = saved[k];
+  for (const [id, o] of Object.entries((saved && saved.phones) || {})) {
+    if (o && typeof o === 'object') phoneConfig.set(id, Object.fromEntries(PHONE_KEYS.map(k => [k, k in o && CONFIG_RULES[k](o[k]) ? o[k] : config[k]])));
+  }
 } catch { /* first run */ }
 
-function applyConfigPatch(patch) {
-  const changed = {};
+function saveConfig() {
+  fs.writeFile(CONFIG_FILE, JSON.stringify({ ...config, phones: Object.fromEntries(phoneConfig) }, null, 2), () => {});
+}
+/** この iPhone の設定 (共通 + iPhone ごと) */
+function configOf(phone) { return { ...config, ...(phone && phoneConfig.get(phone.id)) }; }
+/** はじめての iPhone に、今の値を写す */
+function initPhoneConfig(phone) {
+  if (!phone.id || phoneConfig.has(phone.id)) return;
+  const own = Object.fromEntries(PHONE_KEYS.map(k => [k, config[k]]));
+  if (hub.phones.some(p => p !== phone && p.connected)) own.torch = false;   // ほかの iPhone のライトは写さない
+  phoneConfig.set(phone.id, own);
+}
+/** 設定を変える。iPhone ごとの項目は phone のものだけ。変わった項目を返す */
+function applyConfigPatch(patch, phone) {
+  const changed = {}, now = configOf(phone), own = phone && phoneConfig.get(phone.id);
+  const alone = hub.phones.filter(p => p.connected).length < 2;
   if (patch && patch.nativeDeviceId === 'back-auto') patch.nativeDeviceId = 'back-wide';
+  const set = (k, v) => { if (PHONE_KEYS.includes(k)) { if (own) own[k] = v; if (alone) config[k] = v; } else config[k] = v; };
   for (const [k, v] of Object.entries(patch || {})) {
-    if (CONFIG_RULES[k] && CONFIG_RULES[k](v) && config[k] !== v) { config[k] = v; changed[k] = v; }
+    if (!CONFIG_RULES[k] || !CONFIG_RULES[k](v) || now[k] === v) continue;
+    if (PHONE_KEYS.includes(k) && !own && !alone) continue;   // どの iPhone か分からない
+    set(k, v); changed[k] = v;
   }
   // ズームの無い iPhone でレンズを替えた: 前の倍率は合わないので忘れる
-  if (changed.nativeDeviceId && !('zoom' in patch) && hub.phones.some(p => p.connected && !p.canZoom())) config.zoom = null;
-  if (Object.keys(changed).length) {
-    fs.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2), () => {});
-  }
+  if (changed.nativeDeviceId && !('zoom' in patch) && phone && phone.connected && !phone.canZoom()) set('zoom', null);
+  if (Object.keys(changed).length) saveConfig();
   return changed;
+}
+/** 変わった設定を画面に知らせる。iPhone ごとの項目だけなら、その iPhone を見せている画面にだけ */
+function tellConfig(changed, by, phone) {
+  const shared = Object.keys(changed).some(k => !PHONE_KEYS.includes(k));
+  const own = k => !PHONE_KEYS.includes(k);
+  const part = p => (p === phone ? changed : Object.fromEntries(Object.entries(changed).filter(([k]) => own(k))));
+  for (const c of clients.values()) {
+    if (c.multi) { for (const p of hub.listed()) if (shared || p === phone) sendTo(c.ws, { type: 'config', config: configOf(p), changed: part(p), by, phone: p.id }); continue; }
+    const v = viewOf(c);
+    if (shared || v === phone || !v.connected) sendTo(c.ws, { type: 'config', config: configOf(v), changed: part(v), by });
+  }
+}
+/** 選んだ画質をこの iPhone (のカメラ) が使えなければ、一番近いものにする: 解像度を守って fps を下げる → 解像度を 1 段下げる */
+function fitConfig(c, hello) {
+  const h = hello || {}, out = { ...c };
+  const codecs = h.caps && Array.isArray(h.caps.codecs) ? h.caps.codecs : null;
+  if (codecs && !codecs.includes(out.codec)) out.codec = 'h264';
+  const cam = (Array.isArray(h.cameras) ? h.cameras : []).find(x => x.id === c.nativeDeviceId);
+  const modes = cam && Array.isArray(cam.modes) ? cam.modes : [];
+  if (!modes.length || modes.includes(`${c.resolution}${c.fps}`)) return out;
+  const res = ['4k', '1080p', '720p'], fps = [60, 30, 24];
+  for (const r of res.slice(Math.max(0, res.indexOf(c.resolution)))) {
+    const f = fps.find(x => x <= c.fps && modes.includes(`${r}${x}`));
+    if (f) return Object.assign(out, { resolution: r, fps: f });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- ネットワーク情報
@@ -557,7 +605,15 @@ function broadcastViewers(obj) {
 /** 全部の画面に状態を配る。中身は相手で少し違う (viewOf) */
 function broadcastState() {
   hub.pickWebcam();
-  for (const c of clients.values()) sendTo(c.ws, serverState(c));
+  for (const c of clients.values()) {
+    const v = viewOf(c);
+    if (!c.multi && c.view !== v) {   // 見せる iPhone が替わった: その設定も
+      if (c.view && v.connected) sendTo(c.ws, { type: 'config', config: configOf(v), changed: {}, by: 'server' });
+      c.view = v;
+    }
+    sendTo(c.ws, serverState(c));
+  }
+  hub.sendGroup();
 }
 /** 1 台だけを見せる相手 (前の版の画面・設定・コマンド・通話・配信) に見せる iPhone。2 台以上を知っている画面 (multi) には phones も付ける */
 function viewOf(c) { return STREAM_ROLES.includes(c.role) && !c.multi ? hub.streamPhone() : hub.rep(); }
@@ -630,7 +686,8 @@ wssMain.on('connection', (ws, req) => {
       const c = { ws, role, multi: msg.multi === true && role !== 'vcam', live: new Set(), ip: req.socket.remoteAddress };
       clients.set(id, c);
       hub.pickWebcam();
-      sendTo(ws, { type: 'welcome', id, role, config });
+      c.view = viewOf(c);
+      sendTo(ws, { type: 'welcome', id, role, config: configOf(c.view) });
       sendTo(ws, serverState(c));
       for (const p of c.multi ? hub.listed() : [viewOf(c)]) {
         if (p.status) sendTo(ws, { type: 'native-status', status: p.status, rec: p.recInfo(), ...(c.multi ? { phone: p.id } : {}) });
@@ -671,14 +728,20 @@ wssMain.on('connection', (ws, req) => {
       }
       case 'setConfig': {
         let patch = { ...(msg.patch || {}) };
+        // iPhone ごとの項目の相手。番号が無ければ 1 台のときだけ
+        const to = msg.phone !== undefined ? hub.byId(msg.phone) : hub.phones.filter(p => p.connected).length < 2 ? hub.rep() : null;
+        const cur = configOf(to);
+        const back = () => sendTo(ws, { type: 'config', config: cur, changed: {}, by: 'server', ...(me.multi && to ? { phone: to.id } : {}) });
+        if (!to) for (const k of PHONE_KEYS) delete patch[k];
         if (hub.anyRecording()) {
-          const blocked = Object.keys(patch).filter(k => NATIVE_REC_LOCKED.includes(k) && patch[k] !== config[k]);
+          const locked = k => NATIVE_REC_LOCKED.includes(k) && (!PHONE_KEYS.includes(k) || to.isRecording());
+          const blocked = Object.keys(patch).filter(k => locked(k) && patch[k] !== cur[k]);
           // ライブ映像の 4K30 は録画中は選べない (ほかの画質には変えられる)
           if (patch.webcam === '4k30' && config.webcam !== '4k30') blocked.push('webcam');
           if (blocked.length) {
             for (const k of blocked) delete patch[k];
             sendTo(ws, { type: 'error', key: 'err.recLocked', message: '録画中は変更できません。止めてから変えてください' });
-            sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
+            back();
           }
         }
         // Wi-Fi でつながっているあいだは、ライブ映像を 4K30 にできない。録画中は 1080p60 にもできない (SPEC 3.4)
@@ -689,13 +752,13 @@ wssMain.on('connection', (ws, req) => {
           if (no) {
             delete patch.webcam;
             sendTo(ws, { type: 'error', key: no[0], message: no[1] });
-            sendTo(ws, { type: 'config', config, changed: {}, by: 'server' });
+            back();
           }
         }
-        const changed = applyConfigPatch(patch);
+        const changed = applyConfigPatch(patch, to);
         if (Object.keys(changed).length) {
-          broadcastViewers({ type: 'config', config, changed, by: 'viewer' });
-          for (const p of hub.phones) p.sendConfig();
+          tellConfig(changed, 'viewer', to);
+          hub.shareConfig(changed, to);
         }
         break;
       }
@@ -1176,7 +1239,7 @@ class Phone {
     const h = this.hello || {};
     return {
       id: this.id, connected: this.connected, device: this.name(), model: h.model, version: h.version, build: h.build, cameras: h.cameras || [], features: Array.isArray(h.features) ? h.features : [],
-      transport: this.route || this.lastRoute || 'wifi', webcam: this.id === hub.webcamId, busy: this.busy(),
+      transport: this.route || this.lastRoute || 'wifi', webcam: this.id === hub.webcamId, busy: this.busy(), config: configOf(this), limited: this.limited(),
     };
   }
   /** この iPhone の USB の端末 (挿さっていれば) */
@@ -1306,7 +1369,7 @@ class Phone {
     }
     this.ws = ws; this.route = this.lastRoute = route; this.target = target;
     this.wifiErr = null; this.wifiEntry = entry;
-    this.helloed = false; this.owed = false;
+    this.helloed = false; this.owed = false; this.groupSent = null;
     ws.isAlive = true;
     for (const e of ['close', 'pong', 'message']) ws.removeAllListeners(e);
     if (!this.connected && !this.extra) hub.epoch++;
@@ -1429,10 +1492,21 @@ class Phone {
 
   send(obj) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj)); }
   // iPhone へは config.deviceId でカメラを渡す (サーバーでは nativeDeviceId として持つ)
-  sendConfig() {
-    const c = { ...config, deviceId: config.nativeDeviceId };
+  sendConfig(changed) {
+    const own = configOf(this);
+    // 1 台だけで前の版の iPhone なら、今までどおり選んだ値のまま渡す (iPhone が自分で下げて知らせる)
+    const c = this.isMulti() || hub.phones.filter(p => p.connected).length > 1 ? fitConfig(own, this.hello) : { ...own };
+    c.deviceId = c.nativeDeviceId;
     if (c.zoom === null) delete c.zoom;
-    this.send({ type: 'config', config: c });
+    this.send({ type: 'config', config: c, ...(changed ? { changed: Object.keys(changed).map(k => (k === 'nativeDeviceId' ? 'deviceId' : k)) } : {}) });
+  }
+  isMulti() { return !!(this.hello && Array.isArray(this.hello.features) && this.hello.features.includes('multi')); }
+  /** 選んだ画質から下げているときの、実際の画質と理由 */
+  limited() {
+    const own = configOf(this), st = this.status || {};
+    if (st.limitedBy === 'thermal' && st.limited) return { resolution: st.limited.resolution, fps: st.limited.fps, by: 'thermal' };
+    const f = fitConfig(own, this.hello);
+    return f.resolution !== own.resolution || f.fps !== own.fps ? { resolution: f.resolution, fps: f.fps, by: 'device' } : null;
   }
   canZoom() { return !!(this.hello && Array.isArray(this.hello.features) && this.hello.features.includes('zoom')); }
   // ズームの命令。live は 1 秒に 30 回まで (多すぎる分は最後の 1 つだけ送る)
@@ -1556,6 +1630,7 @@ class Phone {
         console.log(`  iPhone: ${msg.device || '?'} (${msg.model || '?'}) Mado ${msg.version || '?'}`);
         const f = hub.found.find(d => d.id === msg.id);
         this.touch(msg.device || (f && f.name) || '');
+        initPhoneConfig(this);
         this.sendConfig();
         this.sendPreviewEnabled();
         broadcastState();
@@ -1573,6 +1648,10 @@ class Phone {
           this.pendingStop.clear();
         }
         tell(this, { type: 'native-status', status: msg, rec: this.recInfo() });
+        {   // 下げている画質・録画中の台数が変わったら、状態も配り直す
+          const key = JSON.stringify([this.limited(), this.isRecording(), this.busy()]);
+          if (key !== this.stateKey) { this.stateKey = key; broadcastState(); }
+        }
         this.sendRecFiles();
         break;
       case 'zoom-state': // ズームが動いているあいだ
@@ -1581,10 +1660,23 @@ class Phone {
       case 'config': { // iPhone 側で設定を変えた / PC の設定を当てた結果
         const p = { ...(msg.config || {}) };
         if ('deviceId' in p) { p.nativeDeviceId = p.deviceId; delete p.deviceId; }
-        const changed = applyConfigPatch(p);
-        if (Object.keys(changed).length) {
-          broadcastViewers({ type: 'config', config, changed, by: 'native' });
+        const others = hub.phones.some(q => q !== this && q.connected);
+        // by が無い (前の版): 1 台だけなら全部、2 台以上なら iPhone ごとの分だけ使う。
+        // by:"user" は人が変えた項目だけ。by:"device" (PC の設定を当てた結果・熱や機種の都合) は共通の設定に書き戻さない。
+        // offline (つながっていないあいだに変えた分) は、ほかの iPhone がもうつながっていれば共通の分を使わない (SPEC 14.5)
+        const user = msg.by === 'user', keys = Array.isArray(msg.changed) ? msg.changed.map(k => (k === 'deviceId' ? 'nativeDeviceId' : k)) : [];
+        const shared = msg.by === undefined ? !others : user && !(msg.offline && others);
+        let put = false;
+        for (const k of Object.keys(p)) {
+          if (user && !keys.includes(k)) delete p[k];
+          else if (!PHONE_KEYS.includes(k) && !shared) { if (user) put = true; delete p[k]; }
         }
+        const changed = applyConfigPatch(p, this);
+        if (Object.keys(changed).length) {
+          tellConfig(changed, 'native', this);
+          hub.shareConfig(changed, null, this);
+        }
+        if (put) this.sendConfig();   // 共通の分は PC の今の値に合わせてもらう
         break;
       }
       case 'pair-key': { // 有線でつないだ iPhone から、Wi-Fi 用の鍵 (SPEC 4.1)
@@ -1872,6 +1964,25 @@ const hub = {
   anyRecording() { return this.phones.some(p => p.isRecording()); },
   /** この iPhone のほかに 4 台つながっているか (切れていても録画・未送信が残っている iPhone は数える) */
   full(p) { return this.phones.filter(q => q !== p && !q.extra && (q.connected || (q.joined && q.busy()))).length >= MAX_PHONES; },
+  /** 何台つながっているかを iPhone に知らせる (SPEC 14.8)。変わったときだけ */
+  sendGroup() {
+    const on = this.phones.filter(p => p.connected && p.helloed && !p.extra), recording = on.filter(p => p.isRecording()).length;
+    for (const p of on) {
+      if (!p.isMulti()) continue;
+      const g = JSON.stringify({ type: 'group', count: on.length, recording, webcam: on.length > 1 && p.id === this.webcamId });
+      if (p.groupSent === g) continue;
+      p.groupSent = g; p.send(JSON.parse(g));
+    }
+  },
+  /** 変わった設定を iPhone に渡す。共通の項目は全部に (変えた本人 except は除く)、iPhone ごとの項目は phone にだけ */
+  shareConfig(changed, phone, except) {
+    const common = Object.fromEntries(Object.entries(changed).filter(([k]) => !PHONE_KEYS.includes(k)));
+    for (const p of this.phones) {
+      if (!p.connected || p === except) continue;
+      const c = p === phone ? changed : common;
+      if (Object.keys(c).length) p.sendConfig(c);
+    }
+  },
   remove(p) {
     this.phones = this.phones.filter(q => q !== p);
     if (this.asked === p) this.asked = null;

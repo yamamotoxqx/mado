@@ -47,7 +47,7 @@ function iphone(id, name) {
         if (m.type === 'channel') {
           const old = p.main; p.main = ws; p.mains++;
           if (old) old.close();
-          p.send({ type: 'hello', app: 'mado-ios', version: 'test', model: 'iPhone12,1', id, device: name, cameras: [], features: ['zoom'] });
+          p.send({ type: 'hello', app: 'mado-ios', version: 'test', model: 'iPhone12,1', id, device: name, cameras: [], features: p.old ? ['zoom'] : ['zoom', 'multi'], ...(p.modes ? { cameras: [{ id: 'back-wide', modes: p.modes }] } : {}) });
           p.status();
           return;
         }
@@ -191,6 +191,50 @@ async function client(hello) {
   const fd = v.s.native.addable.find(d => d.id === 'id-d');
   v.send({ type: 'native-connect', target: fd && fd.target });
   ok(await until(() => v.on().includes('id-d')), '「つなぐ」で、数字なしでつながる');
+
+  console.log('\n[8] 設定: 共通と iPhone ごと');
+  {
+    await until(() => v.on().length === 4);
+    for (const p of [A, C, D, B2]) p.got = [];
+    const cfg = p => p.got.filter(m => m.type === 'config');
+    const conf = id => v.s.phones.find(p => p.id === id).config;
+    v.send({ type: 'setConfig', patch: { fps: 60 } });
+    ok(await until(() => [A, C, D, B2].every(p => cfg(p).some(m => m.config.fps === 60 && m.changed.join() === 'fps'))), '共通の設定は全台に、変わった項目つきで届く');
+    v.send({ type: 'setConfig', patch: { orientation: 'portrait' }, phone: 'id-c' });
+    await until(() => cfg(C).some(m => m.config.orientation === 'portrait')); await sleep(150);
+    ok(cfg(C).length === 2 && cfg(A).length === 1, '向きは、その 1 台だけ');
+    v.send({ type: 'setConfig', patch: { torch: true } }); await sleep(200);
+    ok(![A, C, D, B2].some(p => cfg(p).some(m => m.config.torch)), '番号の無いライトは、2 台以上では受けない');
+    // 人が変えた
+    A.send({ type: 'config', by: 'user', changed: ['codec'], config: { codec: 'h264', fps: 24, deviceId: 'back-wide' } });
+    ok(await until(() => cfg(C).some(m => m.config.codec === 'h264')), 'iPhone で人が変えた共通の項目は、ほかの iPhone にも届く');
+    await sleep(150);
+    ok(cfg(C).every(m => m.config.fps === 60) && cfg(A).length === 1, '変えていない項目は使わない。本人には送り返さない');
+    // 熱で下げた
+    const n = cfg(C).length;
+    A.send({ type: 'config', by: 'device', config: { resolution: '720p', fps: 30, deviceId: 'back-wide' } });
+    A.status({ limitedBy: 'thermal', limited: { resolution: '1080p', fps: 30 } });
+    ok(await until(() => { const l = v.s.phones.find(p => p.id === 'id-a').limited; return l && l.by === 'thermal' && l.fps === 30; }), '熱で下げた画質と理由が画面に届く');
+    ok(cfg(C).length === n && conf('id-a').fps === 60 && conf('id-a').resolution !== '720p', '共通の設定とほかの iPhone は変わらない');
+    // 前の版 (by が無い)
+    A.send({ type: 'config', config: { fps: 24, orientation: 'portrait' } });
+    v.send({ type: 'zoom', to: 1, phone: 'id-a' });
+    await sleep(300);
+    const saved = JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8'));
+    ok(saved.fps === 60 && saved.phones['id-a'].orientation === 'portrait' && saved.phones['id-d'].orientation === 'landscape', '前の版の iPhone からは、2 台以上なら iPhone ごとの分だけ使う');
+    // 切れているあいだに変えた
+    A.got = [];
+    A.send({ type: 'config', by: 'user', offline: true, changed: ['fps', 'zoom'], config: { fps: 30, zoom: 2 } });
+    ok(await until(() => cfg(A).some(m => m.config.fps === 60 && m.config.zoom === 2)), 'つながっていないあいだの変更: 共通は PC の値に戻し、ズームは使う');
+    // 使えない画質
+    D.modes = ['1080p60', '1080p30', '4k30']; D.got = [];
+    D.main.terminate(); D.pv && D.pv.terminate();
+    await until(() => cfg(D).length, 8000);
+    v.send({ type: 'setConfig', patch: { resolution: '4k' } });
+    ok(await until(() => cfg(D).some(m => m.config.resolution === '4k' && m.config.fps === 30)), '4K60 を使えない 1 台だけ 4K30 に');
+    ok(await until(() => cfg(C).some(m => m.config.resolution === '4k' && m.config.fps === 60)) && conf('id-d').fps === 60, 'ほかの iPhone と共通の設定は 4K60 のまま');
+    ok(C.got.some(m => m.type === 'group' && m.count === 4), '台数が iPhone に届く');
+  }
 
   v.ws.close(); cam.ws.close();
   await stopServer();
