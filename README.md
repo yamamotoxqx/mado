@@ -12,7 +12,8 @@
 
 - **Install (iPhone)**: [Mado on the App Store](https://apps.apple.com/app/id6842335041) (iOS 17 or later, free).
 - **Install (Mac)**: download from [mado.yam.im/download/](https://mado.yam.im/download/) (macOS 12.3 or later, Apple silicon), open the `.dmg` and drag Mado to Applications. The app is notarized by Apple.
-- **Windows / Linux (beta)**: installers are on the same [download page](https://mado.yam.im/download/). They are unsigned and not fully tested.
+- **Install (Windows)**: get it from the [Microsoft Store](https://apps.microsoft.com/detail/9NVX9RV28CTG) (Windows 10 / 11, 64-bit).
+- **Linux (beta)**: packages are on the same [download page](https://mado.yam.im/download/). They are unsigned and not fully tested.
 - **License**: [MIT License](LICENSE)
 
 - **Update both apps to 1.1.0**: over Wi-Fi, 1.1.0 and 1.0.x don't connect to each other. USB works with either.
@@ -67,7 +68,8 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 | --- | --- | --- |
 | iPhone アプリ (Mado クライアント) | 公開中 (無料) | [App Store](https://apps.apple.com/jp/app/id6842335041) |
 | Mac アプリ (Mado サーバー) | 公開中 (Developer ID で署名・公証済み) | [ダウンロードページ](https://mado.yam.im/download/) |
-| Windows・Linux アプリ | ベータ (署名なし。動作確認は十分にできていません) | [ダウンロードページ](https://mado.yam.im/download/) |
+| Windows アプリ | 公開中 | [Microsoft Store](https://apps.microsoft.com/detail/9NVX9RV28CTG) |
+| Linux アプリ | ベータ (動作確認は十分にできていません) | [ダウンロードページ](https://mado.yam.im/download/) |
 
 - 版ごとのファイルは [Releases](https://github.com/yamamotoxqx/mado/releases) にあります。
 - わかっている不具合は [既知の問題](https://mado.yam.im/issues/) ([GitHub の issue](https://github.com/yamamotoxqx/mado/issues)) にまとめています。
@@ -79,7 +81,7 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 使うだけなら:
 
 - iPhone (iOS 17 以上)
-- PC: Mac (Apple シリコン、macOS 12.3 以降)。Windows 10 / 11 (64 ビット) と Linux (x86_64) はベータ
+- PC: Mac (Apple シリコン、macOS 12.3 以降) か Windows 10 / 11 (64 ビット)。Linux (x86_64) はベータ
 - USB でつなぐとき、Windows は「Apple Devices」アプリ、Linux は `usbmuxd` (下の「3. つなぐ」)
 
 ソースから動かす・ビルドするなら、加えて:
@@ -92,7 +94,7 @@ Mado クライアント (iPhone, Swift)              Mado サーバー (PC, Node
 
 ### 1. PC に Mado を入れる
 
-[ダウンロードページ](https://mado.yam.im/download/) から入れます。Mac は `.dmg` を開いて Mado を「アプリケーション」に入れ、起動します。サーバーもいっしょに立ち上がります。Windows・Linux は下の「Windows・Linux (ベータ)」も見てください。
+[ダウンロードページ](https://mado.yam.im/download/) から入れます。Mac は `.dmg` を開いて Mado を「アプリケーション」に入れ、起動します。サーバーもいっしょに立ち上がります。Windows は [Microsoft Store](https://apps.microsoft.com/detail/9NVX9RV28CTG) から入れます。くわしくは下の「Windows」「Linux (ベータ)」。
 
 開発などで、アプリを使わずにソースからサーバーだけを起動するとき:
 
@@ -283,12 +285,23 @@ Mac のカメラ (Camera Extension、`desktop/camera-extension/`) も `npm run b
 - 開発用 (`npm run build`): `APPLE_SIGNING_IDENTITY` に Apple Development 証明書の名前を書くと、その証明書とこの Mac を登録した開発プロファイルで署名します (公証しない。登録した Mac でだけ Mac のカメラが動く)。無ければ ad-hoc 署名でビルドします (その場合、ビルドし直すたびに macOS のローカルネットワークの許可が出直すことがあります)。
 - 配る版 (`npm run release`): `APPLE_RELEASE_IDENTITY` (Developer ID Application 証明書) と `APPLE_NOTARY_PROFILE` (notarytool のキーチェーンプロファイル) が要ります。出し方は [docs/RELEASING.md](docs/RELEASING.md)。
 
-### Windows・Linux (ベータ)
+### Windows
 
-Mac が正式版で、Windows・Linux はベータです (動作確認は十分にできていません)。[ダウンロードページ](https://mado.yam.im/download/) から入れられます。Mac のカメラは Mac だけです (Windows・Linux は OBS の仮想カメラを使います)。
+[Microsoft Store](https://apps.microsoft.com/detail/9NVX9RV28CTG) から入れます (Windows 10 / 11、64 ビット)。
 
-- Windows (10 / 11、64 ビット): 署名なしの `.exe` (NSIS のインストーラー)。初回は SmartScreen の「Windows によって PC が保護されました」が出るので、「詳細情報」→「実行」。スマート アプリ コントロールがオンの PC では、署名がないため開けません (オフにすると元に戻せないことがあるので、無理にオフにしないでください)。USB でつなぐなら Microsoft Store の「Apple Devices」も入れます。Wi-Fi で使うときは、初回に出るファイアウォールの確認で「許可」を選びます。
-- Linux (x86_64): `.AppImage` は実行権限を付けて開きます (`chmod +x Mado-linux.AppImage && ./Mado-linux.AppImage`)。`.deb` は `sudo apt install ./Mado-linux.deb`。USB でつなぐなら `usbmuxd` も入れます。
+- USB でつなぐなら、Microsoft Store の「Apple Devices」も入れます。Wi-Fi だけなら要りません。
+- Web カメラとしては OBS の仮想カメラを使います (Mac のカメラは Mac だけです)。
+- ストアを使えないときの署名なしの版 (`Mado-windows-setup.exe`) が [Releases](https://github.com/yamamotoxqx/mado/releases) にあります。ストア版と同時に入れないでください。
+
+### Linux (ベータ)
+
+動作確認は十分にできていません。[ダウンロードページ](https://mado.yam.im/download/) から入れられます (x86_64)。
+
+- `.AppImage` は実行権限を付けて開きます (`chmod +x Mado-linux.AppImage && ./Mado-linux.AppImage`)。`.deb` は `sudo apt install ./Mado-linux.deb`。
+- USB でつなぐなら `usbmuxd` も入れます。Web カメラとしては OBS の仮想カメラを使います。
+
+### 配布物の作り方 (Windows・Linux)
+
 - 配布物は GitHub Actions (`.github/workflows/desktop.yml`) が作ります。`v*` のタグで下書きの Release に置き、`ci/`・`release/` で始まるブランチへの push と手動実行では Actions の artifact に置きます。
 - 手元で作る場合も `cd desktop && npm install && npm run build` (Windows は `nsis`、Linux は `appimage,deb` を作ります。Linux は WebKitGTK などの開発パッケージが要ります。ワークフローの「Linux の依存を入れる」を参照)。
 
