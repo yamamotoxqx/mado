@@ -258,6 +258,7 @@
 | 日本語 (キー) | English |
 | --- | --- |
 | %@ に接続 | Last connected %@ |
+| %@、%lldfps | %1$@, %2$lldfps |
 | %@倍 | %@ times |
 | %lld | (訳さない) |
 | %lld台で撮影中 | %lld recording |
@@ -392,6 +393,7 @@
 | 通話・配信に表示中 | In calls & streams |
 | 録画 | Recording |
 | 録画が終わると %@ に戻ります | Back to %@ after recording |
+| 録画の画質 | Recording quality |
 | 録画はiPhoneに残りません。ネットにも送りません | Recordings don't stay on iPhone and aren't sent to the internet |
 | 録画は続行中。つながったら残りを送ります。 | Still recording. The rest will be sent when reconnected. |
 | 録画を始められません | Can't start recording |

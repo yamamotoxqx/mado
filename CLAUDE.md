@@ -61,7 +61,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 先頭が 0 秒でない・fMP4 のままの以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (普通の mp4 に仕上げる。ffmpeg 不要。`REMUX=off` で時刻だけ直す)
 - 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check noise.js && node --check secure.js && node --check fmp4.js && node --check cli.js && node --check sea-main.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
-- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / connect-settings / pairing / guide / camera / settings / group / group-rec / group-settings / identify。`-madoScrollBottom` で設定の一番下)
+- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / connect-settings / pairing / guide / camera / quality / recording / settings / group / group-rec / group-settings / identify。`-madoScrollBottom` で設定の一番下)
 - バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac、開発用): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)

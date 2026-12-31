@@ -109,11 +109,13 @@ async function connectPart() {
   const mux = await fakeMux(path.join(WORK, 'usbmuxd'), { 1: A.port, 3: C.port, 5: E.port });
   fs.mkdirSync(DATA, { recursive: true });
   fs.writeFileSync(path.join(DATA, 'native.json'), JSON.stringify({ target: '', known: [A, B, D].map(p => savedEntry(p)) }));
-  net.phones = [A, B];
+  net.phones = [A];   // 通話・配信の最初の相手を A に決めるため、B は A がつながってから出す
   startServer({ MDNS_ADDRESS: `127.0.0.1:${net.port}`, USBMUXD_SOCKET_ADDRESS: `UNIX:${path.join(WORK, 'usbmuxd')}` });
   const v = await client({ role: 'viewer', multi: true });
 
   console.log('\n[1] 保存した iPhone が 2 台とも自動でつながる');
+  await until(() => v.on().includes('id-a'));
+  net.phones.push(B);
   ok(await until(() => v.on().length === 2), `2 台 (${v.on()})`);
   ok(v.s.cameraConnected && v.s.phones.every(p => p.device), '名前と、前からある項目も入っている');
 
