@@ -31,12 +31,12 @@
     document.head.appendChild(s);
   }
 
-  // ダウンロードボタン (GitHub Releases の固定の名前と、data-file の付いた Microsoft Store) を押した回数。読み込んでいるときだけ送る
+  // ダウンロードボタン (GitHub Releases の固定の名前) を押した回数。読み込んでいるときだけ送る
   document.addEventListener('click', function (e) {
-    var a = e.target.closest && e.target.closest('a[href*="/releases/latest/download/"], a[data-file]');
+    var a = e.target.closest && e.target.closest('a[href*="/releases/latest/download/"]');
     if (!a || !loaded) return;
     var os = a.closest('[data-os]');
-    gtag('event', 'mado_download', { file_name: a.dataset.file || a.getAttribute('href').split('/').pop(), os: os ? os.dataset.os : '' });
+    gtag('event', 'mado_download', { file_name: a.getAttribute('href').split('/').pop(), os: os ? os.dataset.os : '' });
   });
 
   if (active()) load();

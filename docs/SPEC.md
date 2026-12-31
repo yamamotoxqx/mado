@@ -424,11 +424,11 @@ JSON メッセージ:
 | OS | 形式 | USB 直結に要るもの |
 | --- | --- | --- |
 | Mac（Apple シリコン。Intel の Mac 向けは今は作らない） | `.dmg`（Developer ID で署名・公証済み。6.2） | なし（usbmuxd は OS に入っている） |
-| Windows | MSIX（Microsoft Store が署名。名前は `Mado - Recorder & Webcam`、Store ID `9NVX9RV28CTG`） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内（下） |
-| Windows（ストアを使えないとき） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語）。Releases にだけ置く。ストア版と同時に入れない | 上と同じ |
+| Windows（**ベータ**） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内（下） |
+| Windows（ストア。**ベータ**） | MSIX（Microsoft Store が署名。名前は `Mado - Recorder & Webcam`、Store ID `9NVX9RV28CTG`） | 上と同じ |
 | Linux（**ベータ**） | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
 
-- **Mac と Windows（ストア版）が正式、Linux はベータ**（実機の Linux では動かしていない）。Mac のカメラ（6.3）は Mac だけ。
+- **Mac が正式、Windows・Linux はベータ**（2026-12-02 から下ごしらえ。実機の Windows・Linux では動かしていない）。Mac のカメラ（6.3）は Mac だけ。
 - Wi-Fi・有線 LAN だけで使うなら、どの OS でも追加のソフトは要らない。
 - ビルド: `desktop/` の `npm run build`（`scripts/build-app.mjs`）が OS を見て作り分ける。Mac は `.app`・`.dmg`、Windows は `--bundles nsis`、Linux は `--bundles appimage,deb`。サーバーの単体実行化（`scripts/build-server.mjs`）は Windows では公式の Node の `.zip` を取ってきて（Windows 標準の `System32\tar.exe` で開く）`mado-server-x86_64-pc-windows-msvc.exe` を作る。Mac のカメラ（`scripts/build-camera.mjs`）は Mac 以外では何もしない。`build.rs` の Mac のカメラの部分は、作る先の OS（`CARGO_CFG_TARGET_OS`）が Mac のときだけ。
 - GitHub Actions（`.github/workflows/desktop.yml`）: `ci/**`・`release/**` への push と手動（workflow_dispatch）で、`windows-latest` と `ubuntu-22.04` でビルドし、配布物を artifact（`mado-windows` / `mado-linux`）に上げる。`v*` のタグのときは、下書き（prerelease）のリリースに置く（公開は手で）。Mac は署名と Mac のカメラが要るので、手元の Mac で作る。
@@ -444,7 +444,7 @@ JSON メッセージ:
   - メニューバーの経過時間の等幅数字（`NSStatusItem`）と Mac のカメラは Mac だけ。Windows・Linux のトレイの横の文字は `set_title`（出ない環境もある）。
   - 録画ファイルの「表示」: Mac は `open -R`（「Finder で表示」）、Windows は `explorer /select,`（"Show in Explorer"）、Linux はフォルダーを `xdg-open` で開く（"Show"）。サーバーの `/api/reveal`（5 章）。
   - ログイン時に起動: Mac は LaunchAgent、Windows は `.exe` ならレジストリの Run・ストア版なら StartupTask、Linux は `~/.config/autostart/` の `.desktop`（`tauri-plugin-autostart`。AppImage から動いているときは `APPIMAGE` の場所を登録する。プラグインがそうする）。
-- 開くときの警告（署名していないため）: Windows の `.exe` は SmartScreen の「Windows によって PC が保護されました」→「詳細情報」→「実行」。Linux の AppImage は実行権限を付ける（`chmod +x Mado_*.AppImage`）。`.deb` は `sudo apt install ./Mado_*.deb`。
+- 初回の警告（署名していないため）: Windows は SmartScreen の「Windows によって PC が保護されました」→「詳細情報」→「実行」。Linux の AppImage は実行権限を付ける（`chmod +x Mado_*.AppImage`）。`.deb` は `sudo apt install ./Mado_*.deb`。
 - 未確認（実機が無い）: Windows・Linux での起動・トレイ・Wi-Fi の自動検出（Windows はファイアウォールの許可のダイアログ）・USB（Apple Devices / usbmuxd）・映像の表示・ログイン時に起動・アンインストール。ストア版の StartupTask・ファイアウォールの規則・設定の置き場所・Apple Devices の検出。
 
 ### 6.2 署名と公証
@@ -482,7 +482,7 @@ JSON メッセージ:
 - 公証した Mac 版は、ダウンロードして開いても「開発元を確認できません」が出ない（ダブルクリックで開ける。Mac のカメラも入れられる）。
 - **ダウンロードの経路**: アプリ・サイトのリンクは `https://mado.yam.im/download/`（`site/mado/download/index.html`）に向け、そこは OS ごとのカードを出すふつうのページ（日英）で、Mac のボタンが `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg`（このリポジトリの Releases の最新）を指す。ボタンを出すかどうかはページの頭の `READY`（`site/README.md`）。置き場所を変えるときはこのページだけ直す。Release の作り方は `docs/RELEASING.md`。
 - Windows・Linux は署名していないので、初めて開くときに OS の警告が出る:
-  - Windows の `.exe`: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。ストア版は Microsoft Store が署名するので出ない。
+  - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。警告をなくすにはコード署名証明書が要る（着手前に相談）。
   - Linux: 警告なし（AppImage は実行権限を付ける）。
 - **Mac のカメラ（6.3）のプロファイルとエンタイトルメント**:
   - アプリ（`im.yam.mado.desktop`）: `com.apple.developer.system-extension.install`、App Group `<Team ID>.im.yam.mado.desktop`、`com.apple.application-identifier` / `com.apple.developer.team-identifier`（いつもの JIT の 2 つに足す。チーム ID は Git に入れないので `build-app.mjs` が `desktop/build/entitlements.app.plist` を作る）。System Extension のエンタイトルメントにはプロビジョニングプロファイル（`Contents/embedded.provisionprofile`）が要る。

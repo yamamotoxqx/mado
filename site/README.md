@@ -13,7 +13,7 @@ Mado の紹介ページ (静的ファイルのみ。ビルド不要。フォン�
 
 - ふつうのページ (DMG へすぐ飛ばさない)。見ている PC の OS を見分けて、そのカードを上に大きく、残りを「ほかの OS」に小さく出す。上のタブで手で切り替えられる (URL は `?os=mac|windows|linux`。`?lang=` と一緒に使える)
 - 見分け方: `?os=` > `navigator.userAgentData.platform` > UA。iPhone・iPad・Android は「PC で開いてください」を出して全部並べる。見分けられないとき・JS が無いときは Mac → Windows → Linux で全部
-- ボタンの行き先は `https://github.com/yamamotoxqx/mado/releases/latest/download/` の固定の名前 (`Mado-mac.dmg`・`Mado-linux.AppImage`・`Mado-linux.deb`)。Windows は Microsoft Store (`https://apps.microsoft.com/detail/9NVX9RV28CTG`)。Linux の固定の名前は `.github/workflows/desktop.yml` の `release` ジョブが作る。`/releases/latest/` は下書きと pre-release を飛ばすので、Mac・Linux は正式の Release に入っていないと落とせない
+- ボタンの行き先は `https://github.com/yamamotoxqx/mado/releases/latest/download/` の固定の名前 (`Mado-mac.dmg`・`Mado-windows-setup.exe`・`Mado-linux.AppImage`・`Mado-linux.deb`)。Windows・Linux の固定の名前は `.github/workflows/desktop.yml` の `release` ジョブが作る。`/releases/latest/` は下書きと pre-release を飛ばすので、どの OS も正式の Release に入っていないと落とせない
 
 ### 出すかどうかの設定 (ページの頭の 1 か所)
 
@@ -56,7 +56,7 @@ JS が無いときは `READY` が効かず、ボタンは押せる (ふつうの
 - Google アナリティクス (GA4、測定 ID `G-68T9853SWC`。このサイト専用のプロパティ)。コードは `analytics.js` (トップ・ダウンロード・既知の問題のページから読む)
 - 同意のバナーは出さず、開いたときから数える (2026-12-10 に変更)。Do Not Track・Global Privacy Control がオンなら読み込まない
 - EU・英国・スイスは Consent Mode の地域別の既定値で `analytics_storage: denied` (Cookie を使わない)。広告向け (`ad_*`) は全地域で denied。Google シグナル・広告のパーソナライズはオフ
-- ダウンロードボタンのクリックはイベント `mado_download` (`file_name`・`os`)。Microsoft Store のボタンは `data-file="microsoft-store"` の値が `file_name` になる。App Store などへのリンクは GA の拡張計測 (outbound click) に任せる
+- ダウンロードボタンのクリックはイベント `mado_download` (`file_name`・`os`)。App Store などへのリンクは GA の拡張計測 (outbound click) に任せる
 - 動くのは `https://mado.yam.im` だけ (localhost・file:・ほかのホストでは何もしない)
 - 足元に GA を使っていることの一行 (利用規約の開示。消さない)
 - プライバシーの節 (`#privacy`) はアプリ (App Store 提出用) のことだけを書く。サイトの解析の説明は載せない (2026-12-10 の決定)
