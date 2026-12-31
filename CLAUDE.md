@@ -9,6 +9,8 @@ Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web 
 server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone アプリへの接続・ビューアー配信
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
 access.js            画面・録画・/ws を開いてよい相手の判定 (既定はこの PC からだけ。SPEC 5)
+noise.js             暗号の型 (Noise の NN・NNpsk0。node:crypto だけ。iPhone 側は ios/Mado/Net/Noise.swift。SPEC 4.1)
+secure.js            Wi-Fi の iPhone との暗号化した接続とペアリング (SPEC 4.1)
 mdns.js              mDNS (dgram だけ) で同じネットワークの iPhone (_mado._tcp) を見つける
 fmp4.js              fMP4 の小さな box の読み書き (断片の tfdt を 0 起点に書き換える) と、普通の mp4 への仕上げ (finalize。ffmpeg を使わない。issue #19)
 tools/fix-recording.js  保存済みの録画を直す (先頭が 0 秒でない・fMP4 のままのファイルを普通の mp4 に。SPEC 3.2)
@@ -43,14 +45,16 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・普通の mp4 への仕上げ (co64・撮影情報・B フレームのある 30/60fps の音ずれ・AVFoundation で全フレームにシークできる)・プレビュー中継・設定共有・fix-recording を確認。swift と、確かめる用の ffmpeg/ffprobe が要る)
 - サーバーの USB 経路テスト: `npm run test:usbmux` (偽 usbmuxd で検出・端末名・接続・抜き差し・usbmuxd が無いときの案内を確認)
 - サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示・/settings・/api/reveal・保存先の変更と記憶・新しい共有設定)
+- 暗号の部品のテスト: `npm run test:noise` (公開の試験データ・Node と Swift の通信)
+- ペアリングのテスト: `npm run test:pairing` (本物の CameraServer.swift を Mac で動かす。6 桁・暗号化した録画・使い回し・間に入る相手・有線で鍵を渡す)
 - 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
-- Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・初めての端末は自動でつながない・消える)
+- Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・鍵の無い端末は自動でつながない・消える)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 先頭が 0 秒でない・fMP4 のままの以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (普通の mp4 に仕上げる。ffmpeg 不要。`REMUX=off` で時刻だけ直す)
-- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done`
+- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check noise.js && node --check secure.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
-- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
+- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / connect-settings / pairing / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
 - バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac、開発用): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)

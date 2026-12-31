@@ -1,6 +1,6 @@
 # Mado 設計書
 
-最終更新: 2026-12-31（1.1.0 に向けて: PC の画面は既定でこの PC からだけ・つながっていなくても iPhone の設定を開ける。以前: 2026-12-12 1.0.2: ホームから戻るとライブ映像が止まる不具合を直す（エンコーダーの作り直し）・録画していないあいだはライブ映像に合わせてカメラの fps・解像度を上げる（#33）。以前: 2026-12-09 iPhone アプリを App Store で公開（13 章）・サイトに App Store のバッジ。以前: 2026-12-05 App Store 配布の準備（13 章）・録画していないあいだはライブ映像の 4K30 のためにカメラを 4K30 で動かす・ビューアーの形式のバッジは録画中だけ。以前: 2026-12-02 英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
+最終更新: 2026-12-31（1.1.0 に向けて: iPhone と PC のペアリングと Wi-Fi の暗号化・PC の画面は既定でこの PC からだけ・つながっていなくても iPhone の設定を開ける。以前: 2026-12-12 1.0.2: ホームから戻るとライブ映像が止まる不具合を直す（エンコーダーの作り直し）・録画していないあいだはライブ映像に合わせてカメラの fps・解像度を上げる（#33）。以前: 2026-12-09 iPhone アプリを App Store で公開（13 章）・サイトに App Store のバッジ。以前: 2026-12-05 App Store 配布の準備（13 章）・録画していないあいだはライブ映像の 4K30 のためにカメラを 4K30 で動かす・ビューアーの形式のバッジは録画中だけ。以前: 2026-12-02 英語対応・呼び名（Mado クライアント / Mado サーバー）・フィードバック・設定の「Mado について」・Mac のカメラの 30 / 60fps。以前: Mac のカメラ「Mado」= Camera Extension（4b）・ビューアーの簡素化・設定ウィンドウ・切断時のぼかし・Wi-Fi の iPhone を mDNS で見つける・ビットレートの共有設定・720p のライブ映像を戻す・ライブ映像を自動で下げる規則と「いつ元に戻るか」の注意書き）
 
 > **呼び名**: iPhone のアプリを「**Mado クライアント**」（英語 Mado Client）、PC のアプリ（サーバーを含む）を「**Mado サーバー**」（Mado Server）と呼ぶ。これは**使う人から見た役割で、通信の向きとは逆**（通信では iPhone 側が WebSocket の待ち受け = 技術的なサーバーで、PC 側がつなぎに行く。4 章のプロトコルとコードの名前 `CameraServer` などはこのまま）。この設計書の「iPhone アプリ」は Mado クライアント、「PC アプリ」「サーバー」は Mado サーバーのこと。
 
@@ -175,7 +175,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 
 WebSocket（iPhone が `ws://<iPhone>:8765/` で待ち受け）。テキストフレームは JSON、バイナリフレームは次の形式。
 
-サーバーは同じ iPhone に **2 本**接続する（フェーズ 2）。接続したら最初に `{type:"channel", name:"main"|"preview"}` を送る（来なければ main とみなす）。
+サーバーは同じ iPhone に **2 本**接続する（フェーズ 2）。接続したら最初に `{type:"channel", name:"main"|"preview"}` を送る（有線で来なければ main とみなす）。有線は平文、Wi-Fi は鍵で暗号化した接続だけ（4.1）。
 - **main**: 録画断片・ack・設定・状態など、下の表の全部。
 - **preview**: プレビュー映像（0x03）と `preview-ack` だけ。main がつながったあとに張り、main が切れたら閉じる。同じ種類の新しい接続が来たら iPhone は古い方を閉じる。
 
@@ -194,11 +194,13 @@ JSON メッセージ:
 
 | 方向 | type | 内容 |
 | --- | --- | --- |
-| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ。TXT の項目は `id`・`name`・`sim`（iOS シミュレーターで動いているときだけ `"1"`。実機では載せない））。サーバーはつながった iPhone の `id` を覚える（5 章） |
+| iPhone → サーバー | `hello` | `{app:"mado-ios", version, build, device, model, id, cameras:[{id,label,detail,position,hasTorch,modes}]}`。`modes` は使える 解像度×fps（例 `"4k60"`）。`id` はインストールごとの ID（初回に UUID を作って UserDefaults に保存。Bonjour の TXT の `id` と同じ。TXT の項目は `id`・`name`・`sim`（iOS シミュレーターで動いているときだけ `"1"`。実機では載せない））。サーバーは `id` で保存した鍵を選ぶ（4.1） |
 | iPhone → サーバー | `status` | iPhone の今の状態。`actual`, `camera`, `codec`, `recording`, `pendingBytes`, `transport`, `thermal`, `torch`, `dimmed`, `preview`, `freeBytes`, `error` など（下の「`status` の主な項目」） |
 | iPhone → サーバー | `rec-end` | `{recId, part, lastSeq, log?, duration?}` |
 | iPhone → サーバー | `config` | iPhone 側で設定を変えたとき（下と同じ形）。サーバーが保存し、ほかのビューアーに配る |
 | サーバー → iPhone | `config` | 共有設定（`data/config.json`）と同じキー + `stabilization`, `orientation`, `torch` |
+| サーバー → iPhone | `channel` | 接続して最初に送る。`{name:"main"\|"preview"}`。main には `version`, `build`, `pc {id, name}`, `pair`（持っている鍵の ID か null。4.1） |
+| 両方 | `secure` / `pair-*` | ペアリングと暗号化（4.1） |
 | サーバー → iPhone | `record` | `{action:"start"|"stop"}` |
 | サーバー → iPhone | `ack` | `{recId, part, seq}` |
 | サーバー → iPhone | `keyframe` | プレビューのキーフレーム要求（ビューアーが来たとき・取りこぼしたとき。500ms に 1 回まで） |
@@ -234,6 +236,77 @@ JSON メッセージ:
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte が `0x03` の H.264 フレーム（上の形式 + `st`）だけ）。各ビューアーにはキーフレームから送る。
 - ビューアー → サーバー（`/ws`）: 最初に `hello {role}`（`viewer` = 映像を出す画面、`settings` = 設定の画面、`vcam` = Mac のカメラ（6.3）。`settings` は状態と設定だけを受け取り、映像は送られず、ビューアーの数（プレビューを止めるかの判断）にも入らない。`vcam` は**同じ PC（ループバック）からだけ**受け付け（ほかからは `error` を送って close コード 4003 で閉じる）、映像の中継（キーフレームから）・キーフレームの要求・プレビューを止めるかの数え方はビューアーと同じ。`server` メッセージの `viewers` には数えず、`vcam: {active}` で出す）、`setConfig {patch}`、`record {action}`（iPhone アプリへ。つながっていなければ `error`）、`keyframe`、`dim {on}`、`ping {t}` → `pong {t, st}`（遅延の目安のための時計合わせ）、`native-connect {target}`。
 
+### 4.1 ペアリングと暗号化（2026-12-31）
+
+会員登録・ログイン・外部のサーバーは使わない。鍵は iPhone と PC の中だけに置く。
+
+| 場面 | 動き |
+| --- | --- |
+| 有線 | 数字なし。つないだときに鍵を渡して保存し、次から Wi-Fi でも自動でつながる |
+| Wi-Fi の初回 | PC で「つなぐ」→ iPhone に 6 桁 → PC に入力 |
+| Wi-Fi の 2 回目から | 自動。通信は全部暗号化 |
+| 鍵の無い PC から Wi-Fi | つながない。端末情報・映像・録画を一切送らない |
+| 削除した PC・iPhone | Wi-Fi はもう一度 6 桁から。有線でつなぐとまた保存 |
+| 前の版から上げた人 | 鍵が無いので Wi-Fi は 1 回だけ 6 桁。有線で 1 回つなげば不要 |
+| 片方だけ古い版 | Wi-Fi はつながず「Mado を更新してください」。有線は今まで通り使える |
+
+#### 使うもの
+- **Noise Protocol Framework** (noiseprotocol.org) の決まった型をそのまま使う。独自の暗号は作らない。
+  - 初回 (ペアリング): `Noise_NN_25519_AESGCM_SHA256`
+  - 2 回目から (通常の接続): `Noise_NNpsk0_25519_AESGCM_SHA256` (`psk` = 保存した 32 バイトの鍵)
+- 部品は OS / Node の標準だけ（iPhone は `ios/Mado/Net/Noise.swift`・`Pairing.swift`、PC は `noise.js`・`secure.js`）: iPhone は CryptoKit (Curve25519・HMAC・SHA256・AES.GCM)、PC は `node:crypto`。依存は増やさない。
+- 標準の TLS にしない理由: 6 桁の数字を TLS の事前共有鍵にすると、通信を録られたあと総当たりで破られる。証明書は iPhone で標準の部品だけでは作りにくい。
+- Noise の 1 通 65535 バイトの上限だけは守らない (録画の断片は数 MB のため。AES-GCM の上限よりはずっと小さい)。ハンドシェイクは守る。
+
+#### 鍵
+- 1 組 = `{pair (UUID), key (乱数 32 バイト), 相手の id・名前, 最後に使った日時}`。iPhone が作る。
+- iPhone: Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`)。PC: `data/native.json` の `known` (ファイルの権限は 0600。一時ファイルに書いて置き換える)。
+- PC は自分の ID (`pcId`、UUID) を `data/native.json` に持つ。名前は Mac ならコンピュータ名、ほかは `os.hostname()`。60 文字まで。
+- 鍵・数字・Noise の中身はログに出さない。ビューアーへの `server` メッセージにも鍵を入れない。
+- iPhone の Keychain はアプリを消しても残るので、`installId` が無い初回起動では鍵を全部消してから始める。
+
+#### 有線 (iPhone から見た接続元が 127.0.0.1 / ::1)
+- 今の平文の WebSocket のまま (ケーブルの中なので暗号化しない。発熱も増やさない)。
+- PC は `channel` (main) に `pc:{id,name}` と `pair` (持っている鍵の `pair`、無ければ `null`) を付ける。
+- iPhone はその `pair` を知らなければ鍵を作り `{type:"pair-key", pair, key, iphone:{id,name}}` を返す。PC は保存して `{type:"pair-ok", pair}`。iPhone は `pair-ok` を受けて保存し、同じ `pcId` の古い鍵を消す。
+- 古い版はどちらも知らない項目・メッセージを無視するので、今まで通り動く。
+
+#### Wi-Fi (それ以外)
+最初の 1 通は必ず `secure`。ほかのもの (古い PC の `channel` など) が来たら何も返さず閉じ、iPhone に「PCのMadoを更新してください」を出す。
+
+通常の接続 (main・preview とも 1 本ずつ):
+1. PC → `{type:"secure", v:1, mode:"session", pair, channel, m:<base64 Noise 1 通目>}`
+2. iPhone → `{type:"secure", v:1, m:<base64 Noise 2 通目>}`。だめなら `{type:"secure", v:1, error}` を返して閉じる (`pair-required` 鍵が無い・合わない / `busy` ほかの PC が使用中 / `version`)。ペアリングを断るときも同じ形で、`busy`（接続待ちの画面でない・ほかの PC とペアリング中）か `wait`（下の 60 秒）。
+3. 以後は全部バイナリフレーム。中身は `AES-GCM([1 バイト: 0=JSON, 1=今のバイナリ][本文])`。追加データは空、番号は Noise どおり向きごとに 0 から 1 ずつ。復号に失敗したら閉じる。平文に戻さない。
+4. **iPhone は、暗号化された最初の `channel` を復号できてから** main / preview として扱う (1 通目の録画・再送だけで今の接続を追い出されないように)。
+
+- prologue は UTF-8 で `mado/1|session|<pair>|<channel>`、ペアリングは `mado/1|pair`。Noise の payload は空。
+- preview は、今の main と同じ `pair` のときだけ受ける。
+- ハンドシェイクは 5 秒で打ち切る。途中の接続は同時に 4 本まで。
+
+ペアリング (PC で「つなぐ」を押したときだけ。自動の再接続からは始めない):
+1. `mode:"pair"` で NN のハンドシェイク。ここからの通信は暗号化されるが、相手はまだ確かめていない。
+2. PC → `{type:"pair-start", pc:{id,name}}`。iPhone は接続待ちの画面のときだけ受け、6 桁 (`000000`〜`999999`、`SystemRandomNumberGenerator`) を表示して `{type:"pair-code-shown", iphone:{id,name}}`。
+3. PC で 6 桁を入れたら、数字を送らずに両方が同じ数字を知っていることを確かめる (Bluetooth の Passkey Entry と同じやり方)。数字を 20 ビットの整数とし、上のビットから i = 0〜19 で:
+   - `C = HMAC-SHA256(key = 使い捨ての乱数 32 バイト, "mado-pair-v1" ‖ 役 (PC=0x01, iPhone=0x02) ‖ i ‖ ビット (0/1) ‖ h)`。`h` は Noise の handshake hash。
+   - PC → `pair-c {i,c}`、iPhone → `pair-c {i,c}`、PC → `pair-n {i,n}`、iPhone は確かめてから → `pair-n {i,n}`、PC が確かめる。
+   - 1 つでも違えばその場で終わり。順番・i・役が違うもの、二度目のものも終わり。比較は一定時間の比較で。
+4. 20 回そろったら `pair-key` → `pair-ok` (有線と同じ)。閉じて、通常の接続でつなぎ直す。
+- **6 桁は 1 回きり**。間違い・切断・取り消し・2 分たったら捨て、次は新しい数字。5 回続けて違ったら 60 秒受け付けない。違ったとき、PC は続けて次のペアリングを始め、新しい数字を待つ。
+- この形なら、間に入った相手が当てられるのは 1 回 100 万分の 1 で、通信を録っても数字も鍵も分からない。
+
+#### 同時に来たとき
+- 同じ PC の新しい接続は、今まで通り古い方を置き換える。
+- **録画中・未送信ありで、今の PC がつながっているあいだは、ほかの PC を `busy` で断る** (有線も)。待機中は、有線だけ割り込める。有線を断るときも `{type:"secure", v:1, error:"busy"}` を返して閉じ、PC は 10 秒あけて試す。
+- 今の PC と切れているときは、鍵のある PC と有線の PC がつなげる (残りの録画を受け取れるように)。
+
+#### PC がつなぐ相手
+- 自動でつなぐのは鍵のある iPhone だけ。鍵は mDNS の `id`、見つかっていなければ最後に使った IP（`lastIp`）で選ぶ。
+- 使う人が「つなぐ」を押した・IP を入れた・共有の URL を開いたとき（`native-connect`）は、鍵があれば通常の接続、無ければペアリング。
+- `pair-required` が返ったら、その iPhone には自動でつながず「つなぐ」を出す。前の版の iPhone（`secure` に平文の `hello` を返す）なら閉じて「iPhone の Mado を更新してください」を出し、自動では試し直さない。
+- ビューアー → サーバー: `{type:"pair-code", code}`（6 桁）、`{type:"pair-cancel"}`、`{type:"native-forget", id}`（同じ PC からだけ。録画中は断る）。`server` メッセージの `native` に `pairing {stage:"connecting"|"code"|"checking", name, error?} | null`、`saved [{id, name, lastUsed, current}]`、`trying`（つなごうとしている接続先）。
+- テスト: `npm run test:noise`（公開の試験データ）、`npm run test:pairing`（本物の `CameraServer.swift` を Mac で動かして確かめる）。
+
 ## 5. サーバー（server.js）
 
 - Node.js。HTTP 8080（ビューアー・API・`/ws`）だけ。HTTPS・証明書は使わない（Web 版の廃止で不要になった。2 章）。
@@ -260,8 +333,8 @@ JSON メッセージ:
   - iOS シミュレーターの Mado クライアントは TXT に `sim=1` も載せる（`#if targetEnvironment(simulator)`）。サーバーは `sim=1` の端末を「見つかった iPhone」の一覧と自動接続から外す（開発中の Mac で「iPhone (シミュレーター)」が 169.254.x で出ないように）。`MADO_SHOW_SIMULATOR=1` のときだけ出す（開発・スクリーンショット用）。IP を手で入れればシミュレーターにもつなげる。`sim` の無い古い版のシミュレーターは区別できないので出る。
   - サーバーは 3 秒ごとに `224.0.0.251:5353` へ `PTR _mado._tcp.local`（と、知っているインスタンスの `SRV` / `TXT`、ホストの `A`）を問い合わせる。問い合わせは使い捨てのポートから送る（5353 以外からの問い合わせには相手がユニキャストで答える決まりなので、macOS の mDNSResponder と 5353 を取り合わない）。5353 にも共有で入り、告知・さよなら（TTL 0）も聞く。出口（IPv4 のインターフェース）ごとに送る。アドレスはリンクローカル（169.254）より普通のものを使う。
   - 約 10 秒応答が無ければ一覧から消す。`serverState().native.found` に `[{id, name, ip, port, target, known, current}]` を出す。
-  - **一度つないだ iPhone**（`hello.id` を `data/native.json` の `known` に覚える。USB でつないだときも）が見つかり、どこにもつながっていなければ、自動でその IP を Wi-Fi の接続先にしてつなぐ。USB 優先のルールはそのまま。
-  - **初めての iPhone は自動ではつながない**（合言葉なしでつながる作りなので、ほかの人の iPhone に勝手につながらないように）。ビューアーの接続待ちの Wi-Fi の欄に「見つかった iPhone」として名前・IP と「つなぐ」を出す（`native-connect` を送る）。IP を手で入れる欄も残す。
+  - **保存した iPhone**（`data/native.json` の `known` に鍵がある。4.1）が見つかり、どこにもつながっていなければ、自動でその IP を Wi-Fi の接続先にしてつなぐ。USB 優先のルールはそのまま。
+  - **自動でつなぐのは鍵を持っている iPhone だけ**。それ以外は、ビューアーの接続待ちの Wi-Fi の欄に「見つかった iPhone」として名前・IP と「つなぐ」を出す（`native-connect` を送る）。IP を手で入れる欄も残す。
   - `MDNS=0` で無効。テストでは `MDNS_ADDRESS=127.0.0.1:<port>` で問い合わせ先を偽の応答に向ける（`npm run test:mdns`）。
 - **切断後の続き（サーバー再起動をまたぐ。2026-12-02）**: 録画中に Mado サーバーを終了して開き直しても、1 回の録画（同じ `recId`・`part`）は 1 本のファイルにする。
   - サーバーは終了時（と、切れたまま PC で止めたとき）に録画中のファイルを仕上げず fMP4（init + moof/mdat）のまま閉じる。iPhone は（再）接続で同じ init のバイト列と ack の無いセグメントを送り直し、セグメントの tfdt・mfhd の番号は前の続き。
@@ -302,7 +375,7 @@ JSON メッセージ:
 - Mado の画面を閉じてもサーバーは止めない。Mac はメニューバー、Windows・Linux は通知領域（トレイ）にアイコンを残す。メニューの並びは「状態 / 端末名、Mado を開く、設定…、ブラウザーで開く、ログイン時に起動、終了」。録画中に「終了」を選んだら確認を出す。
 - **設定ウィンドウ**: ビューアーの「設定」ボタン、⌘,、アプリのメニュー「Mado」の「Mado について」の下の「設定…」、メニューバーのメニューの「設定…」のどれからでも、別の小さなウィンドウ（幅 500・高さ 820、大きさ固定）で `http://localhost:8080/settings?app=1&login=0|1` を開く。開いていれば新しく開かずに前に出す。閉じたとき、メイン画面も隠れていれば Dock から消す。
   - アプリかどうかは URL の印（メイン画面は `/?app=1`、設定は `?app=1`）で見分ける。ページから Tauri の機能は呼ばない。ページの中のリンク `/app/open-settings`・`/app/pick-rec-dir`・`/app/login?on=0|1` をウィンドウの `on_navigation` で横取りする。
-  - 「この PC」タブ（アプリのときだけ）: 「ほかの PC からも開く」（既定オフ。説明「オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます。」。5 章）、保存先と「変更」（`tauri-plugin-dialog` のフォルダを選ぶダイアログ → 合言葉つきの `/api/app/rec-dir`。断られたら理由をダイアログで出す。録画中は「変更」を押せない）、ログイン時に起動（メニューバーの項目と同じ設定。どちらで変えても両方を合わせる。設定ウィンドウへは `window.MadoApp.set({login})` を eval で伝える）、線を引いて「Mac のカメラ」（Mac のアプリで拡張が入っているビルドだけ。6.3）。ブラウザーで `?app=1` を付けても、保存先は合言葉が無いので変えられない。
+  - 「この PC」タブ（アプリのときだけ）: 「保存した iPhone」（名前、「接続中 · USB」か最後の日、「削除」。確認を 1 回。録画中は押せない。4.1）、「ほかの PC からも開く」（既定オフ。説明「オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます。」。5 章）、保存先と「変更」（`tauri-plugin-dialog` のフォルダを選ぶダイアログ → 合言葉つきの `/api/app/rec-dir`。断られたら理由をダイアログで出す。録画中は「変更」を押せない）、ログイン時に起動（メニューバーの項目と同じ設定。どちらで変えても両方を合わせる。設定ウィンドウへは `window.MadoApp.set({login})` を eval で伝える）、線を引いて「Mac のカメラ」（Mac のアプリで拡張が入っているビルドだけ。6.3）。ブラウザーで `?app=1` を付けても、保存先は合言葉が無いので変えられない。
 - ログイン時に自動で起動するか選べる（既定はオフ）。
 - タイトルバーは OS 標準のものを使う（自前で描かない）。
 - コードは 3 OS 共通。OS ごとに違うのはパッケージする工程だけ。
@@ -494,11 +567,14 @@ JSON メッセージ:
 - 今のカメラのプレビュー（小）と「切り替え」。
 - つなぎ方: USB「挿すだけで開始」、Wi-Fi「PCで <iPhone の IP> を入力」と「共有」ボタン。
 - 共有: `UIActivityViewController` で、PC のビューアーをそのまま開ける URL（例 `http://<PCのアドレス>:8080/viewer?iphone=192.168.1.23`）を送る。PC のアドレスは、最後につながった PC の接続元 IPv4（UserDefaults に保存）。まだ分からないときは iPhone の IP だけを送る。Wi-Fi につながっていない（IP が無い）あいだは押せない。
+- ペアリング中だけ下からシート: 「PCに入力」、PC の名前、6 桁（VoiceOver は 1 桁ずつ）、「キャンセル」。設定や使い方を開いていたら閉じる。撮影画面・録画中・黒画面には出さない（4.1）。
+- Wi-Fi で前の版の PC が来たら「PCのMadoを更新してください」。
 - 下に「録画はPCに保存。iPhoneには残りません」と「使い方」。
 
 ### 8.3 設定
 - 撮影画面の歯車と、接続待ちの右上の歯車から開く（シート）。PC とつながっていなくても全部の項目を変えられる。開いたまま PC とつながっても閉じない。
 - 使うカメラ（自動切替も含めた全部、0.5× などの説明つき。ラジオ）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、ライブ映像の画質（セグメント）、この iPhone の名前（任意。3.5）、使い方。
+- 「保存したPC」（この iPhone の名前の上）: 名前、「接続中 · USB」か最後の日、「削除」（確認を 1 回。録画中は押せない）。1 台もなければ「まだありません」。有線で新しく保存したときは、撮影画面に 4 秒「「<PC>」を保存しました」（4.1）。
 - その下に「フィードバックを送る」（フォームが決まっているときだけ。9.3）と「Mado について」（9.2）。
 - 言語の行は置かない（言語は iOS の設定アプリの「設定 → Mado → 言語」で変える。9.1）。
 - 録画の設定は PC と共有。録画中は変更不可。
@@ -533,7 +609,7 @@ JSON メッセージ:
   - ライブ映像: 解像度（720p / 1080p / 4K）、fps（30 / 60）、ビットレート（「自動 (4Mbps)」など）、注意「Wi-Fi で途切れるときは 720p に。」、OBS に入れる URL とコピー。4K のときは 60 を薄く。録画中と Wi-Fi のときは 4K にできない。Wi-Fi で録画中は 1080p60 にできない。自動で下げているときは注意書きの前に「いつ元に戻るか」（3.4）。
   - PC アプリでは設定ウィンドウ（6 章）。ブラウザーでは別のウィンドウにせず、メイン画面の上に重ねて出す（中身は同じページを iframe で。`?overlay=1` で見出しと閉じるボタン。閉じるボタンか Esc で閉じる）。
 - **切断したとき**（`MadoViewerLost`）: そのページで一度でも映像が出たあとに iPhone と切れたら、canvas に最後のフレームを残し、ぼかして（blur 18px）少し暗くする。真ん中には「再接続中…」（小さなくるくると文字。黒の半透明の丸いチップ）だけ。接続バッジも「再接続中…」。操作バーは薄くして押せない（表示の回転と全画面は使える）。録画中だったなら左上の「録画中 00:12:34」は赤いまま進め続け（`startedAt` から）、録画カードの未送信も最後の値のまま出す。**録画中に切れたとき（PC に書きかけのファイルがある = `server.recording`）は「録画停止」だけは押せる**（`R` も確認つきで使える）。押すと PC に届いた分でファイルを閉じる（5 章「切れたまま止める」）。一度も映像が出ていなくても同じ。つながり直して最初の映像が届いたら 0.3 秒でぼかしを外す（届くまではチップ「映像を待っています…」）。30 秒たってもつながらなければ、ぼかした映像の上に接続待ちの案内（「iPhone で Mado クライアントを開いてください」）を重ね、接続バッジも「iPhone を待っています」にする。OBS 用の画面（`?clean=1`）も同じようにぼかしたフレームを残すが、文字は出さない。一度もつながっていないときは今まで通りの接続待ちの画面。
-- 接続待ち: 映像の場所に「iPhone で Mado クライアントを開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は「見つかった iPhone」（mDNS。初めての iPhone の名前・IP と「つなぐ」。5 章）と、iPhone に出ている番号を入れて「つなぐ」。操作バーは無効表示。
+- 接続待ち: 映像の場所に「iPhone で Mado クライアントを開いてください」と USB / Wi-Fi のつなぎ方。Wi-Fi は「見つかった iPhone」（mDNS。名前・IP と「つなぐ」。5 章）と、iPhone に出ている番号を入れて「つなぐ」。ペアリング中は代わりに「iPhone の数字を入力」、iPhone の名前、6 マス、「キャンセル」（6 つそろったら送る。貼り付け可。違ったら赤で「数字が違います。iPhone の新しい数字を入力」。4.1）。操作バーは無効表示。
 - WebCodecs の `VideoDecoder`（`optimizeForLatency`）で kind 0x03 をデコードし `<canvas>` に描く。WebCodecs が使えない場合は「このブラウザでは映像を表示できません」と出す。安全なコンテキストでない（http の IP アドレスで開いた）ときは「この開き方では映像を出せません。Mado を動かしている PC で開いてください (http://localhost:8080/)。」と出す。
 - 遅延の目安 = `lat`（iPhone の撮影→送信）+ `net`（iPhone→サーバー）+ サーバー→ビューアー（受け取った時点の時刻と `st`、`ping/pong` で合わせた時計の差から）+ デコード時間 + 約 1 フレーム（描画）。0.1 の指数移動平均で出す。2026-12-01 まではサーバー→ビューアーをデコードが終わった時点で測っていて、デコードの時間を二重に数えていた（直した。同じ遅れでも表示は約 1 デコード分小さくなる）。
   - 調査用: ビューアーは 5 秒ごとに内訳 `{total, lat, net, transit, decode, fps, size, where}` を `stats` で送り、サーバーは環境変数 `MADO_LOG_LATENCY=1` のときだけログに書く（`[遅れ]`。PC アプリの窓でも測れる。`open --env MADO_LOG_LATENCY=1 /Applications/Mado.app`）。`?debug=1` ならブラウザーのコンソールにも出す。
@@ -608,10 +684,11 @@ JSON メッセージ:
 | 5a | PC アプリ化（Tauri、Mac） | `.dmg` を開くだけで入り、起動でサーバーも立ち上がる。Mado の画面を閉じてもメニューバーに残る |
 | 5b | 3 OS の自動ビルド | タグで Mac / Windows / Linux の配布物が Releases に置かれる |
 | 4b | Mac のカメラ「Mado」（CoreMediaIO Camera Extension。6.3） | OBS なしで、Zoom・Google Meet（Chrome / Safari）・FaceTime・Photo Booth・QuickTime のカメラの一覧に「Mado」が出て、選ぶとライブ映像が映る。設定ウィンドウ「この PC」で入れる・外すができ、状態（入っていない・許可待ち・使える・使用中・使えない）が出る（2026-12-01 着手。System Extension と App Groups は了承済み） |
+| 6.5 | ペアリングと暗号化 (4.1) | Wi-Fi の初回は 6 桁、2 回目から自動。有線で一度つないだ PC は 6 桁なしで Wi-Fi でもつながる。鍵の無い PC には何も送らない。削除するとつながらない。暗号化ありの Wi-Fi 録画で欠け・発熱の悪化がない。フェーズ 7 (複数の iPhone) より先 |
 
 ## 11. やらないこと（今は）
 
-- 複数台の iPhone の同時接続、インターネット越しの公開（認証なし）、Android 版、120fps・高画質モード。
+- 複数台の iPhone の同時接続、インターネット越しの公開、Android 版、120fps・高画質モード。
 
 ## 12. Apple Developer Program（有料）での署名
 
@@ -628,7 +705,7 @@ JSON メッセージ:
 
 - 2026-12-06 に 1.0 を App Store で公開（App ID 6842335041、https://apps.apple.com/jp/app/id6842335041）。サイトの紹介ページとダウンロードページに Apple 公式の App Store バッジ（`site/mado/img/appstore-badge-{ja,en}-{black,white}.svg`、画像は変えない）を置き、iPhone の Safari 向けに `apple-itunes-app` の meta を入れる。
 - iPhone アプリ（Mado クライアント）を App Store で無料配信する（2026-11-30 決定）。PC アプリ（Mado サーバー）は App Store ではなく、サイト（`https://mado.yam.im/download/`）から .dmg で配る（6.1・6.2）。
-- 輸出コンプライアンス: 暗号化なし。`ios/Mado/Info.plist` に `ITSAppUsesNonExemptEncryption` = NO（iPhone ⇄ PC は暗号化しない WebSocket（ws、8765）だけで、HTTPS も独自の暗号も使わない）。通信を TLS にするなど暗号を足したら見直す。
+- 輸出コンプライアンス: `ios/Mado/Info.plist` に `ITSAppUsesNonExemptEncryption` = NO。使う暗号は Apple の OS に入っているもの（CryptoKit。4.1）だけで、Apple の表では書類が不要（[Apple の説明](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)）。App Store Connect で聞かれたら「標準の暗号を使う・OS 内のものに限る」で答える。最終判断は提出者。米国への年次の自己申告が別に要る場合があると Apple は書いている。
 - App のプライバシー: 「データの収集なし」（映像・音声・端末名は利用者自身の PC にだけ送るので、Apple の言う「収集」にあたらない）。プライバシーマニフェストは `ios/Mado/PrivacyInfo.xcprivacy`（トラッキングなし・収集するデータなし。Required Reason API は UserDefaults = CA92.1、空き容量 = E174.1（空き 2 GB を切ったら録画を止める。3.2）、起動からの時間 = 35F9.1（`CACurrentMediaTime` で経過時間を測る。念のため））。Required Reason API を新しく使ったら追記する。`Mado/` の中にあるので XcodeGen が Copy Bundle Resources に入れる。
 - 外部 SDK・解析・広告を入れない（入れると App のプライバシーの回答が変わる）。サイトの解析（site/README.md）はページだけで、アプリには入れない。
 - App Store Connect の URL: サポート `https://mado.yam.im/#support`、プライバシーポリシー `https://mado.yam.im/#privacy`。問い合わせ先は `mado@yam.im`。

@@ -13,7 +13,9 @@ final class AppModel: ObservableObject {
     @Published var viaUSB = false
     @Published var settings = RecSettings.load()
     @Published var actual = CameraActual()
-    @Published var recStartedAt: Date?
+    @Published var recStartedAt: Date? {
+        didSet { server.setRecording(recStartedAt != nil); updatePairingAllowed() }
+    }
     @Published var pendingBytes: Int64 = 0
     /// 撮影画面のカード (空き容量など)。出すときは showNotice を通す (知らせるだけのものは数秒で消す)
     @Published var notice: String? {
@@ -26,6 +28,14 @@ final class AppModel: ObservableObject {
     @Published var wifiAddress: String?
     @Published var listenerError: String?
     @Published var showSettings = false
+    /// ペアリング中に出す 6 桁 (SPEC 4.1)。接続待ちの画面だけ
+    @Published var pairing: PairPrompt?
+    /// 保存した PC (設定の一覧) と、今つながっている PC の ID
+    @Published var savedPCs: [SavedPC] = []
+    @Published var connectedPC: String?
+    /// 前の版の PC が Wi-Fi でつなごうとしている (接続待ちの画面に出す)
+    @Published var oldPC = false
+    private var oldPCTask: Task<Void, Never>?
     @Published var now = Date()
     /// PC にプレビューを送っているか (撮影画面の「PC表示 720p」)
     @Published var previewActive = false
@@ -81,9 +91,11 @@ final class AppModel: ObservableObject {
     @Published var serverVersion: String?
 
     init() {
+        // Keychain はアプリを消しても残る。installId が無い = 入れてから初めての起動なら、鍵を消してから始める (SPEC 4.1)
+        let store = KeychainPairs(freshInstall: UserDefaults.standard.string(forKey: "installId") == nil)
         outbox = Outbox()
         camera = CameraController(outbox: outbox)
-        server = CameraServer(outbox: outbox)
+        server = CameraServer(outbox: outbox, store: store)
         pendingBytes = outbox.pendingBytes
 
         camera.onActual = { [weak self] a in self?.actualChanged(a) }
@@ -99,7 +111,8 @@ final class AppModel: ObservableObject {
             self.connected = c
             self.configSynced = false
             if !c { self.serverVersion = nil }
-            if c { self.lastError = nil; self.previewWanted = true }
+            if c { self.lastError = nil; self.previewWanted = true; self.oldPC = false }
+            self.updatePairingAllowed()
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
             self.undimIfWaiting()
         }
@@ -114,6 +127,19 @@ final class AppModel: ObservableObject {
         }
         server.onPreviewChannel = { [weak self] on in self?.previewChannel = on; self?.updatePreview() }
         server.onMessage = { [weak self] m in self?.handle(m) }
+        server.onPairing = { [weak self] p in
+            guard let self else { return }
+            // 設定や使い方を開いていても数字が見えるように閉じる
+            if p != nil { self.showSettings = false; self.showGuide = false }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { self.pairing = p }
+        }
+        server.onSaved = { [weak self] list, connected in
+            self?.savedPCs = list.sorted { $0.lastUsed > $1.lastUsed }
+            self?.connectedPC = connected
+        }
+        server.onNewPC = { [weak self] name in self?.showNotice(String(localized: "「\(name)」を保存しました"), autoHide: true) }
+        server.onOldPC = { [weak self] in self?.showOldPC() }
+        server.loadSaved()
         server.onListenerError = { [weak self] e in self?.listenerError = e }
         // プレビュー: エンコード → 送信。送信側で捨てたら次はキーフレーム
         let encoder = camera.preview
@@ -143,7 +169,7 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|guide|camera|settings で、その画面を直接出す。
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|settings で、その画面を直接出す。
     /// 言語は -AppleLanguages "(en)" で変えられる
     private func debugScreen() -> Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -154,6 +180,7 @@ final class AppModel: ObservableObject {
         case "denied": phase = .denied
         case "connect": enterMain()
         case "connect-settings": enterMain(); showSettings = true
+        case "pairing": enterMain(); pairing = PairPrompt(pcName: "MacBook Pro", code: "482913")
         case "guide": enterMain(); showGuide = true
         case "camera": debugCamera = true; enterMain()
         case "settings": debugCamera = true; enterMain(); showSettings = true
@@ -205,6 +232,7 @@ final class AppModel: ObservableObject {
         if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { settings.audio = false }
         UIApplication.shared.isIdleTimerDisabled = true
         applyCamera()
+        updatePairingAllowed()
         server.start()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-madoDumpFormats") { camera.dumpFormats() }
@@ -213,6 +241,27 @@ final class AppModel: ObservableObject {
         wifiAddress = DeviceInfo.wifiAddress
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
+        }
+    }
+
+    // MARK: ペアリング (SPEC 4.1)
+
+    /// 数字を出してよいのは、接続待ちの画面を見ているあいだだけ
+    private func updatePairingAllowed() {
+        server.setPairingAllowed(phase == .main && started && !showsCamera && !inBackground)
+    }
+    private var inBackground = false
+
+    func cancelPairing() { server.cancelPairing() }
+    func forgetPC(_ pcId: String) { server.forget(pcId: pcId) }
+
+    /// 前の版の PC は 2 秒ごとに試してくるので、来なくなって 10 秒で消す
+    private func showOldPC() {
+        oldPC = true
+        oldPCTask?.cancel()
+        oldPCTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.oldPC = false }
         }
     }
 
@@ -240,6 +289,7 @@ final class AppModel: ObservableObject {
         now = Date()
         pendingBytes = outbox.pendingBytes
         undimIfWaiting()
+        updatePairingAllowed()
         previewActive = server.previewStats.fps > 0
         if !connected { wifiAddress = DeviceInfo.wifiAddress }
         if isRecording, DeviceInfo.freeBytes < Self.minFreeBytes {
@@ -536,11 +586,15 @@ final class AppModel: ObservableObject {
     func scenePhaseChanged(_ p: ScenePhase) {
         switch p {
         case .background:
+            inBackground = true
+            updatePairingAllowed()
             outbox.spillAll()   // 落とされても tmp から続きを送れるように
             if dimmed { UIScreen.main.brightness = savedBrightness }
             // バックグラウンドでは iOS がハードウェアエンコーダーを無効にする。ライブ映像のエンコーダーは戻ったら作り直す (SPEC 3.4)
             camera.preview.reset()
         case .active:
+            inBackground = false
+            updatePairingAllowed()
             if phase == .denied || phase == .permission { routeByPermission() }
             camera.preview.requestKeyframe()
             if dimmed { UIScreen.main.brightness = 0 }

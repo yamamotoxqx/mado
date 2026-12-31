@@ -9,6 +9,7 @@
     "test:usbmux": "node test/usbmux-sim.js",
     "test:http": "node test/http-sim.js",
     "test:mdns": "node test/mdns-sim.js",
+    "test:pairing": "node test/pairing-sim.js",
     "test:noise": "node test/noise.js",
     "test:strings": "node test/strings-check.js"
   },

@@ -65,8 +65,9 @@ final class Outbox {
     /// 送るものが増えたとき (どのスレッドからでも呼ばれる)
     var onChange: (() -> Void)?
 
-    init() {
-        root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true).appendingPathComponent("outbox", isDirectory: true)
+    /// dir は outbox を置くフォルダ (アプリでは tmp)
+    init(dir: String = NSTemporaryDirectory()) {
+        root = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("outbox", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         restore()
     }

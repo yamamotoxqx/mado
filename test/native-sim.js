@@ -20,6 +20,7 @@ const net = require('net');
 const { WebSocketServer, WebSocket } = require('ws');
 const { plistEncode, plistDecode } = require('../usbmux');
 const fmp4 = require('../fmp4');
+const fakePhone = require('./fake-phone');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 18765;
@@ -124,6 +125,8 @@ function frame(kind, header, payload) {
 }
 
 // ---------------------------------------------------------------- 偽 iPhone
+// Wi-Fi は鍵で暗号化した接続 (SPEC 4.1)。鍵は最初から保存してあることにする (ペアリングは test/pairing-sim.js)
+const PHONE = { id: 'fake-iphone', name: 'Test iPhone', keys: new Map() };
 let wss = null;
 let phone = null;               // 今の main 接続
 let pvSock = null;              // 今の preview 接続
@@ -146,7 +149,7 @@ function onPhoneConnection(ws) {
   });
 }
 // 偽 iPhone の待ち受けを開く・閉じる (閉じているあいだはサーバーからつながらない = iPhone のアプリを閉じた)
-function listenPhone() { wss = new WebSocketServer({ port: PORT }); wss.on('connection', onPhoneConnection); }
+function listenPhone() { wss = new WebSocketServer({ port: PORT }); wss.on('connection', ws => fakePhone.accept(ws, PHONE, onPhoneConnection)); }
 function closePhone() {
   for (const c of wss.clients) c.terminate();
   return new Promise(r => wss.close(r));
@@ -309,6 +312,7 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     deviceId: 'browser-camera-id', facing: 'environment', previewMode: 'webrtc', previewBitrate: 1.5, previewFps: 30, jpegQuality: 0.6,
     codec: 'auto', webcam: '540p30', stabilization: 'off',
   }));
+  fs.writeFileSync(path.join(DATA_DIR, 'native.json'), JSON.stringify({ target: '', known: [fakePhone.savedEntry(PHONE, { lastIp: '127.0.0.1' })] }));
   startServer();
 
   console.log('\n[1] 接続と hello / config');

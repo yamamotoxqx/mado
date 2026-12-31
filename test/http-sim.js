@@ -106,6 +106,9 @@ function wsCode(headers = {}) {
   const refused = await closedPort();
 
   console.log('\n[1] 同じ PC から IP アドレスで開いたら localhost へ (PC アプリでないとき)');
+  // 自動でつなぐのは鍵を保存した iPhone だけ (SPEC 4.1)
+  fs.mkdirSync(path.join(WORK, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(WORK, 'data', 'native.json'), JSON.stringify({ target: '', known: [{ id: 'x', name: 'x', pair: 'x', key: Buffer.alloc(32, 1).toString('base64'), lastUsed: 1, lastIp: '127.0.0.1' }] }));
   await startServer({ NATIVE_CAMERA: `127.0.0.1:${refused}` });
   let r = await get('127.0.0.1', '/viewer?iphone=10.0.0.9', { headers: { Host: '127.0.0.1:' + HTTP_PORT } });
   ok(r.status === 200, `Host が 127.0.0.1 ならそのまま (${r.status})`);

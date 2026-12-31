@@ -2,8 +2,8 @@
 // Wi-Fi の iPhone を mDNS で見つける仕組みのテスト (SPEC 5)。iPhone もマルチキャストも使わない。
 //   npm run test:mdns
 // 偽の mDNS 応答 (このプロセスの UDP) と偽の iPhone (WebSocket) を立て、サーバーの問い合わせ先を MDNS_ADDRESS で向ける。
-// 確認: 見つける / 初めての iPhone は自動でつながない / 「つなぐ」でつながり ID を覚える /
-//       覚えている iPhone は見つけたら自動でつなぐ / 応答が来なくなったら一覧から消える / mDNS の形の読み書き
+// 確認: 見つける / 初めての iPhone は自動でつながない / 「つなぐ」と 6 桁でつながり鍵を保存する /
+//       保存した iPhone は見つけたら自動でつなぐ / 応答が来なくなったら一覧から消える / mDNS の形の読み書き
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +12,7 @@ const dgram = require('dgram');
 const { spawn } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 const mdns = require('../mdns');
+const fakePhone = require('./fake-phone');
 
 const ROOT = path.join(__dirname, '..');
 const HTTP_PORT = 18082;
@@ -32,8 +33,8 @@ async function until(fn, ms = 4000) {
 function fakeIphone(id) {
   return new Promise(resolve => {
     const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
-    const st = { wss, port: 0, mainConnects: 0, main: null };
-    wss.on('connection', ws => {
+    const st = { wss, port: 0, mainConnects: 0, main: null, connects: 0, id, name: id, keys: new Map(), code: () => '012345' };
+    wss.on('connection', raw => { st.connects++; fakePhone.accept(raw, st, ws => {
       ws.on('message', d => {
         let m; try { m = JSON.parse(d); } catch { return; }
         if (m.type === 'channel' && m.name === 'main') {
@@ -42,7 +43,7 @@ function fakeIphone(id) {
           ws.send(JSON.stringify({ type: 'status', recording: null, pendingBytes: 0, transport: 'wifi' }));
         }
       });
-    });
+    }); });
     wss.on('listening', () => { st.port = wss.address().port; resolve(st); });
   });
 }
@@ -124,18 +125,20 @@ function viewer() {
   ok(!!found, `見つかった一覧に出る (${found && `${found.name} ${found.ip}:${found.port}`})`);
   ok(found && found.id === 'id-aaaa' && found.name === '書斎の iPhone' && found.known === false, 'ID・名前が TXT から読め、known: false');
   await sleep(1500);
-  ok(A.mainConnects === 0 && !v.last.native.connected, '初めての iPhone には自動でつながない');
+  ok(A.connects === 0 && !v.last.native.connected, '初めての iPhone には自動でつながない');
 
-  console.log('\n[2] 「つなぐ」(native-connect) でつながり、ID を覚える');
+  console.log('\n[2] 「つなぐ」(native-connect) → 6 桁でつながり、鍵を保存する');
   v.ws.send(JSON.stringify({ type: 'native-connect', target: found.target }));
+  ok(!!await until(() => v.last.native.pairing && v.last.native.pairing.stage === 'code'), '数字の入力待ちになる');
+  v.ws.send(JSON.stringify({ type: 'pair-code', code: '012345' }));
   ok(!!await until(() => v.last && v.last.native.connected), 'つながる');
-  const saved = await until(() => { try { const j = JSON.parse(fs.readFileSync(path.join(DATA, 'native.json'), 'utf8')); return (j.known || []).find(k => k.id === 'id-aaaa'); } catch { return null; } });
-  ok(!!saved, `data/native.json に覚える (${saved && JSON.stringify(saved)})`);
+  const saved = await until(() => { try { const j = JSON.parse(fs.readFileSync(path.join(DATA, 'native.json'), 'utf8')); return (j.known || []).find(k => k.id === 'id-aaaa' && k.key); } catch { return null; } });
+  ok(!!saved, `data/native.json に保存する (${saved && saved.name})`);
   ok(!!await until(() => v.last && v.last.native.found[0] && v.last.native.found[0].known), '一覧で known: true になる');
   v.close();
   await stopServer();
 
-  console.log('\n[3] 覚えている iPhone は、見つけたら自動でつなぐ (接続先の IP が空でも)');
+  console.log('\n[3] 保存した iPhone は、見つけたら自動でつなぐ (接続先の IP が空でも)');
   const j = JSON.parse(fs.readFileSync(path.join(DATA, 'native.json'), 'utf8'));
   j.target = ''; fs.writeFileSync(path.join(DATA, 'native.json'), JSON.stringify(j));
   const before = A.mainConnects;
@@ -150,11 +153,11 @@ function viewer() {
   resp.devices.push({ instance: 'iPhone-B', id: 'id-bbbb', name: 'ほかの人の iPhone', port: B.port });
   const fb = await until(() => v2.last && v2.last.native.found.find(d => d.id === 'id-bbbb'));
   ok(!!fb && fb.known === false, '2 台目も一覧に出る (known: false)');
-  // 覚えている方を切ってもう一度: B ではなく A につなぎ直す
+  // 保存した方を切ってもう一度: B ではなく A につなぎ直す
   A.main.terminate();
   await sleep(1500);
-  ok(B.mainConnects === 0, '切れたあとも、初めての iPhone にはつながない');
-  ok(!!await until(() => v2.last && v2.last.native.connected, 5000), '覚えている iPhone につなぎ直す');
+  ok(B.connects === 0, '切れたあとも、初めての iPhone にはつながない');
+  ok(!!await until(() => v2.last && v2.last.native.connected, 5000), '保存した iPhone につなぎ直す');
 
   console.log('\n[5] 応答が来なくなったら一覧から消える');
   resp.answer = false;
