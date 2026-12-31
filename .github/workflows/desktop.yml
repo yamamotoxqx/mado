@@ -85,6 +85,13 @@ jobs:
           MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
         run: desktop/scripts/pack-msix.ps1
 
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: mado-windows-msix
+          path: desktop/build/msix-out/*.msix
+          if-no-files-found: error
+
       # 使い捨ての証明書で署名した写しを、このランナーに入れてみる (写しと証明書は上げない)
       - name: MSIX を入れてみる
         if: runner.os == 'Windows'
@@ -101,13 +108,6 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: desktop/scripts/test-msix.ps1 -Step launch
-
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: mado-windows-msix
-          path: desktop/build/msix-out/*.msix
-          if-no-files-found: error
 
   # 集めて固定の名前のコピーを作る (毎回動かし、手順を確かめられるようにする)。
   # v* のタグのときだけ: 下書きのリリース (ベータなので prerelease) に置く。公開は GitHub の画面で手で行う

@@ -60,6 +60,7 @@ const seaConfig = path.join(OUT, 'sea-config.json');
 fs.writeFileSync(seaConfig, JSON.stringify({
   main: bundle,
   output: seaOut,
+  ...(process.platform === 'win32' ? { executable: unsignedCopy(nodeBin) } : {}),
   disableExperimentalSEAWarning: true,
   useCodeCache: false,
   useSnapshot: false,
@@ -84,6 +85,20 @@ fs.copyFileSync(seaOut, dest);
 fs.chmodSync(dest, 0o755);
 const mb = (fs.statSync(dest).size / 1048576).toFixed(0);
 console.log(`単体実行ファイル: ${path.relative(DESKTOP, dest)} (Node ${ver}, ${mb} MB)`);
+
+// 公式の node.exe の署名を外した写し。署名したまま埋め込むと、署名の位置の情報だけが古く残って PE として壊れ、
+// MSIX の署名 (中の exe も 1 つずつ調べる) が 0x800700C1 で失敗する
+function unsignedCopy(src) {
+  let b = fs.readFileSync(src);
+  const opt = b.readUInt32LE(0x3c) + 24;
+  const sec = opt + (b.readUInt16LE(opt) === 0x20b ? 112 : 96) + 4 * 8;   // データディレクトリの 4 番 (証明書)
+  const at = b.readUInt32LE(sec), len = b.readUInt32LE(sec + 4);
+  if (at && at + len !== b.length) throw new Error('node.exe の署名が末尾にありません');
+  if (at) { b.fill(0, sec, sec + 8); b.writeUInt32LE(0, opt + 64); b = b.subarray(0, at); }   // チェックサムも消す (無しの意味の 0)
+  const dest = path.join(OUT, 'node-unsigned.exe');
+  fs.writeFileSync(dest, b);
+  return dest;
+}
 
 // nodejs.org の公式ビルドを取ってきて、SHASUMS256.txt で確かめる (一度取れば build/node/ を使い回す)
 async function officialNode() {
