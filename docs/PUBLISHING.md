@@ -1,6 +1,6 @@
 # リポジトリを公開する前に確かめること
 
-公開 (GitHub の Public 化) と MIT License での配布の前に、次を確かめる。**履歴の書き換えや公開はまだしない** (これは手順のメモ)。
+2026-12-05 に公開した (GitHub の Public・MIT License)。公開の前に確かめたことの記録。1 は、公開したあとも、新しいファイルを足すときに確かめる。
 
 ## 1. 秘密や個人の情報が履歴に入っていないか
 
@@ -31,7 +31,7 @@
 - README に英語があるか。冒頭に英語の説明・インストール (mado.yam.im/download/)・ライセンスの一行がある (2026-12-03)。ほかは日本語。
 - `LICENSE` (MIT、Copyright (c) 2026 yamamotoxqx) があり、README の最後にライセンスの一行があること。
 
-## 3. 公開したら
+## 3. 公開したら (済み)
 
 - `public/links.js`・`ios/Mado/Util/Links.swift`・`desktop/src-tauri/src/main.rs` の `mod links` の `repoPublic` / `REPO_PUBLIC` を true にする (設定の足元に GitHub のリンクが出て、「MIT License」が LICENSE へのリンクになる)。`npm run test:strings` で 3 か所が同じか確かめる。
-- Releases に Mac 版を置く (`docs/RELEASING.md`)。使い方の「ダウンロードリンクを送る」(`Links.download`) は `https://mado.yam.im/download/` で、そのページの Mac のボタンが Releases の最新の `Mado-mac.dmg` を指す (非公開のあいだはほかの人には 404。`READY.mac` は公開してから true。`site/README.md`)。
+- Releases に Mac 版を置く (`docs/RELEASING.md`)。使い方の「ダウンロードリンクを送る」(`Links.download`) は `https://mado.yam.im/download/` で、そのページの Mac のボタンが Releases の最新の `Mado-mac.dmg` を指す (`site/README.md`)。

@@ -21,8 +21,8 @@ Mado の紹介ページ (静的ファイルのみ。ビルド不要。フォン�
 
 | 名前 | 意味 | いつ変える |
 | --- | --- | --- |
-| `READY` (`{ mac, windows, linux }`) | false のあいだはボタンを「準備中」(押せない) にする | その OS のファイルが入った正式の Release を出し、**リポジトリを公開してから** true (非公開のあいだは Releases がほかの人には 404) |
-| `REPO_PUBLIC` | true で足元に GitHub (ソース) のリンク、MIT License を LICENSE へのリンクに。ダウンロードページに「ほかの版 (リリースの一覧)」 | リポジトリを Public にしたとき |
+| `READY` (`{ mac, windows, linux }`) | false のあいだはボタンを「準備中」(押せない) にする | その OS のファイルが入った正式の Release を出したとき true (今は全部 true) |
+| `REPO_PUBLIC` | true で足元に GitHub (ソース) のリンク、MIT License を LICENSE へのリンクに。ダウンロードページに「ほかの版 (リリースの一覧)」 | リポジトリを Public にしたとき (2026-12-05 に true) |
 | `VERSION` | 例 `'1.0.0'`。足元とダウンロードページに版を出す。空なら出さない | Release を出したとき |
 
 JS が無いときは `READY` が効かず、ボタンは押せる (ふつうのリンク) まま出る。
@@ -65,7 +65,7 @@ JS が無いときは `READY` が効かず、ボタンは押せる (ふつうの
 
 ## GitHub Pages で出す
 
-`.github/workflows/pages.yml` が main の `site/mado/` を Pages に出す (リポジトリは非公開でも公開でも可。非公開のときは GitHub Pro が要り、ソースは非公開のままページだけ公開される)。
+`.github/workflows/pages.yml` が main の `site/mado/` を Pages に出す 。
 
 1. Settings > Pages: Source = **GitHub Actions**、Custom domain = `mado.yam.im`
 2. yam.im の DNS: `mado` の CNAME を `yamamotoxqx.github.io` に

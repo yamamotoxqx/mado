@@ -76,13 +76,13 @@ iPhone のカメラを、次の 2 つに同時に使う。
   - 動かし方: ボタンはなめらかに（下の「レンズ切り替えのなめらか化」と同じ動き）、指とホイールはすぐ、長押しは 2 倍になるのに約 3 秒（`ZoomMath.secondsPerDouble`）。
   - 止まって 0.5 秒たったら設定に保存し、PC に `config` を 1 回送る。アプリを開き直しても、つなぎ直しても同じ倍率。
 - **レンズの切り替えで録画を分けない**（純正カメラと同じくシームレスに。フェーズ 2 で決定）:
-  - 背面のレンズ同士は、自動切替カメラ（`builtInTripleCamera` > `builtInDualWideCamera` > `builtInDualCamera`）を 1 台として使い、`videoZoomFactor` だけを変える。倍率は `virtualDeviceSwitchOverVideoZoomFactors` から決める（DualWide なら 超広角 = 1.0、広角 = 2.0。表示は広角を 1× として 0.5× / 1× / 2× など）。入力もフォーマットも変わらないので、同じファイルのまま続く。
-  - `setPrimaryConstituentDeviceSwitchingBehavior(.restricted, [])` で、レンズは倍率だけで替わる（明るさ・距離による勝手な切り替えをしない）。前の版の「自動切替」（`back-auto`）は、iPhone・PC とも `back-wide` に読み替える。
-  - 自動切替カメラで要求した形式が使えず、単体レンズなら使えるときは単体レンズを使う（下の iPhone 11 の 4K60）。このときのレンズ切り替えは入力の差し替えになり、映像が一瞬止まるが、形式が同じなのでファイルは同じまま続く。
+  - 背面のレンズ同士は、仮想カメラ（レンズをまとめた 1 台。`builtInTripleCamera` > `builtInDualWideCamera` > `builtInDualCamera`）を 1 台として使い、`videoZoomFactor` だけを変える。倍率は `virtualDeviceSwitchOverVideoZoomFactors` から決める（DualWide なら 超広角 = 1.0、広角 = 2.0。表示は広角を 1× として 0.5× / 1× / 2× など）。入力もフォーマットも変わらないので、同じファイルのまま続く。
+  - `setPrimaryConstituentDeviceSwitchingBehavior(.restricted, [])` で、レンズは倍率だけで替わる（明るさ・距離による勝手な切り替えをしない）。前の版の「自動」（`back-auto`）は、iPhone・PC とも `back-wide` に読み替える。
+  - 仮想カメラで要求した形式が使えず、単体レンズなら使えるときは単体レンズを使う（下の iPhone 11 の 4K60）。このときのレンズ切り替えは入力の差し替えになり、映像が一瞬止まるが、形式が同じなのでファイルは同じまま続く。
   - **レンズ切り替えのなめらか化（フェーズ 2b）**: 背面レンズ同士（超広角⇄広角、Pro は望遠も）の切り替えは、`videoZoomFactor` を一気に変えず、`CADisplayLink` で毎フレーム更新して **easeInOutCubic**（最初ゆっくり・途中で加速・最後はすっと止まる。純正カメラの 0.5×⇄1× に近い「ビュン」）で補間する（`ramp(toVideoZoomFactor:withRate:)` は一定速度なので使わない）。倍率は対数で補間する。時間とカーブは `LensZoom`（`CameraController.swift`）の定数: 0.5×⇄1×（1 段）で `duration` = 0.35 秒、距離に比例して `minDuration` 0.15〜`maxDuration` 0.6 秒。iPhone と PC のどちらから切り替えても同じ動き（どちらも `config.deviceId` → `configure` を通る）。ズーム中もフレームは途切れず、録画も同じファイルで続き、プレビューにも同じ動きで映る。動いている途中で別のレンズ（逆方向を含む）が選ばれたら、今の倍率から新しい目標へそのまま折り返す。ズームが着いたあとに 35mm 換算の焦点距離を更新する。設定 `config.lensSwitch`（`smooth` / `instant`、既定 `smooth`。iPhone の設定にだけ置く。録画中も変更可）が `instant` なら一気に変える。**前面⇄背面と、単体レンズに切り替わる場合（iPhone 11 の 4K60 など。入力の差し替え）は対象外**。
   - 前面⇄背面は入力を差し替える。解像度・fps が同じなら同じファイルで続ける（切り替え中の短い空白は可。音声は途切れない）。
   - part を分けるのは、届いたフレームの寸法か fps が今のファイルと違うときだけ（解像度・fps・形式を変えたとき、または切り替え先で同じ形式が使えないとき）。
-  - **iPhone 11 の実測（2026-11-29、フォーマット一覧と切り替えの確認）**: 自動切替カメラ（DualWide）の 16:9 は **4K は 30fps まで**（4K60 なし）。4K30 では超広角⇄広角がズームだけで切り替わる（実際のレンズ `activePrimaryConstituent` も切り替わることを確認）。単体の超広角・広角・前面はどれも 4K60 がある。→ 4K60 では単体レンズを使い、レンズ切り替えは一瞬止まる（同じファイル）。それ以外の組み合わせ（1080p60 など）は自動切替カメラでシームレス。
+  - **iPhone 11 の実測（2026-11-29、フォーマット一覧と切り替えの確認）**: 仮想カメラ（DualWide）の 16:9 は **4K は 30fps まで**（4K60 なし）。4K30 では超広角⇄広角がズームだけで切り替わる（実際のレンズ `activePrimaryConstituent` も切り替わることを確認）。単体の超広角・広角・前面はどれも 4K60 がある。→ 4K60 では単体レンズを使い、レンズ切り替えは一瞬止まる（同じファイル）。それ以外の組み合わせ（1080p60 など）は仮想カメラでシームレス。
 - 選んだカメラの `formats` から、要求した解像度と fps を満たすものを `activeFormat` に設定し、`activeVideoMin/MaxFrameDuration` で fps を固定する。満たせない場合は一番近いもの（縦横比 16:9 を守り、fps より解像度を優先。例 4K60 が無ければ 4K30）にして、実際の値を状態として返す。同じフォーマットなら設定し直さない（映像が一瞬止まるため）。
 - **解像度は 720p / 1080p / 4K、fps は 24 / 30 / 60**。120fps と高画質モードは入れない（2026-11-28 決定）。
 - **手ぶれ補正は既定で「オフ」**（画角が狭くなるのを避けるため）。設定で off / standard / cinematic を選べる。
@@ -130,11 +130,11 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - `VTCompressionSession` で H.264 をリアルタイムエンコードする（RealTime=true、AllowFrameReordering=false、キーフレーム間隔 1〜2 秒）。
 - 呼び名は「ライブ映像」（PC の画面・Mac のカメラ「Mado」（6.3）・OBS に出す映像）。行き先は 3 つとも同じ映像（同じ画質）で、Mac のカメラから画質は変えない。解像度・fps・ビットレートは録画と別に設定する。縮小は `VTPixelTransferSession`。画質は `config.webcam`: `720p30`（3Mbps）/ `720p60`（4Mbps）/ `1080p30`（6Mbps）/ `1080p60`（10Mbps、既定。USB の標準）/ `4k30`（20Mbps）。括弧は自動のビットレート。ビットレートは `config.liveBitrate`（Mbps。`0` = 自動、`2` / `4` / `6` / `10` / `20`。録画中も変えられる）。縦横比はカメラのまま、短い辺（720 / 1080 / 2160）を合わせる。fps はカメラのフレームを間引いて合わせる。**録画していないあいだはライブ映像に合わせてカメラの fps・解像度を上げる。録画中は上げない**（録画中のライブ映像は録画の fps・解像度を超えない）。規則（2026-12-12、issue #33。`PreviewQuality.captureMode`・`AppModel.captureSettings`。ビューアーの `common.js` の `captureMode` / `liveCaptureMode` も同じ規則で、`npm run test:native` が全部の組み合わせで同じ答えか確かめる）:
   - 上げるのは、録画していない・PC に映像を送っている（ビューアーか Mac のカメラがある）ときだけ。基準は実際に流す画質（下の「自動で下げる」のあと）。送り始めたらすぐ上げ、送らなくなったら **10 秒たってから**戻す（ビューアーの開き直し・Mac のカメラや preview の接続のつなぎ直しのような短い途切れのたびに形式を変えないため。形式を変えると映像が一瞬止まり、レンズの切り替わる音がして露出も合わせ直しになる。`AppModel.holdLiveCamera`）。
-  - 形式を変えると `videoZoomFactor` が 1（自動切替カメラでは超広角）に戻るので、形式を変えたときはズームを動かさずにすぐ選んだレンズの倍率に合わせる（以前はなめらかなズームで戻していて、一瞬超広角に切り替わって見えた。録画の開始で形式を戻すときは最初の part にも入っていた。2026-12-12）。
+  - 形式を変えると `videoZoomFactor` が 1（仮想カメラでは超広角）に戻るので、形式を変えたときはズームを動かさずにすぐ選んだレンズの倍率に合わせる（以前はなめらかなズームで戻していて、一瞬超広角に切り替わって見えた。録画の開始で形式を戻すときは最初の part にも入っていた。2026-12-12）。
   - 録画の形式がすでに足りている（短い辺 ≥ ライブ映像の短い辺、かつ fps ≥ ライブ映像の fps）なら変えない。
   - 足りなければ、解像度はライブ映像が 4K30 なら 4K、それ以外（720p30 / 720p60 / 1080p30 / 1080p60）は **1080p**（720p のフォーマットは binning・画角が違うことがあるので使わず、1080p から縮小する）。fps はライブ映像の fps。録画が 4K でライブ映像が 1080p60 なら 1080p60（4K60 にはしない。電池・発熱）。
   - 例: 録画 1080p30 + ライブ 1080p60 → カメラ 1080p60。録画 720p30 + ライブ 720p60 → 1080p60。録画 720p30 + ライブ 1080p30 → 1080p30。録画 4K30 + ライブ 1080p60 → 1080p60。録画 1080p24 + ライブ 1080p30 → 1080p30。録画 1080p60 + ライブ 4K30 → 4K30。録画 4K60 + ライブ 1080p60 → 変えない。
-  - レンズ・手ぶれ補正などほかの値は録画の設定のまま。自動切替カメラでその形式が使えなければ単体レンズに切り替える（3.1）。保存する設定・PC に送る `config` は録画の設定のまま。高温・Wi-Fi で録画中などでライブ映像が下がれば、カメラも規則どおり戻る。
+  - レンズ・手ぶれ補正などほかの値は録画の設定のまま。仮想カメラでその形式が使えなければ単体レンズに切り替える（3.1）。保存する設定・PC に送る `config` は録画の設定のまま。高温・Wi-Fi で録画中などでライブ映像が下がれば、カメラも規則どおり戻る。
   - 以前は録画していないあいだの 4K30 だけを上げていて（2026-12-05）、ほかは「fps は増やさない」だった。既定のライブ映像は 1080p60 なので、録画を 30fps にしている人はライブ映像も 30fps になり、理由もどこにも出なかった（#33）。
 
   **録画を始めるときは先にカメラを録画の形式に戻し、その形式（寸法と fps）のフレームが届いてから最初の part を作る**（届かなければ 2 秒で始める。1080p60 → 1080p30 のように寸法が同じで fps だけ戻ることがあるので、fps はフレームの間隔で確かめる。2026-12-12）。録画の開始時刻（`status.recording.startedAt`・撮影画面の経過時間）は最初のフレームが入った時刻に合わせ直す（切り替えで 0.5 秒ほど映像が止まり、そのぶん遅れるため。part の `info.startedAt` はもともと最初のフレームの時刻）。録画を止めたら、規則どおりライブ映像のためにカメラを上げ直す。4K60 は無い。
@@ -478,7 +478,7 @@ JSON メッセージ:
   - 作り方（`build-app.mjs`）: stage に `.background/background.tiff`（`tiffutil -cathidpicheck` で 1x と 2x を 1 つに）を置き、書き込める UDRW の `.dmg` を `hdiutil attach` して、`osascript` で Finder に並びと背景を書かせる（`.DS_Store`）→ `hdiutil detach` → UDZO に変換。Finder の操作は初回に macOS の許可（オートメーション）が要る。失敗したとき、配る版は止め、開発用は警告して無地の `.dmg` で続ける。Mac のカメラを入れないビルド（tauri が `.dmg` を作る）は `tauri.conf.json` の `bundle.macOS.dmg` に同じ並び（`windowSize` はタイトルバー込みなので高さ 432。背景は 1x の png だけで、文字の大きさは指定できない）。背景を作り直すときの元は `desktop/dmg/background-source.html`（Zen Maru Gothic。フォントはリポジトリに入れない）。
 - 公証した Mac 版は、ダウンロードして開いても「開発元を確認できません」が出ない（ダブルクリックで開ける。Mac のカメラも入れられる）。
 - **ダウンロードの経路**: アプリ・サイトのリンクは `https://mado.yam.im/download/`（`site/mado/download/index.html`）に向け、そこは OS ごとのカードを出すふつうのページ（日英）で、Mac のボタンが `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg`（このリポジトリの Releases の最新）を指す。ページの頭の `READY.mac` が true になるまでボタンは「準備中」（`site/README.md`）。置き場所を変えるときはこのページだけ直す。Release の作り方は `docs/RELEASING.md`。
-- Windows・Linux は署名していないので、初回だけ OS の警告が出る:
+- Windows・Linux は署名していないので、初めて開くときに OS の警告が出る:
   - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。警告をなくすにはコード署名証明書が要る（着手前に相談）。
   - Linux: 警告なし（AppImage は実行権限を付ける）。
 - **Mac のカメラ（6.3）のプロファイルとエンタイトルメント**:
@@ -717,7 +717,7 @@ JSON メッセージ:
 - **バージョンの出どころは 1 つ**:
   - Mac アプリ（Mado サーバー）: `desktop/src-tauri/tauri.conf.json` の `version`（CFBundleShortVersionString）。**ビルド番号（CFBundleVersion）は git のコミット数で自動で増える**（`git rev-list --count HEAD`。2026-12-03）。`build-app.mjs` が数えて、`tauri build --config` で Info.plist の CFBundleVersion に入れ、同じ値を `MADO_BUILD_NUMBER` で build.rs に渡す（メニューの「Mado について」・サーバーの `MADO_BUILD`・設定の足元に出る番号）。git が無いときは `bundle.macOS.bundleVersion`（"1"）。サーバーは PC アプリから `MADO_VERSION` / `MADO_BUILD` で受け取る（`npm start` のときは tauri.conf.json と git を読む）。`/api/info` と `server` メッセージの `version` / `build`。Mac のカメラ（拡張）の CFBundleVersion は別（2026-01-01 からの分。6.3）。
   - iPhone（Mado クライアント）: `CFBundleShortVersionString` と `CFBundleVersion`（`ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`）。
-  - 今の値: Mac は 1.0.0 (コミット数)、iPhone は 1.0.0 (1)。
+  - 今の値: Mac は 1.1.0 (コミット数)、iPhone は 1.1.0（`ios/project.yml`）。Windows のストア版は 1.1.0.0（6.1）。
 
 ### 9.3 フィードバック（2026-12-02）
 - iPhone・Mac アプリ・ブラウザーの設定から「フィードバックを送る」で Google フォームを開く。フォームの ID と項目の番号は 3 か所に同じ値で置く: `public/links.js`（`feedbackForm`・`feedbackEntries`）、`ios/Mado/Util/Links.swift`、`desktop/src-tauri/src/main.rs` の `mod links`（`npm run test:strings` が同じか確かめる）。**空のあいだは「フィードバックを送る」を出さない**（2026-12-03 にフォームの値を入れた。今は出る）。
@@ -762,7 +762,7 @@ JSON メッセージ:
 - 無料時代の制限（自作アプリ 3 つまで、App ID は 7 日に 10 個まで）はなくなった。それでも Bundle ID は一度決めたら変えない。
 - iPhone アプリの機能（カメラ・マイク・ローカルネットワーク・Bonjour・WebSocket）は Capabilities なしで動く。
 - **使っているエンタイトルメント**（2026-12-01 から。Mac アプリだけ。6.2・6.3）: System Extension（`com.apple.developer.system-extension.install`、PC アプリ）と App Groups（`<Team ID>.im.yam.mado.desktop`、PC アプリと Mac のカメラ）、拡張の App Sandbox・`network.client`。Push、iCloud、Network Extension などはほかには使わない。新しく足すときは着手前に相談する。
-- 初回だけ: iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオン、Xcode に Apple ID でサインインして Team を選ぶ、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼する。
+- 開発を始めるとき: iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオン、Xcode に Apple ID でサインインして Team を選ぶ、iPhone の「設定 → 一般 → VPN とデバイス管理」で開発元を信頼する。
 - 有料登録で可能になること: Mac のカメラ（4b。着手済み）、PC アプリの Developer ID 署名と公証（6.2。2026-12-02 に決めて着手済み。配る版は `npm run release`）、TestFlight / App Store 配布（iPhone アプリ。2026-11-30 に決定。13 章）。
 - 証明書: 開発用は Apple Development、配る Mac アプリは Developer ID Application（キーチェーンに入れる。証明書・鍵・プロファイルは Git に入れない）。公証の資格情報は notarytool のキーチェーンプロファイル（6.2）。
 - プロファイルが無料時代のまま残って有効期限が 7 日のときは、`~/Library/Developer/Xcode/UserData/Provisioning Profiles/` の該当ファイルを退避してから `-allowProvisioningUpdates` でビルドし直すと作り直される。
