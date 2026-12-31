@@ -29,7 +29,8 @@
   </Resources>
 
   <Applications>
-    <Application Id="Mado" Executable="Mado.exe" EntryPoint="Windows.FullTrustApplication">
+    <!-- SupportsMultipleInstances はコンソールの別名 (mado.exe) に要る。画面のアプリが 2 つ開かないのは main.rs の single-instance -->
+    <Application Id="Mado" Executable="Mado.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements DisplayName="Mado" Description="iPhone を PC のカメラに"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
