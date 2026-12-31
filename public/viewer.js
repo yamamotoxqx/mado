@@ -312,6 +312,7 @@ function renderClean() {
   $('stage').classList.toggle('blur', isBlurred() && !sb);
   if (sb) pv.classList.add('hidden');
   $('standby').classList.toggle('hidden', sb !== 'image');
+  $('standbyMark').classList.toggle('hidden', sb !== 'mark');
   // グリーンバックは、OBS の中なら透明にする (後ろの映像がそのまま見える)
   document.documentElement.classList.toggle('sb-green', sb === 'green' && !window.obsstudio);
   document.documentElement.classList.toggle('sb-clear', sb === 'green' && !!window.obsstudio);
@@ -326,7 +327,7 @@ function standbyNow() {
   if (!isBlurred()) SB.since = 0; else if (!SB.since) SB.since = Date.now();
   clearTimeout(SB.timer);
   if (mode === 'image') loadStandby(S.server.standby.rev);
-  if ((mode !== 'image' && mode !== 'green') || (S.everLive && !SB.since)) return null;
+  if (!mode || (S.everLive && !SB.since)) return null;
   const left = SB.since ? SB.since + STANDBY_AFTER_MS - Date.now() : 0;
   if (left > 0) { SB.timer = setTimeout(render, left + 10); return null; }
   return mode === 'image' && !SB.ready ? null : mode;

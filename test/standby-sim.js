@@ -124,12 +124,14 @@ async function serverTests(blue) {
 }
 
 // ---------------------------------------------------------------- 2・3 で同じ流れを見る。look() → 真ん中の色
-async function flow(name, look, set, waiting) {
+const MARK = [0x5C, 0x5B, 0x59];   // マークの真ん中の点
+const isMark = x => near(x.mid, MARK, 12) && near(x.corner, INK, 4);
+async function flow(name, look, set) {
   const is = (c, ms = 3000) => until(async () => near((await look()).mid, c), ms);
   unplug(); await sleep(300);
   await set('green'); ok(await is(GREEN), `${name}: 緑`);
   await set('image'); ok(await is(BLUE), `${name}: 画像`);
-  await set('mark'); ok(await is(waiting), `${name}: マークは前と同じ (${show(await look())})`);
+  await set('mark'); ok(await until(async () => isMark(await look())), `${name}: マーク (${JSON.stringify(await look())})`);
   await set('image'); plug();
   ok(await is(RED, 15000), `${name}: つながって映像が届いたら映像 (${show(await look())})`);
   unplug(); await sleep(2000);
@@ -141,8 +143,15 @@ async function flow(name, look, set, waiting) {
   const at6 = (await look()).mid;
   ok(near(at4, RED.map(v => v * 0.78)) && near(at6, BLUE), `${name}: 5 秒で画像に変わる (4 秒 ${show(at4)} → 6 秒 ${show(at6)})`);
   plug(); ok(await is(RED, 15000), `${name}: つながったら映像に戻る`);
-  await set('mark'); await sleep(200); unplug(); await sleep(6000);
-  ok(near((await look()).mid, RED.map(v => v * 0.78)), `${name}: マークのときは、切れてもぼかし続ける`);
+  await set('mark'); await sleep(200); unplug(); await sleep(4000);
+  const m4 = (await look()).mid; await sleep(1800);
+  const m6 = await look();
+  ok(near(m4, RED.map(v => v * 0.78)) && isMark(m6), `${name}: マークのときも、5 秒でマークに変わる (4 秒 ${show(m4)} → 6 秒 ${JSON.stringify(m6)})`);
+  plug(); ok(await is(RED, 15000), `${name}: マークからも映像に戻る`);
+  await sleep(300); await stop(); await sleep(2000);
+  const e2 = (await look()).mid; await sleep(4500);
+  ok(near(e2, RED.map(v => v * 0.78)) && isMark(await look()), `${name}: Mado を終了したら、5 秒ぼかしてからマーク (${show(e2)})`);
+  unplug(); await start(); S = await client('settings');
 }
 let S = null;
 const set = async m => { S.say({ type: 'setStandby', mode: m }); await until(() => mode(S) === m); };
@@ -168,14 +177,16 @@ async function browserTests(png) {
     const look = async () => {
       const shot = await call('Page.captureScreenshot', { format: 'png' });
       const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', 'crop=2:2', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { input: Buffer.from(shot.data, 'base64') }).stdout;
-      return { mid: [...raw.subarray(0, 3)], a: raw[3] };
+      const corner = spawnSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', 'crop=2:2:0:0', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { input: Buffer.from(shot.data, 'base64') }).stdout;
+      return { mid: [...raw.subarray(0, 3)], a: raw[3], corner: [...corner.subarray(0, 3)] };
     };
     return { call, js, look, close: () => c.close() };
   };
   try {
     unplug(); await until(() => !S.last('server').cameraConnected);
     const p = await open('/viewer?clean=1');
-    await flow('?clean=1', p.look, set, [0, 0, 0]);
+    await p.call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await flow('?clean=1', p.look, set);
     unplug(); await set('green');
     const obs = await open('/viewer?clean=1', 'window.obsstudio = {}');
     await obs.call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
@@ -184,8 +195,11 @@ async function browserTests(png) {
     ok(o.a === 0, `OBS の中のグリーンバックは透明 (アルファ ${o.a})`);
     await set('image');
     ok(await until(async () => { const x = await obs.look(); return x.a === 255 && near(x.mid, BLUE); }), 'OBS の中でも画像は画像');
+    await set('mark');
+    ok(await until(async () => { const x = await obs.look(); return x.a === 255 && near(x.corner, INK, 4); }), 'OBS の中でもマークの地は透けない');
+    await set('image');
     const v = await open('/viewer');
-    ok(await v.js(`return document.getElementById('standby').classList.contains('hidden')`), '操作画面は変わらない');
+    ok(await v.js(`return ['standby', 'standbyMark'].every(id => document.getElementById(id).classList.contains('hidden'))`), '操作画面は変わらない');
     // サーバーと切れても、最後の設定の画面を出す
     await stop(); await sleep(6000);
     ok(near((await p.look()).mid, BLUE), 'サーバーと切れても画像のまま');
@@ -223,12 +237,12 @@ async function cameraTests() {
     p.stdout.on('data', d => { buf += d; const l = buf.split('\n'); buf = l.pop(); for (const x of l) if (x) p.now = JSON.parse(x); });
     return p;
   };
+  unplug(); await until(() => !S.last('server').cameraConnected);   // 先に映像が届くと、ぼかしから始まる
   let cam = run();
   const look = async () => cam.now || { mid: null };
   await until(() => cam.now);
   ok(near(cam.now.corner, INK, 3), `はじめはマーク (地の色 ${show(cam.now.corner)})`);
-  // マークの真ん中の点は #5c5b59
-  await flow('Mac のカメラ', look, set, [0x5C, 0x5B, 0x59]);
+  await flow('Mac のカメラ', look, set);
   await set('green'); await until(() => near(cam.now.mid, GREEN));
   await set('image'); plug(); await until(() => near(cam.now.mid, RED), 15000); await sleep(300);
   await stop(); await sleep(2000);

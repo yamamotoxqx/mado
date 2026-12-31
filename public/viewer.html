@@ -53,6 +53,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
       <canvas id="pv" class="media"></canvas>
       <svg id="guide" class="media guide hidden" aria-hidden="true"><path class="edge"/><path/></svg>
       <img class="standby hidden" id="standby" alt="">
+      <svg class="standby sbmark hidden" id="standbyMark" aria-hidden="true"><use href="#i-logo" y="42.5%" width="100%" height="15%"/></svg>
       <div class="ov" id="ov">
         <span class="chip danger hidden" id="thermChip"><svg class="ic"><use href="#i-info"/></svg><span data-t="stage.hot">高温です</span></span>
         <span class="chip danger hidden" id="recChip"><svg class="ic"><use href="#i-rec"/></svg><span id="recChipText"></span></span>

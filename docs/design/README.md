@@ -77,6 +77,7 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | ファイル | 画面 | フェーズ |
 | --- | --- | --- |
 | MadoGuidesPhone.png | iPhone の撮影画面 (中央と水平・3分割・黄金比) | SPEC 8.1 |
+| MadoDeviceFixes.png | iPhone の画質のパネル (すべるスイッチ) と、水平の新しい出方 (上の画像より新しい) | SPEC 8.1 |
 | MadoGuidesPc.png | PC の画面 (中央) と、PC・iPhone の設定 | SPEC 9 |
 
 ## 複数の iPhone・つながっていないときの画面 (2026-12-31)

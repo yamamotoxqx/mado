@@ -87,24 +87,26 @@ struct LevelView: View {
     var body: some View {
         ZStack {
             Color.clear
-            if let s = monitor.state {
-                ZStack {
-                    if s.flat {
-                        // 十字の動く向きは画面の座標なので、文字だけ置いた向きに合わせる
-                        cross(.white.opacity(s.level ? 0 : 0.8))
-                        cross(s.level ? Self.yellow : .white).offset(x: s.dx, y: s.dy)
-                        if !s.level { label(s).offset(y: -84).rotationEffect(.degrees(s.base)) }
-                    } else {
-                        Group {
-                            Capsule().fill(s.level ? Self.yellow : .white).frame(width: 150, height: 3)
-                                .shadow(color: .black.opacity(0.4), radius: 1)
-                                .rotationEffect(.degrees(s.level ? 0 : s.tilt))
-                            if !s.level { label(s).offset(x: 106, y: -14) }
+            let s = monitor.state ?? LevelState()
+            Group {
+                if s.flat {
+                    cross(.white.opacity(s.level ? 0 : 0.8))
+                    cross(s.level ? Self.yellow : .white).offset(x: s.dx, y: s.dy)
+                } else {
+                    // 左右の短い線は動かず、真ん中だけ傾く。まっすぐになると 1 本につながる
+                    ZStack {
+                        if s.level {
+                            line(Self.yellow, 218)
+                        } else {
+                            line(.white, 26).offset(x: -96)
+                            line(.white, 26).offset(x: 96)
+                            line(.white, 150).rotationEffect(.degrees(s.tilt))
                         }
-                        .rotationEffect(.degrees(s.base))
                     }
+                    .rotationEffect(.degrees(s.base))
                 }
             }
+            .animation(.easeInOut(duration: 0.2)) { $0.opacity(s.shown ? 1 : 0) }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -113,10 +115,8 @@ struct LevelView: View {
         .onDisappear { monitor.stop() }
     }
 
-    private func label(_ s: LevelState) -> some View {
-        Text(verbatim: "\(s.degrees)°").font(.system(size: 15, weight: .bold)).monospacedDigit().foregroundStyle(.white)
-            .padding(.horizontal, 14).frame(height: 28)
-            .background(.black.opacity(0.7), in: Capsule())
+    private func line(_ color: Color, _ width: CGFloat) -> some View {
+        Capsule().fill(color).frame(width: width, height: 3).shadow(color: .black.opacity(0.4), radius: 1)
     }
 
     private func cross(_ color: Color) -> some View {

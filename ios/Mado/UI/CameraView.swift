@@ -103,15 +103,14 @@ struct CameraView: View {
     }
 
     private var qualityPanel: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 0) {
+        VStack(spacing: 8) {
+            track(Resolution.allCases.firstIndex(of: model.settings.resolution), of: Resolution.allCases.count) {
                 ForEach(Resolution.allCases, id: \.self) { r in
                     quality(r.label, on: model.settings.resolution == r, can: model.canUse(r), hot: model.isCritical && r == .k4) { model.selectResolution(r) }
                 }
             }
             .accessibilityElement(children: .contain).accessibilityLabel("解像度")
-            Rectangle().fill(.white.opacity(0.3)).frame(height: 1).padding(.horizontal, 14)
-            HStack(spacing: 0) {
+            track(RecSettings.fpsChoices.firstIndex(of: model.settings.fps), of: RecSettings.fpsChoices.count) {
                 ForEach(RecSettings.fpsChoices, id: \.self) { f in
                     quality("\(f)fps", on: model.settings.fps == f, can: model.canUse(fps: f), hot: model.isCritical && f == 60) { model.update { $0.fps = f } }
                 }
@@ -120,9 +119,23 @@ struct CameraView: View {
         }
         .padding(8).frame(width: 280)
         .contentShape(Rectangle())
-        .madoGlass(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .madoGlass(in: RoundedRectangle(cornerRadius: 34, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { setQuality(open: false) }
+    }
+
+    /// 1 段: 丸い溝の中を、白い丸が選んだところへ横にすべる (PC の .seg と同じ)。PC や設定から変わったときも同じ
+    private func track(_ index: Int?, of count: Int, @ViewBuilder items: () -> some View) -> some View {
+        HStack(spacing: 0, content: items)
+            .background {
+                GeometryReader { g in
+                    let w = g.size.width / CGFloat(count)
+                    if let index { Capsule().fill(.white).frame(width: w).offset(x: w * CGFloat(index)) }
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.15), value: index)
+            .padding(4)
+            .background(.white.opacity(0.16), in: Capsule())
     }
 
     /// `can`: このカメラで使えるか。`hot`: 高温で今は選べない (薄くするが、押すと理由を出す。出した文が隠れないように閉じる)
@@ -134,7 +147,6 @@ struct CameraView: View {
             Text(verbatim: label).font(.system(size: 15, weight: .bold)).monospacedDigit()
                 .foregroundStyle(on ? .black : .white.opacity(can && !hot ? 1 : 0.4))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background { if on { Capsule().fill(.white) } }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
