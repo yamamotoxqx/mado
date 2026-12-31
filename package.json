@@ -11,6 +11,7 @@
     "test:mdns": "node test/mdns-sim.js",
     "test:pairing": "node test/pairing-sim.js",
     "test:noise": "node test/noise.js",
+    "test:zoom": "node test/zoom-sim.js",
     "test:strings": "node test/strings-check.js"
   },
   "dependencies": {

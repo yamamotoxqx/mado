@@ -25,7 +25,7 @@
 
 - **録画**: 最大 4K / 60fps のフル画質を PC に保存する。iPhone には送り終えた録画を残さない。
 - **Web カメラ**: 低遅延の映像を PC に表示し、Zoom / Discord のカメラとして使う。Mac なら、Zoom などのカメラで「Mado」を選ぶだけ。Windows・Linux は OBS を通す。
-- **どちらからでも操作**: カメラ切替・解像度・fps・録画開始/停止・ライトを iPhone と PC のブラウザーのどちらからでも操作できる。設定は 1 つを共有する。
+- **どちらからでも操作**: ズーム・カメラ切替・解像度・fps・録画開始/停止・ライトを iPhone と PC のブラウザーのどちらからでも操作できる。設定は 1 つを共有する。
 - **つなぎ方を選べる**: Wi-Fi・有線 LAN・USB 直結。
 - **ローカルだけで動く**: 同じ LAN と USB の中だけ。クラウドやアカウントは使わない。
 - **無料**: 透かし・広告・課金はない。画面は日本語と英語。
@@ -339,6 +339,7 @@ npm run test:http     # HTTP の API・設定・保存先の変更などを確�
 npm run test:mdns     # 偽の mDNS 応答で、Wi-Fi の iPhone を見つけるところを確認
 npm run test:noise    # 暗号の部品が公開の試験データに一致するか、Node と Swift が話せるかを確認
 npm run test:pairing  # iPhone 側の本物のコードを Mac で動かして、ペアリングと Wi-Fi の暗号化を確認 (Mac だけ)
+npm run test:zoom     # ズームの命令の中継と、PC の操作 (ホイール・トラックパッド・タッチ・キー) を Chrome で確認
 npm run test:strings  # 日本語と英語の文言がそろっているかを確認
 node --check server.js && node --check usbmux.js && node --check mdns.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done
 ```

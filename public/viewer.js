@@ -54,7 +54,7 @@ function syncConnection() {
   if (now === S.wasConnected) return;
   S.wasConnected = now;
   S.frameSinceConn = false;
-  if (!now) S.lostAt = Date.now();
+  if (!now) { S.lostAt = Date.now(); if (zoom) zoom.stop(); }
 }
 
 // ------------------------------------------------------------------ 接続
@@ -106,7 +106,9 @@ function handle(m) {
       if (m.rec !== undefined) S.nativeRec = m.rec;
       if (m.status && m.status.error && m.status.error !== S.lastNativeErr) toast(T('err.iphone', { err: m.status.error }), 'err');
       S.lastNativeErr = m.status && m.status.error;
+      if (zoom && m.status && m.status.zoom) zoom.setState(m.status.zoom);
       break;
+    case 'zoom-state': if (zoom) zoom.setState({ factor: m.factor }); return;
     case 'recordings-changed': loadRecordings(); break;
     case 'error': toast(T.msg(m.key, m.vars, m.message), 'err'); break;
     case 'pong': onPong(m); break;
@@ -287,8 +289,14 @@ function render() {
   // 操作バー。切断中は薄くして押せない (表示の回転と全画面は使える)
   const cams = lensList();
   const curCam = (n.cameras || []).find(c => c.id === (st.camera || cfg.nativeDeviceId));
-  const lensItems = cams.length ? cams : [{ id: 'back-ultrawide' }, { id: 'back-wide' }, { id: 'front' }];
-  C.segment($('lensSeg'), lensItems.map(c => [c.id, C.camLabel(c)]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
+  // ズームの無い前の版の iPhone には、レンズの切り替えを出す
+  const old = src === 'native' && !canZoom();
+  $('lensSeg').classList.toggle('hidden', !old);
+  $('zoomBox').classList.toggle('hidden', old);
+  $('flipBtn').classList.toggle('hidden', old);
+  for (const id of ['zoomOut', 'zoomVal', 'zoomIn']) $(id).disabled = src !== 'native';
+  $('flipBtn').disabled = src !== 'native' || !cams.some(c => c.id === 'front') || cams.length < 2;
+  if (old) C.segment($('lensSeg'), cams.map(c => [c.id, C.camLabel(c)]), st.camera || cfg.nativeDeviceId, id => setConfig({ nativeDeviceId: id }), src !== 'native');
   const hot = src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical');
   const torchOk = src === 'native' && curCam && curCam.hasTorch && !hot;
   $('torchBtn').disabled = !torchOk;
@@ -405,8 +413,26 @@ $('pairCode').addEventListener('paste', e => {
 $('pairCode').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); $('pairCancel').click(); } };
 $('pairCancel').onclick = () => send({ type: 'pair-cancel' });
 
-// 操作バーに出すレンズ (iPhone が報告した単体レンズと前面。自動切替は iPhone の設定で選ぶ)
+// iPhone が報告したレンズと前面 (back-auto は前の版の iPhone の「自動切替」)
 function lensList() { return ((S.server.native || {}).cameras || []).filter(c => c.id !== 'back-auto'); }
+
+function canZoom() { return !!source() && (S.server.native.features || []).includes('zoom'); }
+function isFront() { return ((S.native && S.native.camera) || (S.config || {}).nativeDeviceId) === 'front'; }
+const zoom = CLEAN ? null : window.MadoZoom({
+  send, stage: $('stage'), enabled: canZoom,
+  els: { out: $('zoomOut'), in: $('zoomIn'), value: $('zoomVal'), tip: $('zoomTip') },
+});
+$('flipBtn').onclick = () => { zoom.stop(); setConfig({ nativeDeviceId: isFront() ? 'back-wide' : 'front' }); };
+// キー 1〜4: 機種にあるレンズの倍率、最後が前面
+function lensKey(n) {
+  const c = lensList()[n - 1];
+  if (!c) return;
+  if (!canZoom() || c.id === 'front') return setConfig({ nativeDeviceId: c.id });
+  // 前面からは、背面に替えてから (前の倍率に戻るので) その倍率へ
+  if (isFront()) setConfig({ nativeDeviceId: 'back-wide' });
+  const f = parseFloat(c.detail);
+  zoom.to(f > 0 ? f : 1); zoom.tip();
+}
 
 // 録画カード: 録画中は今書いているファイル、待機中は最後に保存したファイル (SPEC 9)
 function renderRecCard(recNow, elapsed, st) {
@@ -549,13 +575,15 @@ window.addEventListener('message', e => {
 });
 
 // ------------------------------------------------------------------ キーボード
-// R = 録画開始/停止 (停止は確認。もう一度 R か Enter で止める)、F = 全画面の切替、L = ライト、1〜4 = カメラ切替、Esc = 確認・設定を閉じる (全画面の解除はブラウザー)。
+// R = 録画開始/停止 (停止は確認。もう一度 R か Enter で止める)、F = 全画面の切替、L = ライト、＋ と − = ズーム (押しっぱなしで動き続ける)、0 = 1×、1〜4 = レンズの倍率と前面、Esc = 確認・設定を閉じる (全画面の解除はブラウザー)。
 // 入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときは何もしない。
 function typing(el) {
   return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 }
 document.addEventListener('keydown', e => {
-  if (CLEAN || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (CLEAN || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (canZoom() && !sheetOpen() && !typing(e.target) && !typing(document.activeElement) && zoom.key(e)) return e.preventDefault();
+  if (e.repeat) return;
   const confirming = !$('stopConfirm').classList.contains('hidden');
   if (e.key === 'Escape') {
     if (confirming) { closeConfirm(); e.preventDefault(); } else if (sheetOpen()) { closeSettings(); e.preventDefault(); }
@@ -574,8 +602,7 @@ document.addEventListener('keydown', e => {
   } else if (k === 'l') {
     if (src === 'native' && !$('torchBtn').disabled) { e.preventDefault(); $('torchBtn').click(); }
   } else if (/^[1-4]$/.test(e.key)) {
-    const c = lensList()[Number(e.key) - 1];
-    if (src === 'native' && c) { e.preventDefault(); setConfig({ nativeDeviceId: c.id }); }
+    if (src === 'native') { e.preventDefault(); lensKey(Number(e.key)); }
   }
 });
 

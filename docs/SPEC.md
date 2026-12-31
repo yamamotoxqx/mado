@@ -67,10 +67,17 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - 署名は有料の Apple Developer Program のチームで行う。Capabilities・エンタイトルメントの追加は着手前に相談する（12 章）。
 
 ### 3.1 カメラ
-- `AVCaptureDevice.DiscoverySession` で、背面の超広角・広角・望遠と前面を列挙する。デュアル/トリプルカメラ（自動切替）も選択肢に出す。**機種で見つかったものだけ**を出す（iPhone 11 なら 超広角・広角・自動切替・前面、Pro なら望遠も）。
+- `AVCaptureDevice.DiscoverySession` で、背面の超広角・広角・望遠と前面を列挙する。選ぶのは「背面」か「前面」で、背面のレンズは倍率で決まる（下の「ズーム」）。**機種で見つかったものだけ**を出す。
+- **ズーム（2026-12-31）**: 倍率は広角を 1× とした表示の値。計算は `ios/Mado/Camera/ZoomMath.swift`（画面に依存しない。`test:native` が確かめる）。
+  - `videoZoomFactor` = 倍率 × （そのカメラの広角の `videoZoomFactor`）。単体レンズでは 倍率 ÷ レンズの倍率。`virtualDeviceSwitchOverVideoZoomFactors` から計算する。
+  - 範囲: 背面は一番広いレンズ（iPhone 11 は 0.5×）〜 5×（端末の上限が低ければそこまで）。前面は 1×〜5×。
+  - 単体レンズを使うとき（4K60 など）、2 本指・ホイール・長押しはレンズをまたがない（1× から下げると 1× で止まる。超広角のときは 0.9× まで）。レンズが替わるのは、ボタンと ＋− の 1 回だけ。録画は同じファイルのまま。
+  - カメラの形式が変わっても（録画の開始など）同じ倍率に戻す。背面の倍率は覚えておき、前面から戻ったら同じ倍率。前面は 1× から。
+  - 動かし方: ボタンはなめらかに（下の「レンズ切り替えのなめらか化」と同じ動き）、指とホイールはすぐ、長押しは 2 倍になるのに約 3 秒（`ZoomMath.secondsPerDouble`）。
+  - 止まって 0.5 秒たったら設定に保存し、PC に `config` を 1 回送る。アプリを開き直しても、つなぎ直しても同じ倍率。
 - **レンズの切り替えで録画を分けない**（純正カメラと同じくシームレスに。フェーズ 2 で決定）:
   - 背面のレンズ同士は、自動切替カメラ（`builtInTripleCamera` > `builtInDualWideCamera` > `builtInDualCamera`）を 1 台として使い、`videoZoomFactor` だけを変える。倍率は `virtualDeviceSwitchOverVideoZoomFactors` から決める（DualWide なら 超広角 = 1.0、広角 = 2.0。表示は広角を 1× として 0.5× / 1× / 2× など）。入力もフォーマットも変わらないので、同じファイルのまま続く。
-  - レンズを選んだときは `setPrimaryConstituentDeviceSwitchingBehavior(.restricted, [])` で、明るさ・距離による勝手なレンズ切り替えをしない。「自動切替」（`back-auto`）は同じカメラで `.auto`、倍率は広角。
+  - `setPrimaryConstituentDeviceSwitchingBehavior(.restricted, [])` で、レンズは倍率だけで替わる（明るさ・距離による勝手な切り替えをしない）。前の版の「自動切替」（`back-auto`）は、iPhone・PC とも `back-wide` に読み替える。
   - 自動切替カメラで要求した形式が使えず、単体レンズなら使えるときは単体レンズを使う（下の iPhone 11 の 4K60）。このときのレンズ切り替えは入力の差し替えになり、映像が一瞬止まるが、形式が同じなのでファイルは同じまま続く。
   - **レンズ切り替えのなめらか化（フェーズ 2b）**: 背面レンズ同士（超広角⇄広角、Pro は望遠も）の切り替えは、`videoZoomFactor` を一気に変えず、`CADisplayLink` で毎フレーム更新して **easeInOutCubic**（最初ゆっくり・途中で加速・最後はすっと止まる。純正カメラの 0.5×⇄1× に近い「ビュン」）で補間する（`ramp(toVideoZoomFactor:withRate:)` は一定速度なので使わない）。倍率は対数で補間する。時間とカーブは `LensZoom`（`CameraController.swift`）の定数: 0.5×⇄1×（1 段）で `duration` = 0.35 秒、距離に比例して `minDuration` 0.15〜`maxDuration` 0.6 秒。iPhone と PC のどちらから切り替えても同じ動き（どちらも `config.deviceId` → `configure` を通る）。ズーム中もフレームは途切れず、録画も同じファイルで続き、プレビューにも同じ動きで映る。動いている途中で別のレンズ（逆方向を含む）が選ばれたら、今の倍率から新しい目標へそのまま折り返す。ズームが着いたあとに 35mm 換算の焦点距離を更新する。設定 `config.lensSwitch`（`smooth` / `instant`、既定 `smooth`。iPhone の設定にだけ置く。録画中も変更可）が `instant` なら一気に変える。**前面⇄背面と、単体レンズに切り替わる場合（iPhone 11 の 4K60 など。入力の差し替え）は対象外**。
   - 前面⇄背面は入力を差し替える。解像度・fps が同じなら同じファイルで続ける（切り替え中の短い空白は可。音声は途切れない）。
@@ -104,7 +111,7 @@ iPhone のカメラを、次の 2 つに同時に使う。
 - 撮影情報（フェーズ 2 で決定。位置情報は記録しない）:
   1. **mp4 のファイル単位のメタデータ**: 機種・アプリ名とバージョン・撮影日時・開始時のレンズ名と焦点距離（35mm 換算）・解像度・fps・コーデック。iPhone は init のヘッダー `info` で送り、サーバーが仕上げ（上）のときに `moov/meta` の QuickTime の mdta キー（`com.apple.quicktime.make/model/software/creationdate`、`com.mado.lens/camera/focal_length_35mm/zoom_factor/resolution/fps/codec/os`）で書く（ffmpeg の `-movflags use_metadata_tags` と同じ形。ffprobe の `format_tags` に出る）。あとで自分で ffmpeg を通すときも `-map_metadata 0 -movflags use_metadata_tags` を付ければ残る。AVAssetWriter の HLS 断片には `metadata` が入らない（確認済み）ので、fMP4 のままのあいだ（`REMUX=off` など）は mp4 には入らず json だけになる。
      - 焦点距離（35mm 換算）は `activeFormat.videoFieldOfView`（横の画角）と `videoZoomFactor` から、動画の横幅を 36mm とみなして `18 × zoom / tan(画角/2)` で出す。
-  2. **撮影の記録（json）**: 録画ファイルごとに同じ名前の `.json` をサーバーに保存する。`events` に時系列で: `lens`（カメラ・倍率・焦点距離）、`lens-active`（実際に映しているレンズ）、`exposure`（ISO・シャッター速度・ホワイトバランス K/tint・フォーカス位置。変化したとき、または 1 秒ごと）、`stabilization`、`orientation`（回転角）、`torch`、`connection`（iPhone から見た切断/接続、`by:"pc"` は PC から見た切断/再接続）、`thermal`、`interrupted`。各項目に `t`（そのファイルの先頭からの秒数）と `at`（iPhone の時刻 ms）。part の最初に今の状態をまとめて記録する。
+  2. **撮影の記録（json）**: 録画ファイルごとに同じ名前の `.json` をサーバーに保存する。`events` に時系列で: `lens`（カメラ・倍率・焦点距離）、`zoom`（動きが止まったときの倍率）、`lens-active`（実際に映しているレンズ）、`exposure`（ISO・シャッター速度・ホワイトバランス K/tint・フォーカス位置。変化したとき、または 1 秒ごと）、`stabilization`、`orientation`（回転角）、`torch`、`connection`（iPhone から見た切断/接続、`by:"pc"` は PC から見た切断/再接続）、`thermal`、`interrupted`。各項目に `t`（そのファイルの先頭からの秒数）と `at`（iPhone の時刻 ms）。part の最初に今の状態をまとめて記録する。
      - iPhone はセグメントのヘッダー `log`（そのセグメントの間の分）と rec-end の `log`・`duration` で送る。断片と同じく ack まで保持し、tmp にも `seg-N.log.json` として書くので、切断中・アプリ再起動後も失われない。重複したセグメントの `log` は取り込まない。
      - サーバーは 3 秒ごとと確定時に json を書く（確定時は `complete:true`）。ビューアーの「録画したファイル」から保存できる。
 
@@ -203,6 +210,8 @@ JSON メッセージ:
 | 両方 | `secure` / `pair-*` | ペアリングと暗号化（4.1） |
 | サーバー → iPhone | `record` | `{action:"start"|"stop"}` |
 | サーバー → iPhone | `ack` | `{recId, part, seq}` |
+| サーバー → iPhone | `zoom` | `{to:2.5}` なめらかに（ボタン・＋−）／ `{to:2.43, live:true}` すぐ（1 秒に 30 回まで。サーバーが間引く）／ `{dir:1}` `{dir:-1}` ゆっくり動かし続ける、`{dir:0}` で止める。押しているあいだ 0.3 秒ごとに送り直し、iPhone は 1 秒届かなければ自分で止める |
+| iPhone → サーバー | `zoom-state` | `{factor}`。ズームが動いているあいだ、1 秒に 10 回まで。サーバーはビューアーに渡す |
 | サーバー → iPhone | `keyframe` | プレビューのキーフレーム要求（ビューアーが来たとき・取りこぼしたとき。500ms に 1 回まで） |
 | サーバー → iPhone | `preview` | `{enabled}`。ビューアーが 1 つ以上あれば true |
 | サーバー → iPhone | `dim` | `{on}`。iPhone の画面を暗くする（黒画面）/ 戻す |
@@ -211,6 +220,8 @@ JSON メッセージ:
 
 録画の送信と ack（フェーズ 1 で決定）:
 - `config` は両方向とも `{type:"config", config:{...}}`。カメラは `config.deviceId` に安定 ID（`back-ultrawide` / `back-wide` / `back-tele` / `back-auto` / `front`）、形式は `config.codec`（`hevc` / `h264`）。
+- `hello.features`: この iPhone が使える機能の一覧（`"zoom"`）。無い iPhone には、PC は `zoom` を送らず、レンズの切り替え（`config.deviceId`）を出す。
+- `status.zoom`: `{factor, min, max, stops:[0.5,1], pinchMin, pinchMax, moving}`。`stops` は機種にあるレンズの倍率、`pinchMin`〜`pinchMax` は 2 本指・ホイール・長押しで動ける範囲。
 - `status` の主な項目: `actual {width,height,frameRate,stabilization,lens,zoom,focal35,rotation,seamless}`（カメラの実際の形式。録画していないあいだはライブ映像のために録画の設定より上がることがある（1080p60・4K30 など）。3.4）, `camera`, `codec`, `recording {recId, startedAt} | null`, `pendingBytes`, `transport:"wifi" | "usb"`(iPhone から見た接続元が 127.0.0.1 / ::1 なら USB。usbmuxd 経由のため), `thermal`, `torch`（実際の状態）, `dimmed`, `preview {width,height,fps,kbps,dropped,rttMs,quality}`, `freeBytes`, `error`。サーバーはビューアーへ `{type:"native-status", status, rec}` として流す（`rec` は今の録画のファイル名と PC に届いた量 `{fileName, bytes, totalBytes, part}`）。iPhone は状態が変わったときと 1 秒ごとに送る。
 - 初期化セグメント（0x01）は seq を持たない。サーバーは書き込み後に `ack {recId, part, init:true}` を返す。ヘッダーの `info` はファイル単位の撮影情報（3.2）: `{make, model, machine, app, version, os, createdAt, startedAt, camera, lens, zoom, focal35, width, height, fps, codec, bitrate, stabilization, rotation}`。`startedAt` はその part の撮り始め（iPhone の時刻、ミリ秒。2026-12-03 に追加）。サーバーは前の part の `startedAt` + `duration`（rec-end）と比べて、あいだの撮れていない時間を出す（5 章）。`startedAt` の無い古いアプリは `createdAt`（秒まで）で代わりにする。
 - セグメント（0x02）の `seq` は part ごとに 0 から。サーバーは書き込み後に `ack {recId, part, seq}`。ヘッダーの `log` はそのセグメントの間の撮影記録（3.2、配列）。重複したセグメントの `log` は捨てる。
@@ -227,10 +238,14 @@ JSON メッセージ:
   - 録画中に変えられないのは `resolution` `fps` `codec` `stabilization` `orientation` `audio` `bitrate`。サーバーは iPhone の録画中にこれらの変更を断り、ビューアーに `error` を返す。iPhone も録画中はこれらを無視する。カメラ（`deviceId`）・`torch`・`webcam` は録画中も変えられる（ただしライブ映像を `4k30` にすることだけは録画中は断る。ほかの画質へは変えられる）。
   - iPhone は PC から `config` を受け取ったら、当てたあとの実際の設定を `config` で送り返す（使えないカメラ・前面のライトなどを直した値）。サーバーは差分だけを保存・配信するので往復は止まる。
   - カメラはサーバーの `data/config.json` では `nativeDeviceId` として持ち、iPhone とは `config.deviceId` でやりとりする（以前の Web 版の名残。`data/config.json` に `deviceId` は保存しない）。
-  - 共有設定の項目は `resolution` `fps` `audio` `codec`（`hevc` / `h264`）`stabilization` `orientation` `torch` `nativeDeviceId` `webcam` `lensSwitch` `bitrate` `liveBitrate` だけ。サーバーは起動時に `data/config.json` を読むとき、知らない項目（以前の Web 版の `previewMode` `previewBitrate` `previewFps` `jpegQuality` `facing` など）と使えない値（`codec:"auto"` など）を読み飛ばして既定値にする。
+  - 共有設定の項目は `resolution` `fps` `audio` `codec`（`hevc` / `h264`）`stabilization` `orientation` `torch` `nativeDeviceId` `zoom` `webcam` `lensSwitch` `bitrate` `liveBitrate` だけ。サーバーは起動時に `data/config.json` を読むとき、知らない項目（以前の Web 版の `previewMode` `previewBitrate` `previewFps` `jpegQuality` `facing` など）と使えない値（`codec:"auto"` など）を読み飛ばして既定値にする。
   - `config.webcam`: ライブ映像の画質（3.4。`720p30` / `720p60` / `1080p30` / `1080p60` / `4k30`）。使えないとき（3.4 の表）は iPhone が 1080p30 に下げて流すが、この値（選んだ画質）は変えない。
   - `config.bitrate`: 録画のビットレート Mbps（3.2。`0` = 自動 / 20 / 35 / 50 / 70 / 100。録画中は変更不可）。
   - `config.liveBitrate`: ライブ映像のビットレート Mbps（3.4。`0` = 自動 / 2 / 4 / 6 / 10 / 20。録画中も変更可）。
+  - `config.zoom`: 落ち着いた倍率（0.1〜20。iPhone が範囲に丸める）。`config.deviceId` は倍率に合うレンズ（`back-ultrawide` / `back-wide` / `back-tele`）か `front` で、iPhone が入れる。動いている途中の値は送らず、ファイルにも書かない。録画中も変更可。
+    - iPhone が `config.zoom` を当てるのは、つないで最初の `config` と、最後にやりとりした値と違うとき。ほかの設定と一緒に古い倍率が届いても戻さない。`deviceId` が 前面⇄背面 に変わったら、背面は前の倍率、前面は 1×。
+    - 前の版の PC（`zoom` が無い）から違う `deviceId` が来たら、そのレンズの倍率にする。サーバーは、倍率がまだ分からないあいだ（`null`）は `zoom` を送らない。
+    - 同時に触ったら、最後に来た操作が勝つ。
   - `config.lensSwitch`: 背面レンズの切り替え `smooth` / `instant`（3.1。既定 `smooth`。録画中も変更可）。
 - 再接続した時: iPhone は未 ack の断片を `seq` 順に送り直し、サーバーは重複を捨てる。
 - サーバー → ビューアー: プレビューは `/ws` の上でバイナリとして中継する（先頭 1 byte が `0x03` の H.264 フレーム（上の形式 + `st`）だけ）。各ビューアーにはキーフレームから送る。
@@ -560,7 +575,8 @@ JSON メッセージ:
 - **発熱**（`MadoCameraHot`）: カード「高温です」と「1080p・30fpsに下げる」「続ける」（3.1）。
 - 上のバッジ: 録画状態、接続方法（USB / Wi-Fi）、解像度・fps。
 - **録画中のフチ**（`MadoRecIndicator.png` の下段）: 録画中は画面の外周に 3pt の赤い線（Asset Catalog の `rec` = `#E5484D`、ライト/ダーク共通）。にじみ・点滅なし。PC と切れていても録画中なら出す。黒画面では出さない。画面の角の半径に合わせる（非公開 API は使わず、画面の縦のピクセル数で決める。iPhone 11 は 41.5pt、ホームボタンのある機種は 0）。触れても下に届く。
-- 下のカード: カメラ切替（単体レンズと前面だけ。自動切替は設定で選ぶ）、ライト、黒画面、録画ボタン、設定。
+- 映像の上を 2 本指でズーム。触っているあいだだけ倍率と目盛りを出し、離して 1 秒で消える（`MadoZoomPhone`）。
+- 下のカード: ズームのボタン（機種にあるレンズだけ。今の範囲のボタンだけ「2.4×」のように今の倍率に変わり、押すと元の倍率に戻る。VoiceOver は「ズーム、2.4倍」、上下のスワイプで変わる）、その右に前面⇄背面、ライト、黒画面、録画ボタン、設定。
 
 ### 8.2 接続待ち
 - 右上に歯車。設定（8.3）を開く。
@@ -573,7 +589,7 @@ JSON メッセージ:
 
 ### 8.3 設定
 - 撮影画面の歯車と、接続待ちの右上の歯車から開く（シート）。PC とつながっていなくても全部の項目を変えられる。開いたまま PC とつながっても閉じない。
-- 使うカメラ（自動切替も含めた全部、0.5× などの説明つき。ラジオ）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、ライブ映像の画質（セグメント）、この iPhone の名前（任意。3.5）、使い方。
+- 使うカメラ（背面 / 前面）、録画（解像度・fps・形式 HEVC/H.264・手ぶれ補正 オフ/標準/シネマ）、レンズ切り替え（なめらか / すぐ。3.1）、向き、ライブ映像の画質（セグメント）、この iPhone の名前（任意。3.5）、使い方。
 - 「保存したPC」（この iPhone の名前の上）: 名前、「接続中 · USB」か最後の日、「削除」（確認を 1 回。録画中は押せない）。1 台もなければ「まだありません」。有線で新しく保存したときは、撮影画面に 4 秒「「<PC>」を保存しました」（4.1）。
 - その下に「フィードバックを送る」（フォームが決まっているときだけ。9.3）と「Mado について」（9.2）。
 - 言語の行は置かない（言語は iOS の設定アプリの「設定 → Mado → 言語」で変える。9.1）。
@@ -593,7 +609,10 @@ JSON メッセージ:
 - レイアウト: 左に映像（16:9）とその下の操作バー、右にカード 2 枚。幅が狭いと右のカードは下に回る。
 - ヘッダー: ロゴ「Mado」、接続バッジ「<iPhone の名前> · <USB / Wi-Fi>」（例「XXXのiPhone · USB」、3.5）、「再接続中…」または「iPhone を待っています」。右端に「設定」ボタン（歯車と文字）。
 - 映像の上: 録画中バッジと、その隣に録画の解像度・fps（`status.actual`。**録画中だけ**出す。録画していないあいだはカメラがライブ映像のために上がっている（1080p60・4K30 など）ことがあり、録画の形式と食い違うため。今の画質は下のライブ映像の表示で分かる。2026-12-05）。
-- 操作バー: カメラ切替（iPhone が報告したレンズだけ）、ライト（iPhone と状態を共有。前面・接続待ちでは押せない）、iPhone の画面を暗くする、表示の回転（表示だけ。録画には影響しない）、全画面、録画ボタン「録画開始」/「録画停止」。
+- 操作バー: ズーム「− 1× ＋」と前面⇄背面（ズームの無い前の版の iPhone には、代わりにレンズの切り替え）、ライト（iPhone と状態を共有。前面・接続待ちでは押せない）、iPhone の画面を暗くする、表示の回転（表示だけ。録画には影響しない）、全画面、録画ボタン「録画開始」/「録画停止」。
+- ズーム（`public/zoom.js`。画像 `MadoZoomPc`）: 真ん中の数字は今の倍率で、押すと 1×。＋− は 1 回で 0.5× 分（2.4 → 2.5 → 3、2.4 → 2）、0.4 秒からは長押しで、離すと止まる。窓の外で離した・窓が隠れた・切れたときも止める。
+  - 映像の上でホイール・2 本指のスワイプ（上で拡大）、2 本指で広げる・縮める（Mac アプリと Safari は `gesturechange`、ほかは `ctrlKey` の付いた `wheel`、タッチ画面は 2 本の指の距離）。映像の外で始まったスクロール・動き始めの小さな動き・指を離したあとの惰性ではズームしない。
+  - ボタン以外で動かしているあいだだけ、映像の下寄りの真ん中に倍率を出す（止まって 1 秒で消える。全画面で操作バーが隠れていても出す）。`?clean=1` には出さず、操作も受けない。
 - 映像の下: 「1080p · 60fps · 82ms」（この画面の解像度・fps・遅れの目安）。切断中は出さない。
 - 右のカード（この 2 枚だけ）:
   1. 録画: 経過時間（待機中は 00:00:00 を薄く）。その下にファイルの行を 1 つ（名前・説明・「表示」）。
@@ -616,8 +635,8 @@ JSON メッセージ:
   - 実測（2026-12-01、iPhone 11・USB・1080p60）: 合計 約 200ms（直す前の式）。内訳は lat 約 50〜60、net 1〜2、デコード 約 70（デコーダーが約 4 フレームためる）。1080p30 ではデコード待ちが倍（約 135）になり、合計 約 340ms。
 - 撮影の記録（json）は録画と同じフォルダに置く（メイン画面の一覧はなくした。フォルダから開く）。
 - **全画面**（全画面ボタン / `F`）: 映像だけでなく、映像と操作バーを包む `#player` を `requestFullscreen` する（映像の要素だけだと全画面中に操作できない）。ブラウザーの全画面（F11、`display-mode: fullscreen`）でも同じ見た目（`.fs`）にする。
-  - 全画面中はマウスを動かす（タッチ・キー入力でも）と、映像の下に操作バー（カメラ切替・ライト・画面を暗くする・回転・全画面解除・録画開始/停止）と、録画中バッジ・解像度 fps・未送信量が重なって出る。3 秒動かさないと消え、カーソルも隠す（バーの上にマウスがあるあいだは消さない）。録画中は録画バッジだけ常に出す。
-- **キーボード**（`?clean=1` では無効。入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときも無効）: `R` = 録画開始 / 停止、`F` = 全画面の切替、`L` = ライト、`1`〜`4` = カメラ切替（操作バーの並び順）、`Esc` = 全画面の解除（ブラウザー）。**停止は誤操作防止の確認つき**: `R` を押すと「録画を止めますか？」が出て、もう一度 `R` か `Enter` で止める（「続ける」か `Esc`、5 秒で閉じる）。開始は確認なし。ボタンのクリックでの停止は確認なし。
+  - 全画面中はマウスを動かす（タッチ・キー入力でも）と、映像の下に操作バー（ズーム・前面⇄背面・ライト・画面を暗くする・回転・全画面解除・録画開始/停止）と、録画中バッジ・解像度 fps・未送信量が重なって出る。3 秒動かさないと消え、カーソルも隠す（バーの上にマウスがあるあいだは消さない）。録画中は録画バッジだけ常に出す。
+- **キーボード**（`?clean=1` では無効。入力欄・選択欄にフォーカスがあるとき、Ctrl/⌘/Alt つきのときも無効）: `R` = 録画開始 / 停止、`F` = 全画面の切替、`L` = ライト、`+`（`=`）と `-` = ズーム（押しっぱなしは長押し）、`0` = 1×、`1`〜`4` = 機種にあるレンズの倍率と前面（iPhone 11 は 0.5×・1×・前面）、`Esc` = 全画面の解除（ブラウザー）。**停止は誤操作防止の確認つき**: `R` を押すと「録画を止めますか？」が出て、もう一度 `R` か `Enter` で止める（「続ける」か `Esc`、5 秒で閉じる）。開始は確認なし。ボタンのクリックでの停止は確認なし。
 - 「レンズ切り替え: なめらか / すぐ」は iPhone の設定と PC の設定ウィンドウに置く（メイン画面には出さない。値は共有設定 `config.lensSwitch`）。
 - 「画質」と設定ウィンドウの「録画」には、要求した形式がそのカメラで使えないとき・実際の値が違うとき・背面レンズの切り替えがシームレスでないとき（`actual.seamless=false`）の注意を出す。「実際は … で撮っています」は、録画していないあいだに `actual` がライブ映像のためにカメラを上げた形式（3.4 の規則。`common.js` の `liveCaptureMode`。実際に流す画質は `status.preview.quality`）と同じときは出さない（ライブ映像のためにカメラを上げているだけ。2026-12-12 に 4K30 だけから一般の規則に広げた）。iPhone の撮影画面のバッジは、このあいだは録画の設定を出し（録画される画質の意味）、設定の「実際: …」は出さない。
 
@@ -685,6 +704,7 @@ JSON メッセージ:
 | 5b | 3 OS の自動ビルド | タグで Mac / Windows / Linux の配布物が Releases に置かれる |
 | 4b | Mac のカメラ「Mado」（CoreMediaIO Camera Extension。6.3） | OBS なしで、Zoom・Google Meet（Chrome / Safari）・FaceTime・Photo Booth・QuickTime のカメラの一覧に「Mado」が出て、選ぶとライブ映像が映る。設定ウィンドウ「この PC」で入れる・外すができ、状態（入っていない・許可待ち・使える・使用中・使えない）が出る（2026-12-01 着手。System Extension と App Groups は了承済み） |
 | 6.5 | ペアリングと暗号化 (4.1) | Wi-Fi の初回は 6 桁、2 回目から自動。有線で一度つないだ PC は 6 桁なしで Wi-Fi でもつながる。鍵の無い PC には何も送らない。削除するとつながらない。暗号化ありの Wi-Fi 録画で欠け・発熱の悪化がない。フェーズ 7 (複数の iPhone) より先 |
+| 6.6 | ズーム（3.1・4・9 章） | 1080p60・4K30・4K60 で録画しながらズームしても、ファイルが 1 つで欠けない。4K60 で 2 本指を縮めても 1× で止まる。長押し中にケーブルを抜くと止まる |
 
 ## 11. やらないこと（今は）
 

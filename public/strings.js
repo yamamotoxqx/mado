@@ -40,6 +40,10 @@ window.MadoStrings = {
     'wait.ipLabel': 'iPhone の番号',
 
     // 操作バー
+    'zoom.out': '縮小',
+    'zoom.reset': '1×に戻す',
+    'zoom.in': '拡大',
+    'bar.flip': '前面と背面を切り替え',
     'bar.torch': 'ライト (L)',
     'bar.torchHot': '高温のためライトは使えません',
     'bar.dim': 'iPhone の画面を暗くする',
@@ -154,7 +158,6 @@ window.MadoStrings = {
     'cam.back-ultrawide': '超広角',
     'cam.back-wide': '広角',
     'cam.back-tele': '望遠',
-    'cam.back-auto': '自動切替',
     'cam.front': '前面',
 
     // サーバーからのエラー (キーで届く)
@@ -232,6 +235,10 @@ window.MadoStrings = {
     'wait.connecting': 'Connecting to {ip}…',
     'wait.ipLabel': 'iPhone address',
 
+    'zoom.out': 'Zoom Out',
+    'zoom.reset': 'Reset to 1×',
+    'zoom.in': 'Zoom In',
+    'bar.flip': 'Switch Between Front and Back',
     'bar.torch': 'Light (L)',
     'bar.torchHot': "Light isn't available while too hot",
     'bar.dim': 'Turn iPhone screen off',
@@ -337,7 +344,6 @@ window.MadoStrings = {
     'cam.back-ultrawide': 'Ultra Wide',
     'cam.back-wide': 'Wide',
     'cam.back-tele': 'Telephoto',
-    'cam.back-auto': 'Auto',
     'cam.front': 'Front',
 
     'err.vcamLocal': 'Mac Camera only works on this computer',

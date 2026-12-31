@@ -127,6 +127,7 @@ const DEFAULT_CONFIG = {
   orientation: 'landscape', // landscape / portrait
   torch: false,          // ライト
   nativeDeviceId: 'back-wide', // カメラ (iPhone とは config.deviceId でやりとりする)
+  zoom: null,            // 落ち着いた倍率 (広角が 1。SPEC 3.1)。null はまだ分からない (iPhone に送らない)
   webcam: '1080p60',     // ライブ映像の画質 (SPEC 3.4)
   lensSwitch: 'smooth',  // 背面レンズの切り替え smooth (ズームでなめらかに) / instant (すぐ。SPEC 3.1)
   bitrate: 0,            // 録画のビットレート Mbps。0 は自動 (SPEC 3.2)
@@ -136,6 +137,9 @@ const WEBCAM_CHOICES = ['720p30', '720p60', '1080p30', '1080p60', '4k30'];
 const BITRATE_CHOICES = [0, 20, 35, 50, 70, 100];
 const LIVE_BITRATE_CHOICES = [0, 2, 4, 6, 10, 20];
 
+const ZOOM_LIVE_MS = 34;
+const validZoom = v => typeof v === 'number' && v >= 0.1 && v <= 20;
+
 const CONFIG_RULES = {
   resolution: v => ['720p', '1080p', '4k'].includes(v),
   fps: v => [15, 24, 25, 30, 48, 50, 60].includes(v),
@@ -144,7 +148,8 @@ const CONFIG_RULES = {
   stabilization: v => ['off', 'standard', 'cinematic'].includes(v),
   orientation: v => ['landscape', 'portrait'].includes(v),
   torch: v => typeof v === 'boolean',
-  nativeDeviceId: v => /^(back-(ultrawide|wide|tele|auto)|front)$/.test(v),
+  nativeDeviceId: v => /^(back-(ultrawide|wide|tele)|front)$/.test(v),
+  zoom: validZoom,
   webcam: v => WEBCAM_CHOICES.includes(v),
   lensSwitch: v => ['smooth', 'instant'].includes(v),
   bitrate: v => BITRATE_CHOICES.includes(v),
@@ -157,14 +162,18 @@ const NATIVE_REC_LOCKED = ['resolution', 'fps', 'codec', 'stabilization', 'orien
 let config = { ...DEFAULT_CONFIG };
 try {
   const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  if (saved && saved.nativeDeviceId === 'back-auto') saved.nativeDeviceId = 'back-wide';   // 前の版の「自動切替」
   for (const k of Object.keys(DEFAULT_CONFIG)) if (saved && CONFIG_RULES[k](saved[k])) config[k] = saved[k];
 } catch { /* first run */ }
 
 function applyConfigPatch(patch) {
   const changed = {};
+  if (patch && patch.nativeDeviceId === 'back-auto') patch.nativeDeviceId = 'back-wide';
   for (const [k, v] of Object.entries(patch || {})) {
     if (CONFIG_RULES[k] && CONFIG_RULES[k](v) && config[k] !== v) { config[k] = v; changed[k] = v; }
   }
+  // ズームの無い iPhone でレンズを替えた: 前の倍率は合わないので忘れる
+  if (changed.nativeDeviceId && !('zoom' in patch) && native.connected && !native.canZoom()) config.zoom = null;
   if (Object.keys(changed).length) {
     fs.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2), () => {});
   }
@@ -606,6 +615,15 @@ wssMain.on('connection', (ws, req) => {
         native.send({ type: 'record', action });
         break;
       }
+      case 'zoom': { // SPEC 4
+        if (me.role !== 'viewer') return;
+        if (msg.dir !== undefined) {
+          if (![-1, 0, 1].includes(msg.dir)) return;
+          me.zooming = msg.dir !== 0;
+          native.zoom({ type: 'zoom', dir: msg.dir });
+        } else if (validZoom(msg.to)) native.zoom({ type: 'zoom', to: msg.to, ...(msg.live === true ? { live: true } : {}) });
+        break;
+      }
       case 'keyframe': { // ビューアーがデコードに失敗した / 取りこぼした
         me.needKey = true;
         native.requestKeyframe();
@@ -632,6 +650,7 @@ wssMain.on('connection', (ws, req) => {
   ws.on('close', () => {
     const c = clients.get(id);
     if (c && c.role === 'vcam') console.log('Mac のカメラ: 止めました');
+    if (c && c.zooming) native.zoom({ type: 'zoom', dir: 0 });   // 長押しのまま閉じた
     if (clients.delete(id)) notifyViewerList();
   });
 });
@@ -1003,7 +1022,7 @@ const native = {
     // 名前の優先順 (SPEC 3.5): アプリで付けた名前 (hello.device) > USB なら lockdown の端末名 > 'iPhone'
     const usbName = this.route === 'usb' && (u.devices.get(+String(this.target).slice(4)) || {}).name;
     return {
-      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, build: h.build, cameras: h.cameras || [],
+      target: this.connected && this.route !== 'usb' ? this.target : this.wifiTarget, connected: this.connected, device: h.device || usbName || 'iPhone', model: h.model, version: h.version, build: h.build, cameras: h.cameras || [], features: Array.isArray(h.features) ? h.features : [],
       transport: this.route || 'wifi', error: this.wifiErrorText() || undefined, errorKey: this.wifiErrorText() ? wifiErrorKey(this.wifiErr) : undefined,
       usb: { ready: u.ready, missing: u.missing, disabled: u.disabled || undefined, help: u.missing ? usbHelp() : undefined, helpKey: u.missing ? usbHelpKey() : undefined, error: u.lastErr || undefined, device: dev ? (dev.name || 'iPhone') : undefined },
       // mDNS で見つかった iPhone。known = 一度つないだことがある (自動でつなぐ)。初めての iPhone は「つなぐ」を押すまでつながない
@@ -1452,7 +1471,21 @@ const native = {
 
   send(obj) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj)); },
   // iPhone へは config.deviceId でカメラを渡す (サーバーでは nativeDeviceId として持つ)
-  sendConfig() { this.send({ type: 'config', config: { ...config, deviceId: config.nativeDeviceId } }); },
+  sendConfig() {
+    const c = { ...config, deviceId: config.nativeDeviceId };
+    if (c.zoom === null) delete c.zoom;
+    this.send({ type: 'config', config: c });
+  },
+  canZoom() { return !!(this.hello && Array.isArray(this.hello.features) && this.hello.features.includes('zoom')); },
+  // ズームの命令。live は 1 秒に 30 回まで (多すぎる分は最後の 1 つだけ送る)
+  zoom(m) {
+    clearTimeout(this.zoomTimer); this.zoomTimer = null;
+    if (!this.connected || !this.canZoom()) return;
+    const wait = m.live ? (this.zoomAt || 0) + ZOOM_LIVE_MS - Date.now() : 0;
+    if (wait > 0) { this.zoomTimer = setTimeout(() => this.zoom(m), wait); return; }
+    if (m.live) this.zoomAt = Date.now();
+    this.send(m);
+  },
   // ビューアーが 1 つも無いときはプレビューを止めてもらう (電池・発熱)
   sendPreviewEnabled() { this.send({ type: 'preview', enabled: streamCount() > 0 }); },
   requestKeyframe() {
@@ -1528,6 +1561,9 @@ const native = {
           this.pendingStop.clear();
         }
         broadcastViewers({ type: 'native-status', status: msg, rec: this.recInfo() });
+        break;
+      case 'zoom-state': // ズームが動いているあいだ
+        if (validZoom(msg.factor)) broadcastViewers({ type: 'zoom-state', factor: msg.factor });
         break;
       case 'config': { // iPhone 側で設定を変えた / PC の設定を当てた結果
         const p = { ...(msg.config || {}) };

@@ -24,6 +24,9 @@ if (!new URLSearchParams(location.search).has('clean')) {
   <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
   <symbol id="i-exitfull" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5M18 22l-3-3 3-3M6 2l3 3-3 3"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
@@ -50,6 +53,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
         <span class="chip plain hidden" id="fmtChip"></span>
         <span class="chip plain hidden" id="pendChip"></span>
       </div>
+      <div class="zoomtip hidden" id="zoomTip" aria-hidden="true"></div>
       <div class="lostchip hidden" id="lostChip"><i class="spin" aria-hidden="true"></i><span id="lostText"></span></div>
       <div class="msg hidden" id="msg"></div>
       <div class="wait hidden" id="wait">
@@ -93,7 +97,13 @@ if (!new URLSearchParams(location.search).has('clean')) {
     </div>
 
     <div class="bar">
-      <div class="seg" id="lensSeg"></div>
+      <div class="zoom" id="zoomBox" role="group">
+        <button id="zoomOut" type="button" data-t-title="zoom.out" data-t-aria="zoom.out"><svg class="ic"><use href="#i-minus"/></svg></button>
+        <button id="zoomVal" type="button" data-t-title="zoom.reset" data-t-aria="zoom.reset">1×</button>
+        <button id="zoomIn" type="button" data-t-title="zoom.in" data-t-aria="zoom.in"><svg class="ic"><use href="#i-plus"/></svg></button>
+      </div>
+      <button class="icon" id="flipBtn" type="button" data-t-title="bar.flip" data-t-aria="bar.flip"><svg class="ic"><use href="#i-flip"/></svg></button>
+      <div class="seg hidden" id="lensSeg"></div>
       <span class="grow"></span>
       <button class="icon" id="torchBtn" data-t-aria="bar.torch"><svg class="ic"><use href="#i-bolt"/></svg></button>
       <button class="icon" id="dimBtn" data-t-title="bar.dim" data-t-aria="bar.dim"><svg class="ic"><use href="#i-moon"/></svg></button>
@@ -151,6 +161,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
 
 <script src="/strings.js"></script>
 <script src="/common.js"></script>
+<script src="/zoom.js"></script>
 <script src="/viewer.js"></script>
 </body>
 </html>

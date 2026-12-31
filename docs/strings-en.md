@@ -33,6 +33,10 @@
 | `wait.connect` | つなぐ | Connect |
 | `wait.connecting` | {ip} につないでいます… | Connecting to {ip}… |
 | `wait.ipLabel` | iPhone の番号 | iPhone address |
+| `zoom.out` | 縮小 | Zoom Out |
+| `zoom.reset` | 1×に戻す | Reset to 1× |
+| `zoom.in` | 拡大 | Zoom In |
+| `bar.flip` | 前面と背面を切り替え | Switch Between Front and Back |
 | `bar.torch` | ライト (L) | Light (L) |
 | `bar.torchHot` | 高温のためライトは使えません | Light isn't available while too hot |
 | `bar.dim` | iPhone の画面を暗くする | Turn iPhone screen off |
@@ -131,7 +135,6 @@
 | `cam.back-ultrawide` | 超広角 | Ultra Wide |
 | `cam.back-wide` | 広角 | Wide |
 | `cam.back-tele` | 望遠 | Telephoto |
-| `cam.back-auto` | 自動切替 | Auto |
 | `cam.front` | 前面 | Front |
 | `err.vcamLocal` | Mac のカメラは同じ PC からだけ使えます | Mac Camera only works on this computer |
 | `err.recLocked` | 録画中は変更できません。止めてから変えてください | Can't change while recording. Stop first. |
@@ -218,6 +221,7 @@
 | 日本語 (キー) | English |
 | --- | --- |
 | %@ に接続 | Last connected %@ |
+| %@倍 | %@ times |
 | %lld | (訳さない) |
 | 1080p・30fpsに下げる | Lower to 1080p · 30fps |
 | AppImageは実行権限をつけて開く | Make the AppImage executable, then open it |
@@ -265,7 +269,6 @@
 | いまは %@ | Now %@ |
 | この iPhoneの名前 | iPhone Name |
 | このアプリ | This app |
-| この機種で使えるものだけ表示 | Only cameras on this model are shown |
 | しくみ | How It Works |
 | すぐ | Instant |
 | つながったら残りを送ります。 | The rest will be sent when reconnected. |
@@ -286,7 +289,7 @@
 | キャンセル | Cancel |
 | サイト | Website |
 | シネマ | Cinematic |
-| ズームで自動選択 | Chosen by zoom |
+| ズーム | Zoom |
 | タップで戻る | Tap to return |
 | ダウンロードリンクを送る | Send Download Link |
 | フィードバック | Feedback |
@@ -312,6 +315,7 @@
 | 初回は「詳細情報」→「実行」 | First time: “More info” → “Run anyway” |
 | 削除 | Delete |
 | 前面 | Front |
+| 前面と背面を切り替え | Switch Between Front and Back |
 | 向き | Orientation |
 | 実際: %lld×%lld · %lldfps | Actual: %lld×%lld · %lldfps |
 | 広角 | Wide |
@@ -337,8 +341,8 @@
 | 空き容量が2GB未満のため録画できません | Can't record: less than 2 GB free |
 | 続ける | Continue |
 | 縦向き | Portrait |
+| 背面 | Back |
 | 背面のレンズ同士を、ズームでなめらかに切り替えます | Switches between back lenses smoothly with a zoom |
-| 自動切替 | Auto |
 | 自撮り | Selfie |
 | 解像度 | Resolution |
 | 設定 | Settings |

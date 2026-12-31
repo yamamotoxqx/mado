@@ -17,6 +17,7 @@ tools/fix-recording.js  保存済みの録画を直す (先頭が 0 秒でない
 public/              ブラウザ側
   viewer.html/js     PC のビューアー兼操作画面。?clean=1 は Webカメラ (OBS) 用、?app=1 は PC アプリ (Mado の画面)
   settings.html/js/css  設定 (/settings)。PC アプリでは設定ウィンドウ、ブラウザーではメイン画面に重ねる
+  zoom.js            ズームの操作 (マウス・トラックパッド・タッチ・キー。SPEC 9)
   strings.js         画面の文言 (ja と en。キーは同じにする。SPEC 9.1)
   viewer.css         ビューアーの見た目 (Kasane すみ)
   common.js          ビューアーと設定の小さな共通関数 (セグメント・ビットレートの目安など)
@@ -47,6 +48,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - サーバーの HTTP テスト: `npm run test:http` (localhost への 302・同じ PC の判定・共有の URL の案内ページ・/api/app/*・Wi-Fi のエラー表示・/settings・/api/reveal・保存先の変更と記憶・新しい共有設定)
 - 暗号の部品のテスト: `npm run test:noise` (公開の試験データ・Node と Swift の通信)
 - ペアリングのテスト: `npm run test:pairing` (本物の CameraServer.swift を Mac で動かす。6 桁・暗号化した録画・使い回し・間に入る相手・有線で鍵を渡す)
+- ズームのテスト: `npm run test:zoom` (命令の中継・PC の操作をヘッドレスの Chrome で確認。Chrome が無ければ操作は飛ばす)
 - 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
 - Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・鍵の無い端末は自動でつながない・消える)
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`

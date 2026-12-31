@@ -24,10 +24,10 @@ struct SettingsSheet: View {
                     .accessibilityLabel("閉じる")
                 }
 
-                // 使うカメラ (自動切替も含めた全部。録画中も切り替えられる)
+                // 使うカメラ (録画中も切り替えられる)
                 heading(String(localized: "使うカメラ"))
-                ForEach(model.cameras) { c in cameraRow(c) }
-                Text("この機種で使えるものだけ表示").font(.system(size: 14)).foregroundStyle(Theme.muted)
+                cameraRow(String(localized: "背面"), nil, front: false)
+                if model.hasBothSides { cameraRow(String(localized: "前面"), String(localized: "自撮り"), front: true) }
 
                 // 録画 (PC と共有。録画中は変更不可)
                 heading(String(localized: "録画")).padding(.top, 12)
@@ -223,17 +223,17 @@ struct SettingsSheet: View {
     private func label(_ t: String) -> some View { Text(t).font(.system(size: 15, weight: .bold)).padding(.top, 6) }
 
     /// 使うカメラの 1 行 (ラジオ)
-    private func cameraRow(_ c: CameraOption) -> some View {
-        let on = model.settings.deviceId == c.id
-        return Button { model.selectCamera(c.id) } label: {
+    private func cameraRow(_ title: String, _ detail: String?, front: Bool) -> some View {
+        let on = model.settings.isFront == front
+        return Button { model.selectSide(front: front) } label: {
             HStack(spacing: 16) {
                 ZStack {
                     Circle().strokeBorder(on ? Theme.accent : Theme.muted.opacity(0.7), lineWidth: 2).frame(width: 26, height: 26)
                     if on { Circle().fill(Theme.accent).frame(width: 12, height: 12) }
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(c.label).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
-                    Text(c.detail).font(.system(size: 14)).foregroundStyle(Theme.muted)
+                    Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
+                    if let detail { Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted) }
                 }
                 Spacer()
             }

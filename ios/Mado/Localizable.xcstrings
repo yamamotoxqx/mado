@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@倍" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ times"
+          }
+        }
+      }
+    },
     "%lld" : {
       "shouldTranslate" : false
     },
@@ -467,16 +477,6 @@
         }
       }
     },
-    "この機種で使えるものだけ表示" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only cameras on this model are shown"
-          }
-        }
-      }
-    },
     "しくみ" : {
       "localizations" : {
         "en" : {
@@ -677,12 +677,12 @@
         }
       }
     },
-    "ズームで自動選択" : {
+    "ズーム" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chosen by zoom"
+            "value" : "Zoom"
           }
         }
       }
@@ -937,6 +937,16 @@
         }
       }
     },
+    "前面と背面を切り替え" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Between Front and Back"
+          }
+        }
+      }
+    },
     "向き" : {
       "localizations" : {
         "en" : {
@@ -1187,22 +1197,22 @@
         }
       }
     },
+    "背面" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        }
+      }
+    },
     "背面のレンズ同士を、ズームでなめらかに切り替えます" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switches between back lenses smoothly with a zoom"
-          }
-        }
-      }
-    },
-    "自動切替" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto"
           }
         }
       }

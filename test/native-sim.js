@@ -419,6 +419,18 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
       const lines = c.status === 0 ? spawnSync(sm).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 300)}`];
       for (const l of lines) ok(l.startsWith('ok '), `つながっていないあいだの変更: ${l.replace(/^\w+ /, '')}`);
     }
+    // ズームの計算 (SPEC 3.1)
+    {
+      const zr = path.join(dir, 'zoom-rule');
+      const c = spawnSync('swiftc', ['-o', zr, path.join(__dirname, 'zoom-rule.swift'), path.join(ROOT, 'ios/Mado/Camera/ZoomMath.swift'), path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const lines = c.status === 0 ? spawnSync(zr).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 600)}`, '[]'];
+      const rows = JSON.parse(lines.pop());
+      for (const l of lines) ok(l.startsWith('ok '), `ズーム: ${l.replace(/^\w+ /, '')}`);
+      const bad = rows.find(r => Cj.zoomNext(r.f, r.up, r.min, 5) !== r.next || Cj.zoomLabel(r.f) !== r.label);
+      const n = (f, up) => (rows.find(r => r.f === f && r.up === up && r.min === 0.5) || {}).next;
+      ok(rows.length > 100 && !bad, `ズーム: ＋− の次の値と表示が iPhone とビューアーで全 ${rows.length} 通り一致${bad ? ` (違い ${JSON.stringify(bad)})` : ''}`);
+      ok(n(2.4, true) === 2.5 && n(2.5, true) === 3 && n(2.4, false) === 2 && n(1, false) === 0.5 && n(0.5, true) === 1, 'ズーム: 2.4→2.5→3、2.4→2、1→0.5→1');
+    }
     fs.copyFileSync(path.join(__dirname, 'live-rule.swift'), path.join(dir, 'main.swift'));
     const bin = path.join(dir, 'live-rule');
     const cc = spawnSync('swiftc', ['-o', bin, path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift'), path.join(ROOT, 'ios/Mado/UI/Strings.swift'), path.join(dir, 'main.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });

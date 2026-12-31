@@ -56,6 +56,12 @@ window.CamCommon = (() => {
   }
 
   // カメラの名前はこの画面の言語で (iPhone が送る label は iPhone の言語のため)。知らない ID なら iPhone の label
+  // ズーム (SPEC 3.1)。iPhone の ZoomMath と同じ規則 (test:native が比べる)
+  function zoomLabel(f) { return `${Math.round(f * 10) / 10}×`; }
+  function zoomNext(f, up, min, max) {
+    const n = up ? Math.floor((f + 0.02) / 0.5) + 1 : Math.ceil((f - 0.02) / 0.5) - 1;
+    return Math.min(Math.max(n * 0.5, min), max);
+  }
   function camLabel(c) { return T.msg('cam.' + c.id, null, c.label || c.id); }
 
   function resLabel(w, h) { const s = Math.min(w, h); return s >= 2160 ? '4K' : s ? `${s}p` : '—'; }
@@ -137,5 +143,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText };
+  return { zoomLabel, zoomNext, camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText };
 })();

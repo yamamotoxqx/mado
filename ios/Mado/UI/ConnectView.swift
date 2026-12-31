@@ -30,7 +30,7 @@ struct ConnectView: View {
                         HStack {
                             Text(currentLabel).font(.system(size: 15)).foregroundStyle(Theme.muted)
                             Spacer()
-                            Button { model.cycleCamera() } label: {
+                            Button { model.flipCamera() } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 15, weight: .semibold))
                                     Text("切り替え").font(.system(size: 15, weight: .bold))
@@ -97,7 +97,7 @@ struct ConnectView: View {
     }
 
     private var currentLabel: String {
-        model.cameras.first { $0.id == model.settings.deviceId }?.label ?? ""
+        model.settings.isFront ? String(localized: "前面") : String(localized: "背面")
     }
 
     private var wifiDetail: String {

@@ -3,17 +3,15 @@ import UIKit
 
 /// 選べるカメラ (SPEC 3.1: 機種で見つかったものだけ)
 struct CameraOption: Identifiable, Equatable {
-    let id: String          // back-ultrawide / back-wide / back-tele / back-auto / front
+    let id: String          // back-ultrawide / back-wide / back-tele / front
     let label: String       // 超広角 など
     let detail: String      // 0.5× など
     let position: AVCaptureDevice.Position
     let hasTorch: Bool
     let uniqueID: String    // 使う AVCaptureDevice (背面レンズは自動切替カメラ 1 台を共有)
-    let zoom: CGFloat       // そのレンズにする videoZoomFactor (単体カメラは 1)
+    let factor: Double      // 広角を 1× とした倍率 (前面は 1)
     /// 録画・プレビューで使える 解像度×fps (例 "4k60")
     let modes: [String]
-    /// 撮影画面の切替に出すか (単体レンズと前面だけ。自動切替は設定で選ぶ。SPEC 8.1)
-    var isSingleLens: Bool { id != "back-auto" }
 }
 
 /// レンズ切り替えのズームの動き (SPEC 3.1)。見た目はここを調整する
@@ -30,12 +28,10 @@ enum LensZoom {
 }
 
 private struct ZoomAnim {
-    let device: AVCaptureDevice
-    let from: CGFloat
-    let to: CGFloat
+    let from: Double   // 倍率 (広角が 1)
+    let to: Double
     let start: CFTimeInterval
     let duration: Double
-    var current: CGFloat
 }
 
 /// 実際に効いている値 (status で PC に返す)
@@ -60,6 +56,7 @@ struct CameraActual: Equatable {
 /// 設定の変更は sessionQueue、フレームの処理は outputQueue で行う。
 ///
 /// レンズの切り替え (SPEC 3.1):
+/// - カメラと倍率は place / zoom / zoomDrive で動かす。
 /// - 背面のレンズ同士は、自動切替カメラ (builtInTripleCamera / builtInDualWideCamera / builtInDualCamera) を 1 台として使い、
 ///   videoZoomFactor だけを変える。入力もフォーマットも変わらないので、録画は同じファイルで続く。
 /// - 前面⇄背面は入力を差し替える。解像度・fps が同じなら同じファイルで続ける (切り替え中は映像が少し止まる)。
@@ -80,9 +77,17 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private let outbox: Outbox
 
     private(set) var options: [CameraOption] = []
+    /// 背面のレンズ (倍率の小さい順)
+    var lenses: [ZoomLens] { options.filter { $0.position == .back }.map { ZoomLens(id: $0.id, factor: $0.factor) } }
+    /// 自動切替カメラの、広角の videoZoomFactor
+    private var virtualWide = 1.0
 
     /// 実際の値が変わった (メインスレッド)
     var onActual: ((CameraActual) -> Void)?
+    /// ズームが動いた・範囲が変わった (メインスレッド。動いているあいだは 1 秒に 10 回まで)
+    var onZoom: ((ZoomState) -> Void)?
+    /// ズームが止まって 0.5 秒たった (メインスレッド)。使っているカメラと倍率
+    var onZoomSettled: ((String, Double) -> Void)?
     /// 中断の開始/終了 (メインスレッド)
     var onInterrupted: ((Bool) -> Void)?
     /// 録画系のエラー (メインスレッド)
@@ -98,8 +103,21 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var lastPortraitAngle: CGFloat = 90
     private var rotationAngle: CGFloat = 0
     private var actual = CameraActual()
-    /// レンズ切り替えのズームの動きの状態 (LensZoom)
-    private var zoomAnim: ZoomAnim?          // sessionQueue でだけ触る
+    // ズーム (sessionQueue でだけ触る)。カメラと倍率はここが正で、configure は RecSettings の deviceId・zoom を見ない
+    // (動いている途中にほかの設定が届いても、倍率が戻らないように)
+    private var cameraId = "back-wide"
+    private var factor = 1.0                 // 今の倍率
+    private var goal = 1.0                   // 向かっている倍率
+    private var zoomScale = 1.0              // videoZoomFactor = 倍率 × これ
+    private var singleLens = false           // 単体レンズを使っている (レンズが替わると入力の差し替え)
+    private var zoomAnim: ZoomAnim?          // ボタンの動き (LensZoom)
+    private var driveDir = 0.0               // 長押し (1 / -1 / 0)
+    private var driveAt: CFTimeInterval = 0  // 最後に長押しの知らせが届いた時刻
+    private var lastTick: CFTimeInterval = 0
+    private var lastMoveAt: CFTimeInterval = 0
+    private var settling = false
+    private var reported: ZoomState?
+    private var lastReportAt: CFTimeInterval = 0
     private lazy var zoomLink: CADisplayLink = {
         let l = CADisplayLink(target: self, selector: #selector(zoomTick))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -150,7 +168,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             found.first { $0.deviceType == t && $0.position == p }
         }
         var list: [(CameraOption, AVCaptureDevice)] = []
-        func add(_ id: String, _ label: String, _ detail: String, _ d: AVCaptureDevice?, zoom: CGFloat = 1, phys: AVCaptureDevice? = nil) {
+        func add(_ id: String, _ label: String, _ detail: String, _ d: AVCaptureDevice?, factor: Double = 1, phys: AVCaptureDevice? = nil) {
             guard let d else { return }
             var modes = Self.modes(of: d)
             modeCache[d.uniqueID] = modes
@@ -161,12 +179,9 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 for m in pm where !modes.contains(m) { modes.append(m) }
             }
             list.append((CameraOption(id: id, label: label, detail: detail, position: d.position, hasTorch: d.hasTorch,
-                                      uniqueID: d.uniqueID, zoom: zoom, modes: modes), d))
+                                      uniqueID: d.uniqueID, factor: factor, modes: modes), d))
         }
-        func times(_ z: CGFloat) -> String {
-            let s = z == z.rounded() ? String(Int(z)) : String(format: "%.1f", z)
-            return "\(s)×"
-        }
+        func times(_ z: Double) -> String { "\(ZoomMath.label(z))×" }
 
         let virtual = first(.builtInTripleCamera, .back) ?? first(.builtInDualWideCamera, .back) ?? first(.builtInDualCamera, .back)
         if let v = virtual {
@@ -178,15 +193,16 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             default: wide = 1; tele = f.first ?? 2   // builtInDualCamera (広角 + 望遠)
             }
             let pu = first(.builtInUltraWideCamera, .back), pw = first(.builtInWideAngleCamera, .back), pt = first(.builtInTelephotoCamera, .back)
-            if let u = ultra { add("back-ultrawide", String(localized: "超広角"), times(u / wide), v, zoom: u, phys: pu) }
-            add("back-wide", String(localized: "広角"), "1×", v, zoom: wide, phys: pw)
-            if let t = tele { add("back-tele", String(localized: "望遠"), times(t / wide), v, zoom: t, phys: pt) }
-            add("back-auto", String(localized: "自動切替"), String(localized: "ズームで自動選択"), v, zoom: wide, phys: pw)
+            virtualWide = Double(wide)
+            func f1(_ z: CGFloat) -> Double { ZoomMath.round2(Double(z / wide)) }
+            if let u = ultra { add("back-ultrawide", String(localized: "超広角"), times(f1(u)), v, factor: f1(u), phys: pu) }
+            add("back-wide", String(localized: "広角"), "1×", v, phys: pw)
+            if let t = tele { add("back-tele", String(localized: "望遠"), times(f1(t)), v, factor: f1(t), phys: pt) }
         } else {
             // 自動切替カメラが無い機種 (背面が 1 つ) は単体カメラを使う
-            add("back-ultrawide", String(localized: "超広角"), "0.5×", first(.builtInUltraWideCamera, .back))
+            add("back-ultrawide", String(localized: "超広角"), "0.5×", first(.builtInUltraWideCamera, .back), factor: 0.5)
             add("back-wide", String(localized: "広角"), "1×", first(.builtInWideAngleCamera, .back))
-            add("back-tele", String(localized: "望遠"), "2×", first(.builtInTelephotoCamera, .back))
+            add("back-tele", String(localized: "望遠"), "2×", first(.builtInTelephotoCamera, .back), factor: 2)
         }
         add("front", String(localized: "前面"), String(localized: "自撮り"), first(.builtInWideAngleCamera, .front))
         options = list.map { $0.0 }
@@ -241,16 +257,24 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     }
 
     private func configure(_ s: RecSettings) {
-        let id = devices[s.deviceId] != nil ? s.deviceId : (devices["back-wide"] != nil ? "back-wide" : options.first?.id ?? "")
-        guard var device = devices[id], let opt = option(id) else { report(String(localized: "カメラが見つかりません")); return }
-        // 自動切替カメラで要求した形式が使えず、単体レンズなら使える → 単体レンズ (レンズ切替は入力の差し替えになる)
-        var zoom = opt.zoom
+        if devices[cameraId] == nil { cameraId = devices["back-wide"] != nil ? "back-wide" : options.first?.id ?? "" }
         let mode = "\(s.resolution.rawValue)\(s.fps)"
-        if device.isVirtualDevice, modeCache[device.uniqueID]?.contains(mode) != true,
-           let p = physical[id], modeCache[p.uniqueID]?.contains(mode) == true {
-            device = p
-            zoom = 1
+        if let v = devices[cameraId], v.isVirtualDevice {
+            let single = ZoomMath.singleLens(for: goal, current: cameraId, in: lenses)
+            // 自動切替カメラで要求した形式が使えず、単体レンズなら使える → 単体レンズ (レンズ切替は入力の差し替えになる)
+            let usesSingle = modeCache[v.uniqueID]?.contains(mode) != true
+                && physical[single].map { modeCache[$0.uniqueID]?.contains(mode) == true } == true
+            cameraId = usesSingle ? single : ZoomMath.lens(for: goal, in: lenses)
+            singleLens = usesSingle
+        } else {
+            singleLens = cameraId != "front" && lenses.count > 1
+            if singleLens { cameraId = ZoomMath.singleLens(for: goal, current: cameraId, in: lenses) }
         }
+        let id = cameraId
+        guard var device = devices[id], let opt = option(id) else { report(String(localized: "カメラが見つかりません")); return }
+        if singleLens, device.isVirtualDevice, let p = physical[id] { device = p }
+        zoomScale = opt.position == .front ? 1
+            : ZoomMath.scale(virtualWide: device.isVirtualDevice ? virtualWide : nil, lens: ZoomLens(id: id, factor: opt.factor))
         let prev = applied
         let prevId = actual.cameraId
 
@@ -298,20 +322,19 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 device.activeVideoMaxFrameDuration = dur
                 formatChanged = true
             }
-            if formatChanged { zoomAnim = nil }
-            // レンズ = ズーム倍率 (自動切替カメラ)。レンズを選んだときは明るさ・距離での勝手な切り替えをしない
+            // レンズはズーム倍率だけで替わる (自動切替カメラ)。明るさ・距離での勝手な切り替えはしない
             if device.isVirtualDevice && device.primaryConstituentDeviceSwitchingBehavior != .unsupported {
-                if id == "back-auto" {
-                    if device.primaryConstituentDeviceSwitchingBehavior != .auto {
-                        device.setPrimaryConstituentDeviceSwitchingBehavior(.auto, restrictedSwitchingBehaviorConditions: [])
-                    }
-                } else if device.primaryConstituentDeviceSwitchingBehavior != .restricted
-                            || device.primaryConstituentDeviceRestrictedSwitchingBehaviorConditions != [] {
+                if device.primaryConstituentDeviceSwitchingBehavior != .restricted
+                    || device.primaryConstituentDeviceRestrictedSwitchingBehaviorConditions != [] {
                     device.setPrimaryConstituentDeviceSwitchingBehavior(.restricted, restrictedSwitchingBehaviorConditions: [])
                 }
             }
-            let z = min(max(zoom, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
-            applyZoom(z, to: device, smooth: s.smoothLens && !deviceChanged && !formatChanged)
+            if deviceChanged || formatChanged {
+                zoomAnim = nil
+                goal = ZoomMath.clamp(goal, zoomLimits(device).min, zoomLimits(device).max)
+                factor = goal
+                device.videoZoomFactor = deviceZoom(factor, device)
+            }
             // ライト (前面・ライトの無いカメラでは消える)
             if device.hasTorch {
                 let mode: AVCaptureDevice.TorchMode = s.torch ? .on : .off
@@ -334,10 +357,11 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         if !session.isRunning { session.startRunning() }
         applied = s
         updateActual(device: device, opt: opt, s: s)
+        reportZoom()
 
         // 記録 (SPEC 3.2)
         if prevId != id {
-            logEvent(["type": "lens", "camera": id, "label": opt.label, "zoom": opt.detail, "zoomFactor": Double(opt.zoom), "focal35": actual.focal35])
+            logEvent(["type": "lens", "camera": id, "label": opt.label, "zoom": opt.detail, "zoomFactor": Double(device.videoZoomFactor), "focal35": actual.focal35])
         }
         if let p = prev, p.torch != s.torch { logEvent(["type": "torch", "on": actual.torch]) }
 
@@ -347,52 +371,170 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         #endif
     }
 
-    /// レンズ切り替えのズーム (SPEC 3.1)。背面の自動切替カメラでは CADisplayLink で毎フレーム videoZoomFactor を更新し、
-    /// イージング (LensZoom.curve) で倍率を補間する (ゆっくり動き出し、途中で加速し、すっと止まる)。
-    /// フレームは途切れず、録画も同じファイルで続く。動いている途中で別のレンズが選ばれたら、今の倍率から新しい目標へ折り返す。
-    /// lockForConfiguration 中 (sessionQueue) に呼ぶ。
-    private func applyZoom(_ z: CGFloat, to device: AVCaptureDevice, smooth: Bool) {
-        if let a = zoomAnim, a.device !== device { zoomAnim = nil }   // 別のカメラに替わった
-        let current = device.videoZoomFactor
-        let target = zoomAnim?.to ?? current
-        guard abs(target - z) > 0.001 else { return }   // すでにその倍率 (へ向かっている)
-        if smooth, device.isVirtualDevice, abs(current - z) > 0.05 {
-            let octaves = abs(log2(Double(z / current)))
-            // 0.5×⇄1× (1 段) で LensZoom.duration。途中からの折り返しなど短い距離は短くする
-            let duration = min(max(LensZoom.duration * octaves, LensZoom.minDuration), LensZoom.maxDuration)
-            zoomAnim = ZoomAnim(device: device, from: current, to: z, start: CACurrentMediaTime(), duration: duration, current: current)
-            DispatchQueue.main.async { self.zoomLink.isPaused = false }
-        } else {
-            zoomAnim = nil
-            device.videoZoomFactor = z
+    // MARK: ズーム (SPEC 3.1)
+
+    private func deviceZoom(_ f: Double, _ d: AVCaptureDevice) -> CGFloat {
+        min(max(CGFloat(f * zoomScale), d.minAvailableVideoZoomFactor), d.maxAvailableVideoZoomFactor)
+    }
+
+    private func zoomLimits(_ d: AVCaptureDevice) -> ZoomState {
+        let o = option(cameraId)
+        return ZoomMath.state(factor: factor, lenses: lenses, current: o?.position == .back ? ZoomLens(id: cameraId, factor: o?.factor ?? 1) : nil,
+                              single: singleLens, scale: zoomScale, deviceMax: Double(d.maxAvailableVideoZoomFactor), moving: settling)
+    }
+
+    /// 使うカメラと倍率を決める (設定で選んだ・前面⇄背面・PC の設定が届いた)。まだ動いていなければ、動かすときに使う
+    func place(_ id: String, zoom: Double) {
+        sessionQueue.async {
+            self.driveDir = 0
+            let same = (id == "front") == (self.cameraId == "front")
+            guard let device = self.videoInput?.device, let s = self.applied else {
+                self.cameraId = id; self.goal = zoom; self.factor = zoom
+                return
+            }
+            if same { self.move(to: zoom, device) }
+            else {
+                self.zoomAnim = nil
+                self.cameraId = id; self.goal = zoom; self.factor = zoom
+                self.configure(s)
+            }
+            self.zoomMoved()
         }
+    }
+
+    /// `live`: 指やホイールに合わせてすぐ (レンズをまたがない)。それ以外はボタン・＋− で、なめらかに動かす
+    func zoom(to f: Double, live: Bool) {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device else { return }
+            self.driveDir = 0
+            if live {
+                let l = self.zoomLimits(device)
+                self.zoomAnim = nil
+                self.set(ZoomMath.clamp(f, l.pinchMin, l.pinchMax), device)
+                self.goal = self.factor
+            } else { self.move(to: f, device) }
+            self.zoomMoved()
+        }
+    }
+
+    /// 長押し: ゆっくり動かし続ける。0 で止める。1 秒知らせが来なければ自分で止める
+    func zoomDrive(_ dir: Int) {
+        sessionQueue.async {
+            guard dir != 0 else {
+                if self.driveDir != 0 { self.driveDir = 0; self.reportZoom(force: true) }
+                return
+            }
+            let now = CACurrentMediaTime()
+            if self.driveDir == 0 { self.lastTick = now }
+            self.driveDir = dir > 0 ? 1 : -1
+            self.driveAt = now
+            self.zoomAnim = nil
+            self.goal = self.factor
+            self.zoomMoved()
+            DispatchQueue.main.async { self.zoomLink.isPaused = false }
+        }
+    }
+
+    private func set(_ f: Double, _ device: AVCaptureDevice) {
+        do {
+            try device.lockForConfiguration()
+            device.videoZoomFactor = deviceZoom(f, device)
+            device.unlockForConfiguration()
+            factor = f
+        } catch { zoomAnim = nil }
+    }
+
+    /// 目標の倍率へ。単体レンズでレンズが替わるときは入力を差し替える (録画は同じファイルのまま)。
+    /// それ以外は CADisplayLink で毎フレーム、LensZoom.curve で補間する (フレームは途切れない)
+    private func move(to f: Double, _ device: AVCaptureDevice) {
+        let l = zoomLimits(device)
+        let z = ZoomMath.clamp(f, l.min, l.max)
+        if singleLens, let s = applied {
+            let next = ZoomMath.singleLens(for: z, current: cameraId, in: lenses)
+            if next != cameraId {
+                zoomAnim = nil
+                cameraId = next; goal = z; factor = z
+                configure(s)
+                return
+            }
+        }
+        goal = z
+        let octaves = abs(log2(z / factor))
+        let crossing = !singleLens && cameraId != "front" && ZoomMath.lens(for: z, in: lenses) != ZoomMath.lens(for: factor, in: lenses)
+        if octaves < 0.01 || (crossing && applied?.smoothLens == false) {
+            zoomAnim = nil
+            set(z, device)
+            return
+        }
+        let duration = min(max(LensZoom.duration * octaves, LensZoom.minDuration), LensZoom.maxDuration)
+        zoomAnim = ZoomAnim(from: factor, to: z, start: CACurrentMediaTime(), duration: duration)
+        DispatchQueue.main.async { self.zoomLink.isPaused = false }
     }
 
     /// 1 フレームぶん進める (ディスプレイリンクから sessionQueue で呼ぶ)
     private func stepZoom() {
-        guard var a = zoomAnim else { DispatchQueue.main.async { self.zoomLink.isPaused = true }; return }
-        let t = min(max((CACurrentMediaTime() - a.start) / a.duration, 0), 1)
-        // 倍率は対数で補間する (段数が一定の速さで動いて見えるため)
-        let z = t >= 1 ? a.to : a.from * CGFloat(pow(Double(a.to / a.from), LensZoom.curve(t)))
-        do {
-            try a.device.lockForConfiguration()
-            a.device.videoZoomFactor = min(max(z, a.device.minAvailableVideoZoomFactor), a.device.maxAvailableVideoZoomFactor)
-            a.device.unlockForConfiguration()
-        } catch { zoomAnim = nil; return }
-        a.current = z
-        if t >= 1 {
-            zoomAnim = nil
+        guard let device = videoInput?.device, zoomAnim != nil || driveDir != 0 else {
             DispatchQueue.main.async { self.zoomLink.isPaused = true }
-            refreshActualAfterZoom()
-        } else { zoomAnim = a }
+            return
+        }
+        let now = CACurrentMediaTime()
+        if let a = zoomAnim {
+            let t = min(max((now - a.start) / a.duration, 0), 1)
+            // 倍率は対数で補間する (段数が一定の速さで動いて見えるため)
+            set(t >= 1 ? a.to : a.from * pow(a.to / a.from, LensZoom.curve(t)), device)
+            if t >= 1 { zoomAnim = nil }
+        } else if now - driveAt > 1 {
+            driveDir = 0
+        } else {
+            let l = zoomLimits(device)
+            let f = factor * pow(2, driveDir * min(now - lastTick, 0.1) / ZoomMath.secondsPerDouble)
+            set(ZoomMath.clamp(f, l.pinchMin, l.pinchMax), device)
+            goal = factor
+        }
+        lastTick = now
+        zoomMoved()
     }
 
     @objc private func zoomTick() { sessionQueue.async { self.stepZoom() } }
 
-    /// ズームが着いたあと、35mm 換算の焦点距離など actual を更新して PC に知らせる
-    private func refreshActualAfterZoom() {
-        guard let device = videoInput?.device, zoomAnim == nil, let opt = option(actual.cameraId), let s = applied else { return }
-        updateActual(device: device, opt: opt, s: s)
+    /// 動いた。止まって 0.5 秒たったら settle
+    private func zoomMoved() {
+        lastMoveAt = CACurrentMediaTime()
+        if !settling { settling = true; waitSettle(0.5) }
+        reportZoom(force: zoomAnim == nil && driveDir == 0)
+    }
+
+    private func waitSettle(_ after: Double) {
+        sessionQueue.asyncAfter(deadline: .now() + after) {
+            let rest = 0.5 - (CACurrentMediaTime() - self.lastMoveAt)
+            if self.zoomAnim != nil || self.driveDir != 0 { return self.waitSettle(0.5) }
+            if rest > 0.01 { return self.waitSettle(rest) }
+            self.settling = false
+            guard let device = self.videoInput?.device, let s = self.applied else { return }
+            if !self.singleLens, self.cameraId != "front" { self.cameraId = ZoomMath.lens(for: self.factor, in: self.lenses) }
+            let before = self.actual.cameraId
+            if let o = self.option(self.cameraId) {
+                self.updateActual(device: device, opt: o, s: s)
+                if before != o.id {
+                    self.logEvent(["type": "lens", "camera": o.id, "label": o.label, "zoom": o.detail, "zoomFactor": Double(device.videoZoomFactor), "focal35": self.actual.focal35])
+                }
+            }
+            self.logEvent(["type": "zoom", "factor": ZoomMath.round2(self.factor), "focal35": self.actual.focal35])
+            self.reportZoom(force: true)
+            let id = self.cameraId, f = ZoomMath.round2(self.factor)
+            DispatchQueue.main.async { self.onZoomSettled?(id, f) }
+        }
+    }
+
+    private func reportZoom(force: Bool = false) {
+        guard let device = videoInput?.device else { return }
+        let now = CACurrentMediaTime()
+        guard force || !settling || now - lastReportAt >= 0.1 else { return }
+        let st = zoomLimits(device)
+        guard st != reported else { return }
+        reported = st
+        lastReportAt = now
+        DispatchQueue.main.async { self.onZoom?(st) }
     }
 
     /// 向き・手ぶれ補正・反転 (入力を差し替えるとつなぎ直されるので毎回当てる)
@@ -452,7 +594,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         a.fps = device.activeVideoMinFrameDuration.seconds > 0 ? (1 / device.activeVideoMinFrameDuration.seconds) : 0
         a.cameraId = opt.id
         a.lens = opt.label
-        a.zoom = opt.zoom
+        a.zoom = device.videoZoomFactor
         a.seamless = device.isVirtualDevice
         a.focal35 = Self.focal35(device: device, zoom: device.videoZoomFactor)
         a.torch = device.hasTorch && device.torchMode == .on
@@ -722,7 +864,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         sessionQueue.async {
             for o in self.options {
                 guard let d = self.devices[o.id] else { continue }
-                print("[Mado] \(o.id) \(d.deviceType.rawValue) virtual=\(d.isVirtualDevice) switchOver=\(d.virtualDeviceSwitchOverVideoZoomFactors) zoom=\(o.zoom) modes=\(self.modeCache[d.uniqueID] ?? [])")
+                print("[Mado] \(o.id) \(d.deviceType.rawValue) virtual=\(d.isVirtualDevice) switchOver=\(d.virtualDeviceSwitchOverVideoZoomFactors) 倍率=\(o.factor) modes=\(self.modeCache[d.uniqueID] ?? [])")
                 if let p = self.physical[o.id] { print("[Mado]   単体 \(p.deviceType.rawValue) modes=\(self.modeCache[p.uniqueID] ?? [])") }
             }
             guard let v = self.devices["back-wide"], v.isVirtualDevice else { print("[Mado] 自動切替カメラなし"); return }
@@ -739,9 +881,11 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             var s = RecSettings()
             s.resolution = .k4
             s.fps = fps
-            s.deviceId = id
+            let cfg = s
             sessionQueue.asyncAfter(deadline: .now() + 1 + Double(i) * 3) {
-                self.configure(s)
+                self.cameraId = id
+                self.goal = self.option(id)?.factor ?? 1
+                self.configure(cfg)
             }
             sessionQueue.asyncAfter(deadline: .now() + 3 + Double(i) * 3) {
                 guard let d = self.videoInput?.device else { return }

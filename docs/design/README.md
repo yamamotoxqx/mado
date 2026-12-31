@@ -48,6 +48,13 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoPairingPc.png | 6 桁の入力・設定の「保存した iPhone」 | 6.5 |
 | MadoPairingPcWrongDark.png | 6 桁が違ったとき (ダーク) | 6.5 |
 
+## ズーム (SPEC 3.1・9)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoZoomPhone.png | iPhone の撮影画面 (いつもの・2 本指・ズームしたあと) と設定 | 6.6 |
+| MadoZoomPc.png | PC の操作バーとズーム中 | 6.6 |
+
 ## アイコン
 
 | ファイル | 中身 |

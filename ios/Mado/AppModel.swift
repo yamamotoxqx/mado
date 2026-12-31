@@ -13,6 +13,14 @@ final class AppModel: ObservableObject {
     @Published var viaUSB = false
     @Published var settings = RecSettings.load()
     @Published var actual = CameraActual()
+    /// ズーム (今の倍率・範囲・ボタン。SPEC 3.1)
+    @Published var zoom = ZoomState()
+    /// 2 本指でズームしているあいだ (離して 1 秒まで) 目盛りを出す
+    @Published var zoomRuler = false
+    private var pinchBase: Double?
+    private var rulerTask: Task<Void, Never>?
+    /// PC と最後にやりとりした倍率。PC から違う値が来たときだけ動かす (動いている途中に、ほかの設定と一緒に古い倍率が届いても戻さない)
+    private var sharedZoom: Double?
     @Published var recStartedAt: Date? {
         didSet { server.setRecording(recStartedAt != nil); updatePairingAllowed() }
     }
@@ -97,6 +105,12 @@ final class AppModel: ObservableObject {
         camera = CameraController(outbox: outbox)
         server = CameraServer(outbox: outbox, store: store)
         pendingBytes = outbox.pendingBytes
+        // 前の版の設定には倍率が無い: 選んでいたレンズの倍率にする
+        if settings.zoom <= 0 { settings.zoom = camera.option(settings.deviceId)?.factor ?? 1 }
+        if !settings.isFront { settings.backZoom = settings.zoom }
+        camera.place(settings.deviceId, zoom: settings.zoom)
+        camera.onZoom = { [weak self] z in self?.zoomChanged(z) }
+        camera.onZoomSettled = { [weak self] id, f in self?.zoomSettled(id, f) }
 
         camera.onActual = { [weak self] a in self?.actualChanged(a) }
         camera.onError = { [weak self] e in self?.lastError = e }
@@ -110,7 +124,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.connected = c
             self.configSynced = false
-            if !c { self.serverVersion = nil }
+            if !c { self.serverVersion = nil; self.camera.zoomDrive(0) }
             if c { self.lastError = nil; self.previewWanted = true; self.oldPC = false }
             self.updatePairingAllowed()
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
@@ -348,14 +362,79 @@ final class AppModel: ObservableObject {
         // ライブ映像: 録画中・Wi-Fi は 4K30 を選べない。Wi-Fi で録画中は 1080p60 も (SPEC 3.4)
         if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
         if !configSynced { offlineKeys.formUnion(s.changedKeys(from: settings).subtracting(["torch"])) }
-        settings = s
-        s.save()
-        applyCamera(force: true)
-        updatePreview()
-        server.sendJSON(["type": "config", "config": s.asConfig])
+        setSettings(s)
+        sendConfig()
     }
 
-    func selectCamera(_ id: String) { update { $0.deviceId = id } }
+    /// 設定を当てる。カメラか倍率が変わったら、そこへ動かす
+    private func setSettings(_ s: RecSettings) {
+        let moves = s.deviceId != settings.deviceId || s.zoom != settings.zoom
+        settings = s
+        s.save()
+        if moves { camera.place(s.deviceId, zoom: s.zoom) }
+        applyCamera(force: true)
+        updatePreview()
+    }
+
+    private func sendConfig() {
+        sharedZoom = settings.zoom
+        server.sendJSON(["type": "config", "config": settings.asConfig])
+    }
+
+    // MARK: カメラとズーム (SPEC 3.1)
+
+    var hasBothSides: Bool { cameras.contains { $0.position == .front } && cameras.contains { $0.position == .back } }
+
+    /// 前面⇄背面。背面は前の倍率に戻り、前面は 1× から
+    func selectSide(front: Bool) {
+        guard front != settings.isFront else { return }
+        update { s in
+            if front { s.backZoom = self.zoom.factor; s.deviceId = "front"; s.zoom = 1 }
+            else { s.zoom = s.backZoom; s.deviceId = ZoomMath.lens(for: s.zoom, in: self.camera.lenses) }
+        }
+    }
+    func flipCamera() { selectSide(front: !settings.isFront) }
+
+    /// ズームのボタン。今の範囲のボタンを押すと、そのレンズの倍率に戻る
+    func zoomButton(_ stop: Double) { camera.zoom(to: stop, live: false) }
+    /// VoiceOver の上下のスワイプ
+    func zoomStep(up: Bool) { camera.zoom(to: ZoomMath.next(zoom.factor, up: up, min: zoom.min, max: zoom.max), live: false) }
+
+    /// 2 本指。始めたときの倍率 × 指の広がり
+    func pinch(_ scale: Double) {
+        if pinchBase == nil { pinchBase = zoom.factor }
+        rulerTask?.cancel()
+        if !zoomRuler { withAnimation(.easeOut(duration: 0.15)) { zoomRuler = true } }
+        camera.zoom(to: (pinchBase ?? 1) * scale, live: true)
+    }
+    func pinchEnded() {
+        pinchBase = nil
+        rulerTask?.cancel()
+        rulerTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { self?.zoomRuler = false } }
+        }
+    }
+
+    private func zoomChanged(_ z: ZoomState) {
+        zoom = z
+        guard connected else { return }
+        server.sendJSON(z.moving ? ["type": "zoom-state", "factor": ZoomMath.round2(z.factor)] : statusJSON())
+    }
+
+    /// 止まって 0.5 秒たった倍率を保存して、PC にも送る
+    private func zoomSettled(_ id: String, _ f: Double) {
+        var s = settings
+        s.deviceId = id
+        s.zoom = f
+        if !s.isFront { s.backZoom = f }
+        guard s != settings else { return }
+        if !configSynced { offlineKeys.formUnion(["deviceId", "zoom"]) }
+        settings = s
+        s.save()
+        appliedCapture = captureSettings   // カメラはもうこの倍率なので、当て直さない
+        sendConfig()
+    }
 
     func toggleTorch() { update { $0.torch.toggle() } }
 
@@ -392,19 +471,14 @@ final class AppModel: ObservableObject {
 
     var currentCameraHasTorch: Bool { camera.option(settings.deviceId)?.hasTorch == true }
 
-    /// 接続待ちの「切り替え」: 単体レンズと前面を順に
-    func cycleCamera() {
-        let list = cameras.filter(\.isSingleLens)
-        guard !list.isEmpty else { return }
-        let i = list.firstIndex { $0.id == settings.deviceId } ?? -1
-        selectCamera(list[(i + 1) % list.count].id)
-    }
-
     /// PC からの設定。録画中は録画の項目を変えない。最後に iPhone の実際の設定を送り返す (設定を 1 つに保つ。SPEC 4)
     private func applyRemoteConfig(_ c: [String: Any]) {
         var s = settings.merged(with: c, cameraIds: Set(cameras.map(\.id)))
         // つながっていないあいだに変えた項目は iPhone の値にして送り返す
         if !offlineKeys.isEmpty { s = s.overlaying(offlineKeys, from: settings) }
+        let z = (c["zoom"] as? NSNumber)?.doubleValue
+        s = s.placingCamera(from: settings, hasZoom: z != nil || offlineKeys.contains("zoom"),
+                            takeZoom: !configSynced || z != sharedZoom, lenses: camera.lenses)
         if isRecording {
             s.resolution = settings.resolution; s.fps = settings.fps; s.codec = settings.codec
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
@@ -412,13 +486,8 @@ final class AppModel: ObservableObject {
         }
         fixTorch(&s)
         limitForThermal(&s)
-        if s != settings {
-            settings = s
-            s.save()
-            applyCamera(force: true)
-            updatePreview()
-        }
-        server.sendJSON(["type": "config", "config": s.asConfig])
+        if s != settings { setSettings(s) }
+        sendConfig()
         configSynced = true
         offlineKeys = []
     }
@@ -618,6 +687,9 @@ final class AppModel: ObservableObject {
             if let c = m["config"] as? [String: Any] { applyRemoteConfig(c) }
         case "record":
             (m["action"] as? String) == "stop" ? stopRecording() : startRecording()
+        case "zoom":
+            if let d = (m["dir"] as? NSNumber)?.intValue { camera.zoomDrive(d) }
+            else if let to = (m["to"] as? NSNumber)?.doubleValue, to >= 0.1, to <= 20 { camera.zoom(to: to, live: m["live"] as? Bool ?? false) }
         case "keyframe":
             camera.preview.requestKeyframe()
         case "preview":
@@ -640,7 +712,7 @@ final class AppModel: ObservableObject {
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "build": DeviceInfo.appBuild, "model": DeviceInfo.machine, "cameras": cams,
-                                    "id": DeviceInfo.installId]
+                                    "id": DeviceInfo.installId, "features": ["zoom"]]
         if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
         return hello
     }
@@ -664,6 +736,7 @@ final class AppModel: ObservableObject {
                        "lens": actual.lens, "zoom": Double(actual.zoom), "focal35": actual.focal35, "rotation": actual.rotation, "seamless": actual.seamless],
             "caps": ["width": actual.maxWidth, "frameRate": actual.maxFps],
             "camera": actual.cameraId,
+            "zoom": zoom.json,
             "codec": settings.codec.rawValue,
             "recording": recording,
             "pendingBytes": outbox.pendingBytes,
