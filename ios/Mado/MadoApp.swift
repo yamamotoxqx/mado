@@ -33,6 +33,8 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.dimmed)
         .statusBarHidden(model.dimmed)
+        // 設定は撮影画面と接続待ちの両方から開く。ここに付けると、開いたままつながって画面が替わっても閉じない
+        .sheet(isPresented: $model.showSettings) { SettingsSheet().environmentObject(model) }
         .sheet(isPresented: $model.showGuide) { GuideView().environmentObject(model) }
     }
 }

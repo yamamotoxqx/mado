@@ -10,7 +10,16 @@ struct ConnectView: View {
             Theme.bg.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 20) {
-                    Header(subtitle: String(localized: "PCにつないで使います"))
+                    HStack(alignment: .top) {
+                        Header()
+                        Button { model.showSettings = true } label: {
+                            Image(systemName: "gearshape").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.ink)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("設定")
+                    }
                         .padding(.top, 40)
                         .padding(.bottom, 4)
 

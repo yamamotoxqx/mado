@@ -157,16 +157,6 @@
         }
       }
     },
-    "PCにつないで使います" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect to your computer"
-          }
-        }
-      }
-    },
     "PCに保存します" : {
       "localizations" : {
         "en" : {
@@ -1223,16 +1213,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recording orientation. Upside down is fixed automatically."
-          }
-        }
-      }
-    },
-    "録画の設定はPCと共有します" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recording settings are shared with your computer"
           }
         }
       }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 設定 (MadoSettings)。撮影画面の歯車から開くシート (SPEC 8.3)
+/// 設定 (MadoSettings)。撮影画面と接続待ちの歯車から開くシート。PC とつながっていなくても変えられる (SPEC 8.3)
 /// 使うカメラ・録画 (解像度・fps・形式・手ぶれ補正)・レンズ切り替え・向き・ライブ映像の画質・この iPhone の名前・使い方
 struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
@@ -60,7 +60,6 @@ struct SettingsSheet: View {
                     Text("実際: \(model.actual.width)×\(model.actual.height) · \(Int(model.actual.fps.rounded()))fps")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }
-                Text("録画の設定はPCと共有します").font(.system(size: 13)).foregroundStyle(Theme.muted)
 
                 // レンズ切り替え (録画中も変えられる)
                 heading(String(localized: "レンズ切り替え")).padding(.top, 12)

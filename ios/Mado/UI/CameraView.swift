@@ -29,7 +29,6 @@ struct CameraView: View {
             .padding(.top, 8)
             .padding(.bottom, 8)
         }
-        .sheet(isPresented: $model.showSettings) { SettingsSheet().environmentObject(model) }
     }
 
     // 上のバッジ: 録画状態・接続方法・解像度 fps

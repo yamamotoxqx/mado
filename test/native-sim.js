@@ -408,6 +408,13 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
     ok(w.live === '1080p60' && !w.note, 'ビューアー: Wi-Fi・録画していない 1080p60 はそのまま');
     ok(wr.live === '1080p30' && wr.note === '録画が終わると 1080p60 に戻ります', `ビューアー: Wi-Fi で録画を始めると 1080p30、注意書き「${wr.note}」`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-live-'));
+    // つながっていないあいだに変えた項目だけ iPhone の値を残す (SPEC 4)
+    {
+      const sm = path.join(dir, 'settings-merge');
+      const c = spawnSync('swiftc', ['-o', sm, path.join(__dirname, 'settings-merge.swift'), path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const lines = c.status === 0 ? spawnSync(sm).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 300)}`];
+      for (const l of lines) ok(l.startsWith('ok '), `つながっていないあいだの変更: ${l.replace(/^\w+ /, '')}`);
+    }
     fs.copyFileSync(path.join(__dirname, 'live-rule.swift'), path.join(dir, 'main.swift'));
     const bin = path.join(dir, 'live-rule');
     const cc = spawnSync('swiftc', ['-o', bin, path.join(ROOT, 'ios/Mado/Recording/RecSettings.swift'), path.join(ROOT, 'ios/Mado/UI/Strings.swift'), path.join(dir, 'main.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });

@@ -54,6 +54,13 @@ final class AppModel: ObservableObject {
     let camera: CameraController
     let server: CameraServer
 
+    /// つながっていないあいだに iPhone で変えた共有設定の項目。次につないだときは iPhone の値を優先する (SPEC 4)
+    private var offlineKeys = Set(UserDefaults.standard.stringArray(forKey: "offlineKeys") ?? []) {
+        didSet { if offlineKeys != oldValue { UserDefaults.standard.set(offlineKeys.sorted(), forKey: "offlineKeys") } }
+    }
+    /// 今の接続で PC の設定を受け取ったか (受け取るまでに変えた分も offlineKeys に入れる)
+    private var configSynced = false
+
     private var recId: String?
     private var timer: Timer?
     private var previewChannel = false
@@ -90,6 +97,7 @@ final class AppModel: ObservableObject {
         server.onConnectedChange = { [weak self] c in
             guard let self else { return }
             self.connected = c
+            self.configSynced = false
             if !c { self.serverVersion = nil }
             if c { self.lastError = nil; self.previewWanted = true }
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
@@ -135,7 +143,7 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|guide|camera|settings で、その画面を直接出す。
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|guide|camera|settings で、その画面を直接出す。
     /// 言語は -AppleLanguages "(en)" で変えられる
     private func debugScreen() -> Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -145,6 +153,7 @@ final class AppModel: ObservableObject {
         case "permission": phase = .permission
         case "denied": phase = .denied
         case "connect": enterMain()
+        case "connect-settings": enterMain(); showSettings = true
         case "guide": enterMain(); showGuide = true
         case "camera": debugCamera = true; enterMain()
         case "settings": debugCamera = true; enterMain(); showSettings = true
@@ -288,6 +297,7 @@ final class AppModel: ObservableObject {
         if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
         // ライブ映像: 録画中・Wi-Fi は 4K30 を選べない。Wi-Fi で録画中は 1080p60 も (SPEC 3.4)
         if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
+        if !configSynced { offlineKeys.formUnion(s.changedKeys(from: settings).subtracting(["torch"])) }
         settings = s
         s.save()
         applyCamera(force: true)
@@ -343,6 +353,8 @@ final class AppModel: ObservableObject {
     /// PC からの設定。録画中は録画の項目を変えない。最後に iPhone の実際の設定を送り返す (設定を 1 つに保つ。SPEC 4)
     private func applyRemoteConfig(_ c: [String: Any]) {
         var s = settings.merged(with: c, cameraIds: Set(cameras.map(\.id)))
+        // つながっていないあいだに変えた項目は iPhone の値にして送り返す
+        if !offlineKeys.isEmpty { s = s.overlaying(offlineKeys, from: settings) }
         if isRecording {
             s.resolution = settings.resolution; s.fps = settings.fps; s.codec = settings.codec
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
@@ -357,6 +369,8 @@ final class AppModel: ObservableObject {
             updatePreview()
         }
         server.sendJSON(["type": "config", "config": s.asConfig])
+        configSynced = true
+        offlineKeys = []
     }
 
     // MARK: プレビュー (SPEC 3.4)

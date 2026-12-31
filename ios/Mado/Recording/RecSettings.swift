@@ -151,6 +151,17 @@ struct RecSettings: Codable, Equatable {
          "lensSwitch": lensSwitch, "bitrate": bitrateMbps, "liveBitrate": liveBitrateMbps]
     }
 
+    /// `o` と値の違う共有設定の項目 (asConfig のキー)
+    func changedKeys(from o: RecSettings) -> Set<String> {
+        let a = asConfig, b = o.asConfig
+        return Set(a.keys.filter { !(a[$0] as! NSObject).isEqual(b[$0] as! NSObject) })
+    }
+
+    /// 指定した項目だけ `o` の値にしたもの
+    func overlaying(_ keys: Set<String>, from o: RecSettings) -> RecSettings {
+        merged(with: o.asConfig.filter { keys.contains($0.key) }, cameraIds: [o.deviceId])
+    }
+
     /// サーバーの config を取り込む。知らない値は近いものに丸めるか無視する
     func merged(with c: [String: Any], cameraIds: Set<String>) -> RecSettings {
         var s = self
