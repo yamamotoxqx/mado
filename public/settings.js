@@ -128,6 +128,8 @@ function render() {
     const busy = !!S.server.recording || recording;
     $('changeDir').disabled = busy;
     $('dirNote').classList.toggle('hidden', !busy);
+    $('lanSw').setAttribute('aria-checked', String(!!S.server.lan));
+    $('lanSw').disabled = !!S.server.lanEnv;   // MADO_LAN=1 で起動しているときは変えられない
     $('loginSw').setAttribute('aria-checked', String(S.login));
     // 言語 (SPEC 9.1)。変えるとサーバーが覚え、開いている画面はすべて読み込み直す。アプリのメニューも作り直す
     const langNow = S.server.lang || T.setting;
@@ -225,6 +227,7 @@ $('bitrateSel').onchange = e => setConfig({ bitrate: Number(e.target.value) });
 $('liveBitrateSel').onchange = e => setConfig({ liveBitrate: Number(e.target.value) });
 $('stabSw').onclick = () => setConfig({ stabilization: S.config && S.config.stabilization !== 'off' ? 'off' : 'standard' });
 $('audioSw').onclick = () => setConfig({ audio: !(S.config && S.config.audio) });
+$('lanSw').onclick = () => send({ type: 'setLan', on: !S.server.lan });
 $('copyBtn').onclick = () => C.copyText($('obsUrl'), toast);
 // アプリが横取りするリンク (ブラウザーではサーバーが 204 を返すだけで何も起きない)
 $('changeDir').onclick = () => { location.href = '/app/pick-rec-dir'; };

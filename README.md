@@ -239,7 +239,7 @@ Windows では、BlackHole の代わりに [VB-CABLE](https://vb-audio.com/Cable
 | 設定 | `http://localhost:8080/settings` |
 | OBS 用の画面 (OBS のブラウザソース) | `http://localhost:8080/viewer?clean=1` |
 
-`http://localhost:8080/` を開いてもビューアーに移ります。同じ LAN のほかの PC からは `http://<PC のアドレス>:8080/` で開けて、操作と録画したファイルの保存ができます。ただし、ブラウザーの制限で映像は出ません (Mado を動かしている PC の `localhost` でだけ出ます)。
+`http://localhost:8080/` を開いてもビューアーに移ります。開けるのは、この PC からだけです。設定の「この PC」で「ほかの PC からも開く」をオンにするか、`MADO_LAN=1` を付けて起動すると、同じ LAN のほかの PC からも `http://<PC のアドレス>:8080/` で開けて、操作と録画したファイルの保存ができます (同じ Wi-Fi の人なら誰でも操作でき、録画も見られます)。ただし、ブラウザーの制限で映像は出ません (Mado を動かしている PC の `localhost` でだけ出ます)。
 
 ## PC アプリ (desktop/)
 
@@ -296,6 +296,7 @@ Mac が正式版で、Windows・Linux はベータです (動作確認は十分�
 | `DATA_DIR` | `--data-dir` | `./data` | 設定 (`config.json` / `native.json` / `app.json`) の保存先 |
 | `REMUX` | `--remux` | on | `off` で録画を普通の mp4 に仕上げない (fMP4 のまま) |
 | `PUBLIC_DIR` | | `./public` | ビューアーのファイルの場所 (PC アプリが同梱分を指す) |
+| `MADO_LAN` | | (なし) | `1` でほかの PC からも開けるようにする (設定「ほかの PC からも開く」と同じ) |
 
 ## Apple ID と署名
 

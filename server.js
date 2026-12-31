@@ -14,6 +14,7 @@
  *   USBMUXD_SOCKET_ADDRESS     usbmuxd の場所 (既定 macOS/Linux: /var/run/usbmuxd、Windows: 127.0.0.1:27015)
  *   PUBLIC_DIR                 ビューアーのファイルの場所 (既定 ./public)
  *   MDNS=0                     同じネットワークの iPhone を mDNS で探さない。MDNS_ADDRESS=host:port はテスト用の問い合わせ先
+ *   MADO_LAN=1                 ほかの PC からも開けるようにする (設定「ほかの PC からも開く」と同じ。SPEC 5)
  *   MADO_APP_TOKEN / MADO_EXIT_ON_STDIN_END   PC アプリ (desktop/) が sidecar として起動するときに渡す (SPEC 5, 6)
  */
 'use strict';
@@ -29,6 +30,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const usbmux = require('./usbmux');
 const mdns = require('./mdns');
 const fmp4 = require('./fmp4');
+const access = require('./access');
 
 // ---------------------------------------------------------------- 設定
 function arg(name, envName, def) {
@@ -46,12 +48,16 @@ const APP_PREFS_FILE = path.join(DATA_DIR, 'app.json');
 let REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
 // 言語 (SPEC 9.1): 'auto' (既定。PC アプリは OS、ブラウザーはブラウザーの言語) / 'ja' / 'en'。data/app.json の lang
 let LANG_SETTING = 'auto';
+// ほかの PC からも開く (SPEC 5)。既定はこの PC からだけ。data/app.json の lan。MADO_LAN=1 なら常にオン
+const LAN_ENV = process.env.MADO_LAN === '1';
+let LAN_SETTING = false;
 let appPrefs = {};
 try {
   const saved = JSON.parse(fs.readFileSync(APP_PREFS_FILE, 'utf8'));
   if (saved && typeof saved === 'object') appPrefs = saved;
   if (saved && typeof saved.recDir === 'string' && path.isAbsolute(saved.recDir)) REC_DIR = saved.recDir;
   if (saved && ['auto', 'ja', 'en'].includes(saved.lang)) LANG_SETTING = saved.lang;
+  if (saved && saved.lan === true) LAN_SETTING = true;
 } catch { /* 未設定 */ }
 function saveAppPrefs(patch) {
   appPrefs = { ...appPrefs, ...patch };
@@ -85,10 +91,12 @@ function reqLang(req) {
 const SERVER_STRINGS = {
   ja: {
     'handoff.title': 'Mado サーバーで開きました', 'handoff.body': 'iPhone ({ip}) につなぎます。このタブは閉じてかまいません。', 'handoff.here': 'このブラウザーで開く',
+    'deny.title': 'この PC からだけ開けます', 'deny.body': 'Mado の設定「この PC」で変えられます。',
     'dir.bad': 'フォルダの指定が正しくありません', 'dir.rec': '録画中は保存先を変えられません', 'dir.noWrite': 'このフォルダには保存できません ({e})',
   },
   en: {
     'handoff.title': 'Opened in Mado Server', 'handoff.body': 'Connecting to iPhone ({ip}). You can close this tab.', 'handoff.here': 'Open in This Browser',
+    'deny.title': 'Only available on this computer', 'deny.body': 'You can change this in Mado Settings, under This Computer.',
     'dir.bad': 'Invalid folder', 'dir.rec': "Can't change the folder while recording", 'dir.noWrite': "Can't save to this folder ({e})",
   },
 };
@@ -276,10 +284,14 @@ async function listRecordings() {
 }
 
 // 接続元と接続先のアドレスが同じ = この PC のブラウザーから (IP アドレスで開いても分かる)
-function bareAddr(a) { return String(a || '').replace(/^::ffff:/, ''); }
-function fromThisPc(req) {
-  const r = bareAddr(req.socket.remoteAddress);
-  return !!r && r === bareAddr(req.socket.localAddress);
+function fromThisPc(req) { return access.sameMachine(req.socket.remoteAddress, req.socket.localAddress); }
+function lanOpen() { return LAN_ENV || LAN_SETTING; }
+/** 開いてよい相手か。HTTP と /ws の入り口で必ず通す (access.js、SPEC 5) */
+function allowRequest(req) {
+  return access.allow({
+    remote: req.socket.remoteAddress, local: req.socket.localAddress, host: req.headers.host, origin: req.headers.origin,
+    lan: lanOpen(), addresses: lanAddresses().map(a => a.address), hostname: os.hostname(),
+  });
 }
 function hostIsLocalhost(req) {
   const h = String(req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -288,6 +300,10 @@ function hostIsLocalhost(req) {
 
 // 共有の URL をブラウザーで開いたときの案内 (PC アプリの窓でつなぐ)
 function handoffPage(ip, hereUrl, lang = 'ja') {
+  return noticePage(lang, st(lang, 'handoff.title'), st(lang, 'handoff.body', { ip }), hereUrl, st(lang, 'handoff.here'));
+}
+// サーバーが作る短い案内のページ
+function noticePage(lang, title, body, link, linkText) {
   const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mado</title><style>
@@ -303,9 +319,9 @@ p{color:var(--muted);font-size:14px;line-height:1.7;margin:0 0 20px}
 a{color:var(--ink);font-size:14px;font-weight:700}
 </style></head><body><div class="card">
 <div class="logo"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true"><rect x="18.5" y="18.5" width="63" height="63" rx="10" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" fill="var(--surface)" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></svg>Mado</div>
-<h1>${esc(st(lang, 'handoff.title'))}</h1>
-<p>${esc(st(lang, 'handoff.body', { ip }))}</p>
-<a href="${esc(hereUrl)}">${esc(st(lang, 'handoff.here'))}</a>
+<h1>${esc(title)}</h1>
+<p>${esc(body)}</p>
+${link ? `<a href="${esc(link)}">${esc(linkText)}</a>` : ''}
 </div></body></html>`;
 }
 
@@ -353,8 +369,13 @@ function setRecDir(dir) {
 }
 
 async function handleHttp(req, res) {
-  const url = new URL(req.url, 'http://x');
-  const p = decodeURIComponent(url.pathname);
+  if (!allowRequest(req)) {
+    if (!/text\/html/.test(req.headers.accept || '')) return send(res, 403, 'Forbidden');
+    const L = reqLang(req);
+    return send(res, 403, noticePage(L, st(L, 'deny.title'), st(L, 'deny.body')), { 'Content-Type': 'text/html; charset=utf-8' });
+  }
+  let url, p;
+  try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { return send(res, 400, 'Bad Request'); }
 
   // 同じ PC から IP アドレスで開かれたら localhost へ (http の IP アドレスは安全なコンテキストにならず WebCodecs が使えない。SPEC 5)
   if (['/', '/index.html', '/viewer'].includes(p) && fromThisPc(req) && !hostIsLocalhost(req)) {
@@ -461,6 +482,7 @@ function serverState() {
     native: native.info(),
     vcam: { active: vcamActive() },
     lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
+    lan: lanOpen(), lanEnv: LAN_ENV || undefined,
   };
 }
 // PC アプリのメニューバーに出す状態。recording は「終了すると録画が途切れる」か (iPhone で録画中、または書きかけのファイルがある)
@@ -484,6 +506,7 @@ const wssMain = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 })
 wssMain.on('connection', (ws, req) => {
   const id = crypto.randomUUID();
   ws.isAlive = true;
+  ws.fromThisPc = fromThisPc(req);
   ws.on('pong', () => { ws.isAlive = true; });
 
   ws.on('message', (data, isBinary) => {
@@ -521,6 +544,15 @@ wssMain.on('connection', (ws, req) => {
           console.log(`◎ 言語: ${LANG_SETTING}`);
           broadcastViewers(serverState());
         }
+        break;
+      }
+      case 'setLan': { // 設定ウィンドウの「ほかの PC からも開く」(同じ PC からだけ)
+        if (!isLoopback(req) || typeof msg.on !== 'boolean') return;
+        LAN_SETTING = msg.on;
+        saveAppPrefs({ lan: LAN_SETTING });
+        console.log(`◎ ほかの PC からも開く: ${lanOpen() ? 'オン' : 'オフ'}`);
+        if (!lanOpen()) for (const w of wssMain.clients) if (!w.fromThisPc) w.terminate();
+        broadcastViewers(serverState());
         break;
       }
       case 'setConfig': {
@@ -1572,9 +1604,10 @@ setInterval(() => {
 }, 15000).unref();
 
 (async () => {
-  const httpServer = http.createServer(handleHttp);
+  const httpServer = http.createServer((req, res) => handleHttp(req, res).catch(e => { console.warn('HTTP:', e.message); if (!res.headersSent) send(res, 500, 'Error'); else res.destroy(); }));
   httpServer.on('upgrade', (req, socket, head) => {
-    if (new URL(req.url, 'http://x').pathname !== '/ws') return socket.destroy();
+    if (!allowRequest(req)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    if (!/^\/ws(\?|$)/.test(req.url)) return socket.destroy();
     wssMain.handleUpgrade(req, socket, head, ws => wssMain.emit('connection', ws, req));
   });
   await new Promise((resolve, reject) => httpServer.listen(HTTP_PORT, '0.0.0.0', resolve).on('error', reject));
@@ -1586,7 +1619,7 @@ setInterval(() => {
   console.log(`録画の仕上げ : ${REMUX ? '普通の mp4 にする' : 'しない (REMUX=off。fMP4 のまま)'}`);
   console.log('\n[PC で開く] ビューアー / 操作ページ');
   console.log(`  http://localhost:${HTTP_PORT}/viewer`);
-  for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer   (${a.name})`);
+  if (lanOpen()) for (const a of addrs) console.log(`  http://${a.address}:${HTTP_PORT}/viewer   (${a.name})`);
   console.log(`  OBS ブラウザソース: http://localhost:${HTTP_PORT}/viewer?clean=1`);
   console.log(`\n[iPhone アプリ Mado] USB (usbmuxd) と Wi-Fi の両方を待ち受け中 / Wi-Fi の接続先: ${native.wifiTarget || '未設定 (NATIVE_CAMERA=192.168.x.x:8765 か、ビューアーの入力欄で指定)'}`);
 })().catch(e => {

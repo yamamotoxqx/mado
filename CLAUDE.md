@@ -8,6 +8,7 @@ Mado は、iPhone のカメラを「PC への高画質録画」と「PC の Web 
 ```
 server.js            Node.js サーバー (HTTP 8080)。録画受信・iPhone アプリへの接続・ビューアー配信
 usbmux.js            usbmuxd に直接つなぐ (plist プロトコル)。USB の iPhone の 8765 への TCP と lockdown の端末名
+access.js            画面・録画・/ws を開いてよい相手の判定 (既定はこの PC からだけ。SPEC 5)
 mdns.js              mDNS (dgram だけ) で同じネットワークの iPhone (_mado._tcp) を見つける
 fmp4.js              fMP4 の小さな box の読み書き (断片の tfdt を 0 起点に書き換える) と、普通の mp4 への仕上げ (finalize。ffmpeg を使わない。issue #19)
 tools/fix-recording.js  保存済みの録画を直す (先頭が 0 秒でない・fMP4 のままのファイルを普通の mp4 に。SPEC 3.2)
@@ -36,6 +37,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 ## コマンド
 
 - サーバー起動: `npm install && npm start` (保存先変更: `REC_DIR=~/Movies/Mado npm start`)
+- ほかの PC からも開けるようにして起動: `MADO_LAN=1 npm start` (既定はこの PC からだけ)
 - ネイティブカメラに接続して起動: `NATIVE_CAMERA=192.168.x.x:8765 npm start`
 - iOS シミュレーターの Mado クライアントも「見つかった iPhone」に出して起動 (開発・スクリーンショット用): `MADO_SHOW_SIMULATOR=1 npm start`
 - サーバーのネイティブ受信テスト: `npm run test:native` (偽 iPhone で ack・重複・再接続・普通の mp4 への仕上げ (co64・撮影情報・B フレームのある 30/60fps の音ずれ・AVFoundation で全フレームにシークできる)・プレビュー中継・設定共有・fix-recording を確認。swift と、確かめる用の ffmpeg/ffprobe が要る)
@@ -46,7 +48,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - USB の端末確認 (libimobiledevice があれば): `idevice_id -l` / `ideviceinfo -s -k DeviceName`
 - 4K60 などのフォーマット調査 (DEBUG ビルド): `xcrun devicectl device process launch --device <ID> --console --terminate-existing <BundleID> -- -madoDumpFormats`
 - 先頭が 0 秒でない・fMP4 のままの以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (普通の mp4 に仕上げる。ffmpeg 不要。`REMUX=off` で時刻だけ直す)
-- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done`
+- 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
 - iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / guide / camera / settings。`-madoScrollBottom` で設定の一番下)
 - バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)

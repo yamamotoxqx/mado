@@ -65,6 +65,10 @@
 
 <!-- PC アプリのときだけ -->
 <main class="spane hidden" id="pane-pc">
+  <div class="row toggle-row">
+    <div><b class="small" data-t="s.lan">ほかの PC からも開く</b><p class="note tight" data-t="s.lanSub">オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます。</p></div>
+    <button class="switch" id="lanSw" role="switch" aria-checked="false" data-t-aria="s.lan"><i></i></button>
+  </div>
   <label class="lbl" data-t="s.recDir">保存先</label>
   <div class="row dirrow"><p class="path" id="recDir">—</p><button class="btn" id="changeDir" type="button" data-t="s.change">変更</button></div>
   <p class="note hidden" id="dirNote" data-t="s.recDirLocked">録画中は変えられません。</p>

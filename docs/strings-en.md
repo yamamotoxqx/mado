@@ -96,6 +96,8 @@
 | `s.copy` | コピー | Copy |
 | `s.copied` | コピーしました | Copied |
 | `s.copyFail` | コピーできませんでした。URL を選んでコピーしてください | Couldn't copy. Select the URL and copy it. |
+| `s.lan` | ほかの PC からも開く | Open from Other Computers |
+| `s.lanSub` | オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます。 | Anyone on the same Wi-Fi can control Mado and view recordings. |
 | `s.recDir` | 保存先 | Save to |
 | `s.change` | 変更 | Change |
 | `s.recDirLocked` | 録画中は変えられません。 | Can't be changed while recording. |
