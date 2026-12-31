@@ -142,6 +142,8 @@
 | `err.wifiRec60` | Wi-Fi で録画中は 1080p60 にできません | 1080p60 isn't available while recording over Wi-Fi |
 | `err.badIp` | IPアドレスの形が違います (例 192.168.1.23) | Invalid IP address (e.g. 192.168.1.23) |
 | `err.notConnected` | iPhone がつながっていません | iPhone is not connected |
+| `err.maxPhones` | つなげるのは4台までです | You can connect up to 4 iPhones |
+| `err.phoneBusy` | 録画中か、送っている途中です | Still recording or sending |
 | `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
 | `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
 | `pair.cancel` | キャンセル | Cancel |
