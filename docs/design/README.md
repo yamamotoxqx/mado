@@ -48,6 +48,16 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoPairingPc.png | 6 桁の入力・設定の「保存した iPhone」 | 6.5 |
 | MadoPairingPcWrongDark.png | 6 桁が違ったとき (ダーク) | 6.5 |
 
+## Liquid Glass (iPhone。SPEC 7.1・8)
+
+レンズの並びと「使うカメラ」は `MadoZoomPhone.png` が新しい (0.5×・1×、背面・前面だけ)。
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoGlassCamera.png | 撮影画面 (録画中・待機中・明るい映像) | 6.7 |
+| MadoGlassLost.png | 接続が切れたとき | 6.7 |
+| MadoGlassSettings.png | 設定 (小さく開いたとき・広げたとき・ダーク) | 6.7 |
+
 ## ズーム (SPEC 3.1・9)
 
 | ファイル | 画面 | フェーズ |

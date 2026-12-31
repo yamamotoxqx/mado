@@ -58,7 +58,7 @@ for (const f of ['Localizable', 'InfoPlist']) {
       for (const m of code.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         if (!jp.test(m[1]) || m[1].includes('\\(')) continue;   // 差し込みのある文字は %@ などのキーになるので省く
         const before = code.slice(0, m.index);
-        if (/(Text|accessibilityLabel|TextField|String\(localized:)\s*\($|String\(localized:\s*$/.test(before.trimEnd()) || /String\(localized: $/.test(before)) {
+        if (/(Text|accessibilityLabel|TextField|Section|Picker|LabeledContent|navigationTitle|String\(localized:)\s*\($|String\(localized:\s*$/.test(before.trimEnd()) || /String\(localized: $/.test(before)) {
           if (!(m[1] in cat)) raw.push(`${path.basename(p)}:${i + 1} カタログに無い「${m[1]}」`);
         } else raw.push(`${path.basename(p)}:${i + 1} 訳を通らない「${m[1]}」`);
       }

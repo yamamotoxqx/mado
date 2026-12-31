@@ -36,6 +36,9 @@ final class AppModel: ObservableObject {
     @Published var wifiAddress: String?
     @Published var listenerError: String?
     @Published var showSettings = false
+    /// 接続待ちの「共有」のシート
+    @Published var showShare = false
+    private var pairingTask: Task<Void, Never>?
     /// ペアリング中に出す 6 桁 (SPEC 4.1)。接続待ちの画面だけ
     @Published var pairing: PairPrompt?
     /// 保存した PC (設定の一覧) と、今つながっている PC の ID
@@ -143,9 +146,14 @@ final class AppModel: ObservableObject {
         server.onMessage = { [weak self] m in self?.handle(m) }
         server.onPairing = { [weak self] p in
             guard let self else { return }
-            // 設定や使い方を開いていても数字が見えるように閉じる
-            if p != nil { self.showSettings = false; self.showGuide = false }
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { self.pairing = p }
+            self.pairingTask?.cancel()
+            // 設定や使い方を開いていても数字が見えるように閉じる (閉じ終わる前に次のシートは出せないので、少し待つ)
+            guard p != nil, self.showSettings || self.showGuide || self.showShare else { self.pairing = p; return }
+            self.showSettings = false; self.showGuide = false; self.showShare = false
+            self.pairingTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(0.7))
+                if !Task.isCancelled { self?.pairing = p }
+            }
         }
         server.onSaved = { [weak self] list, connected in
             self?.savedPCs = list.sorted { $0.lastUsed > $1.lastUsed }

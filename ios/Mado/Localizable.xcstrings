@@ -177,16 +177,6 @@
         }
       }
     },
-    "PCに保存します" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saves to your computer"
-          }
-        }
-      }
-    },
     "PCに入力" : {
       "localizations" : {
         "en" : {
@@ -227,22 +217,12 @@
         }
       }
     },
-    "PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません" : {
+    "PCの画面とOBSの映像。録画には影響しません" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording."
-          }
-        }
-      }
-    },
-    "PCの画面に出る名前。空なら機種名（%@）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Name shown on your computer. If empty, the model name (%@)."
+            "value" : "Video for your computer and OBS. Doesn't affect recordings"
           }
         }
       }
@@ -457,12 +437,12 @@
         }
       }
     },
-    "この iPhoneの名前" : {
+    "この iPhone" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone Name"
+            "value" : "This iPhone"
           }
         }
       }
@@ -567,12 +547,12 @@
         }
       }
     },
-    "オフにすると画角が広くなります" : {
+    "オフで画角が広く" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Off for a wider view"
+            "value" : "Off gives a wider view"
           }
         }
       }
@@ -767,6 +747,16 @@
         }
       }
     },
+    "ライブ映像" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Video"
+          }
+        }
+      }
+    },
     "ライブ映像 %@" : {
       "localizations" : {
         "en" : {
@@ -783,16 +773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No live video"
-          }
-        }
-      }
-    },
-    "ライブ映像の画質" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live Video Quality"
           }
         }
       }
@@ -853,16 +833,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Camera"
-          }
-        }
-      }
-    },
-    "例：書斎のiPhone" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. Study iPhone"
           }
         }
       }
@@ -943,6 +913,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switch Between Front and Back"
+          }
+        }
+      }
+    },
+    "名前" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
           }
         }
       }
@@ -1147,6 +1127,16 @@
         }
       }
     },
+    "画質" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quality"
+          }
+        }
+      }
+    },
     "画質を下げると止まりにくくなります。" : {
       "localizations" : {
         "en" : {
@@ -1203,16 +1193,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back"
-          }
-        }
-      }
-    },
-    "背面のレンズ同士を、ズームでなめらかに切り替えます" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switches between back lenses smoothly with a zoom"
           }
         }
       }
@@ -1313,16 +1293,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back to %@ after recording"
-          }
-        }
-      }
-    },
-    "録画の向き。持ち方に合わせて上下は自動で直ります" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recording orientation. Upside down is fixed automatically."
           }
         }
       }

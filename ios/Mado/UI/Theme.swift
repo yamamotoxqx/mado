@@ -21,6 +21,10 @@ enum Theme {
     /// 黒画面の「録画中」の前の点。暗い赤で、文字 (白 50%) と同じくらいの明るさ
     static let recDim = Color(red: 0x73 / 255, green: 0x29 / 255, blue: 0x2B / 255)
 
+    /// 映像の上の「録画中」「録画停止」(透けない赤) と、iOS 17・18 でガラスの代わりにする塗り
+    static let recSolid = Color(red: 0xC4 / 255, green: 0x26 / 255, blue: 0x2B / 255)
+    static let glassFill = Color(red: 0x2B / 255, green: 0x2A / 255, blue: 0x28 / 255)
+
     // 角丸 14 / 18 / 28 / 999
     static let r14: CGFloat = 14
     static let r18: CGFloat = 18
@@ -188,6 +192,27 @@ struct Segmented<T: Hashable>: View {
     }
 }
 
+/// 映像の上の部品の見た目 (SPEC 7.1)。iOS 26 からは標準の Liquid Glass、17・18 は透けない暗い塗り
+extension View {
+    @ViewBuilder func madoGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+        if #available(iOS 26, *) {
+            // 明るい映像の上でも白い文字が読めるように、少し暗くする
+            glassEffect(interactive ? .regular.tint(.black.opacity(0.35)).interactive() : .regular.tint(.black.opacity(0.35)), in: shape)
+        } else {
+            background(Theme.glassFill, in: shape)
+        }
+    }
+}
+
+/// 近くに並ぶガラスをまとめる
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder var content: Content
+    var body: some View {
+        if #available(iOS 26, *) { GlassEffectContainer(spacing: spacing) { content } } else { content }
+    }
+}
+
 /// 丸いアイコンボタン (撮影画面の下)
 struct RoundIconButton: View {
     let icon: String
@@ -197,15 +222,16 @@ struct RoundIconButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
+            let image = Image(systemName: icon)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(on ? Theme.onAccent : Theme.ink)
-                .frame(width: 44, height: 44)
-                .background(on ? Theme.accent : Theme.surface2, in: Circle())
+                .frame(width: 50, height: 50)
+                .contentShape(Circle())
+            if on { image.foregroundStyle(.black).background(.white, in: Circle()) }
+            else { image.foregroundStyle(.white.opacity(enabled ? 1 : 0.4)).madoGlass(in: Circle(), interactive: enabled) }
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

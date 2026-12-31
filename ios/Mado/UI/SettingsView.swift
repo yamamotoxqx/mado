@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 設定 (MadoSettings)。撮影画面と接続待ちの歯車から開くシート。PC とつながっていなくても変えられる (SPEC 8.3)
-/// 使うカメラ・録画 (解像度・fps・形式・手ぶれ補正)・レンズ切り替え・向き・ライブ映像の画質・この iPhone の名前・使い方
+/// 標準の Form と Picker。行にはガラスを付けない (SPEC 7.1)
 struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -11,124 +11,128 @@ struct SettingsSheet: View {
     @State private var deleting: SavedPC?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("設定").font(.system(size: 20, weight: .bold))
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.muted)
-                            .frame(width: 44, height: 44)
+        NavigationStack {
+            Form {
+                // 録画中も切り替えられる
+                Section("使うカメラ") {
+                    cameraRow(String(localized: "背面"), nil, front: false)
+                    if model.hasBothSides { cameraRow(String(localized: "前面"), String(localized: "自撮り"), front: true) }
+                }
+                recording
+                live
+
+                // 保存した PC (SPEC 4.1)。録画中は消せない (録画の送り先がなくなるため)
+                Section("保存したPC") {
+                    if model.savedPCs.isEmpty { Text("まだありません").foregroundStyle(.secondary) }
+                    ForEach(model.savedPCs, id: \.pcId) { pc in pcRow(pc) }
+                }
+                Section("この iPhone") {
+                    LabeledContent("名前") {
+                        TextField(text: $model.deviceName, prompt: Text(verbatim: DeviceInfo.modelName)) { Text("名前") }
+                            .multilineTextAlignment(.trailing)
+                            .focused($nameFocused)
+                            .submitLabel(.done)
+                            .onSubmit { nameFocused = false }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("閉じる")
                 }
+                Section {
+                    linkRow(icon: "questionmark.circle", title: String(localized: "使い方")) { showGuide = true }
+                    // フィードバック (フォームが未設定のあいだは出さない。アプリの中の Safari で開く。SPEC 9.3)
+                    if let url = model.feedbackURL {
+                        linkRow(icon: "bubble.left", title: String(localized: "フィードバックを送る")) { safariURL = IdentifiedURL(url: url) }
+                    }
+                } footer: {
+                    aboutFooter.padding(.top, 24)
+                }
+            }
+            .formStyle(.grouped)
+            .tint(.primary)
+            .scrollDismissesKeyboard(.interactively)
+            .defaultScrollAnchor(Self.debugBottom ? .bottom : .top)
+            .navigationTitle("設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if #available(iOS 26, *) { Button(role: .close) { dismiss() } }
+                    else { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("閉じる") }
+                }
+            }
+        }
+        .presentationDetents(Self.debugBottom ? [.large] : [.medium, .large])
+        .sheet(isPresented: $showGuide) { GuideView().environmentObject(model) }
+        .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
 
-                // 使うカメラ (録画中も切り替えられる)
-                heading(String(localized: "使うカメラ"))
-                cameraRow(String(localized: "背面"), nil, front: false)
-                if model.hasBothSides { cameraRow(String(localized: "前面"), String(localized: "自撮り"), front: true) }
-
-                // 録画 (PC と共有。録画中は変更不可)
-                heading(String(localized: "録画")).padding(.top, 12)
-                if model.isRecording {
-                    Text("録画中は変更できません").font(.system(size: 13)).foregroundStyle(Theme.muted)
+    /// 録画 (PC と共有。録画中は変更不可)
+    private var recording: some View {
+        Section {
+            Group {
+                Picker("解像度", selection: Binding(get: { model.settings.resolution }, set: { v in model.update { $0.resolution = v } })) {
+                    ForEach(Resolution.allCases, id: \.self) { r in
+                        choice(r.label, off: model.isCritical && r == .k4 && model.settings.resolution != .k4).tag(r)
+                    }
                 }
-                label(String(localized: "解像度"))
-                Segmented(items: Resolution.allCases.map { ($0, $0.label) },
-                          selection: Binding(get: { model.settings.resolution }, set: { v in model.update { $0.resolution = v } }),
-                          disabled: model.isRecording,
-                          disabledItems: model.isCritical ? [.k4] : [])
-                label(String(localized: "フレームレート"))
-                Segmented(items: RecSettings.fpsChoices.map { ($0, "\($0)fps") },
-                          selection: Binding(get: { model.settings.fps }, set: { v in model.update { $0.fps = v } }),
-                          disabled: model.isRecording,
-                          disabledItems: model.isCritical ? [60] : [])
-                if model.isCritical {
-                    Text("高温のため、4K・60fpsは使えません").font(.system(size: 13)).foregroundStyle(Theme.danger)
+                Picker("フレームレート", selection: Binding(get: { model.settings.fps }, set: { v in model.update { $0.fps = v } })) {
+                    ForEach(RecSettings.fpsChoices, id: \.self) { f in
+                        choice("\(f)fps", off: model.isCritical && f == 60 && model.settings.fps != 60).tag(f)
+                    }
                 }
-                label(String(localized: "形式"))
-                menu(model.settings.codec.label, disabled: model.isRecording) {
-                    ForEach(VideoCodec.allCases, id: \.self) { c in Button(c.label) { model.update { $0.codec = c } } }
+                Picker("形式", selection: Binding(get: { model.settings.codec }, set: { v in model.update { $0.codec = v } })) {
+                    ForEach(VideoCodec.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                label(String(localized: "手ぶれ補正"))
-                Segmented(items: [("off", String(localized: "オフ")), ("standard", String(localized: "標準")), ("cinematic", String(localized: "シネマ"))],
-                          selection: Binding(get: { model.settings.stabilization }, set: { v in model.update { $0.stabilization = v } }),
-                          disabled: model.isRecording)
-                Text("オフにすると画角が広くなります").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                Picker(selection: Binding(get: { model.settings.stabilization }, set: { v in model.update { $0.stabilization = v } })) {
+                    Text("オフ").tag("off"); Text("標準").tag("standard"); Text("シネマ").tag("cinematic")
+                } label: {
+                    Text("手ぶれ補正")
+                    Text("オフで画角が広く")
+                }
+                Picker("向き", selection: Binding(get: { model.settings.orientation }, set: { v in model.update { $0.orientation = v } })) {
+                    Text("横向き").tag("landscape"); Text("縦向き").tag("portrait")
+                }
+            }
+            .pickerStyle(.menu)
+            .disabled(model.isRecording)
+        } header: {
+            Text("録画")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if model.isRecording { Text("録画中は変更できません") }
+                if model.isCritical { Text("高温のため、4K・60fpsは使えません").foregroundStyle(Theme.danger) }
                 // 録画していないあいだライブ映像のためにカメラを上げている (4K30・1080p60 など) ときは出さない (録画は設定どおりの画質になるため。SPEC 3.4)
                 if model.actual.width > 0, !model.liveDrivesCamera {
                     Text("実際: \(model.actual.width)×\(model.actual.height) · \(Int(model.actual.fps.rounded()))fps")
-                        .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }
-
-                // レンズ切り替え (録画中も変えられる)
-                heading(String(localized: "レンズ切り替え")).padding(.top, 12)
-                Segmented(items: [("smooth", String(localized: "なめらか")), ("instant", String(localized: "すぐ"))],
-                          selection: Binding(get: { model.settings.lensSwitch }, set: { v in model.update { $0.lensSwitch = v } }))
-                Text("背面のレンズ同士を、ズームでなめらかに切り替えます").font(.system(size: 13)).foregroundStyle(Theme.muted)
-
-                // 向き
-                heading(String(localized: "向き")).padding(.top, 12)
-                Segmented(items: [("landscape", String(localized: "横向き")), ("portrait", String(localized: "縦向き"))],
-                          selection: Binding(get: { model.settings.orientation }, set: { v in model.update { $0.orientation = v } }),
-                          disabled: model.isRecording)
-                Text("録画の向き。持ち方に合わせて上下は自動で直ります").font(.system(size: 13)).foregroundStyle(Theme.muted)
-
-                // ライブ映像の画質 (録画中も変えられる)
-                heading(String(localized: "ライブ映像の画質")).padding(.top, 12)
-                Segmented(items: PreviewQuality.iPhoneChoices.map { ($0, $0.label) },
-                          selection: Binding(get: { model.settings.webcam }, set: { v in model.update { $0.webcam = v } }),
-                          disabledItems: model.liveDisabled)
-                // PC の設定で 720p にしているときは、3 つとも選ばれていない表示にして今の画質を出す
-                // 自動で下げているときは、いつ元に戻るかだけを出す (選択は選んでいた画質のまま)
-                if let note = model.liveNote {
-                    Text(note).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
-                } else if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) {
-                    Text("いまは \(model.settings.webcam.label)").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.ink)
-                }
-                Text("PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません")
-                    .font(.system(size: 13)).foregroundStyle(Theme.muted)
-
-                // 保存した PC (SPEC 4.1)。録画中は消せない (録画の送り先がなくなるため)
-                heading(String(localized: "保存したPC")).padding(.top, 12)
-                if model.savedPCs.isEmpty {
-                    Text("まだありません").font(.system(size: 14)).foregroundStyle(Theme.muted)
-                }
-                ForEach(model.savedPCs, id: \.pcId) { pc in pcRow(pc) }
-
-                // この iPhone の名前
-                heading(String(localized: "この iPhoneの名前")).padding(.top, 12)
-                TextField("例：書斎のiPhone", text: $model.deviceName)
-                    .focused($nameFocused)
-                    .submitLabel(.done)
-                    .onSubmit { nameFocused = false }
-                    .font(.system(size: 16))
-                    .padding(.horizontal, 20).frame(height: 52)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.r18, style: .continuous).strokeBorder(Theme.surface3, lineWidth: 2))
-                Text("PCの画面に出る名前。空なら機種名（\(DeviceInfo.modelName)）").font(.system(size: 13)).foregroundStyle(Theme.muted)
-
-                // 使い方
-                linkRow(icon: "questionmark.circle", title: String(localized: "使い方")) { showGuide = true }
-                    .padding(.top, 12)
-                // フィードバック (フォームが未設定のあいだは出さない。アプリの中の Safari で開く。SPEC 9.3)
-                if let url = model.feedbackURL {
-                    linkRow(icon: "bubble.left", title: String(localized: "フィードバックを送る")) { safariURL = IdentifiedURL(url: url) }
-                }
-
-                aboutFooter.padding(.top, 20)
             }
-            .foregroundStyle(Theme.ink)
-            .padding(24)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .defaultScrollAnchor(Self.debugBottom ? .bottom : .top)
-        .background(Theme.surface)
-        .presentationDetents(Self.debugBottom ? [.large] : [.medium, .large])
-        .presentationCornerRadius(Theme.r28)
-        .sheet(isPresented: $showGuide) { GuideView().environmentObject(model) }
-        .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
+    }
+
+    /// ライブ映像 (録画中も変えられる)
+    private var live: some View {
+        Section {
+            Picker(selection: Binding(get: { model.settings.webcam }, set: { v in model.update { $0.webcam = v } })) {
+                ForEach(PreviewQuality.iPhoneChoices, id: \.self) { q in choice(q.label, off: model.liveDisabled.contains(q)).tag(q) }
+                // PC の設定で 720p にしているとき
+                if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) { Text(model.settings.webcam.label).tag(model.settings.webcam) }
+            } label: {
+                Text("画質")
+                Text("PCの画面とOBSの映像。録画には影響しません")
+            }
+            Picker("レンズ切り替え", selection: Binding(get: { model.settings.lensSwitch }, set: { v in model.update { $0.lensSwitch = v } })) {
+                Text("なめらか").tag("smooth"); Text("すぐ").tag("instant")
+            }
+        } header: {
+            Text("ライブ映像")
+        } footer: {
+            // 自動で下げているときは、いつ元に戻るか (選択は選んでいた画質のまま)
+            if let note = model.liveNote { Text(note).foregroundStyle(.primary) }
+            else if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) { Text("いまは \(model.settings.webcam.label)") }
+        }
+        .pickerStyle(.menu)
+    }
+
+    /// 今は選べない項目は、薄くして押せなくする (押せても AppModel.update が断る)
+    private func choice(_ label: String, off: Bool) -> some View {
+        Text(verbatim: label).disabled(off).selectionDisabled(off)
     }
 
     /// DEBUG の起動引数 -madoScrollBottom: 設定を大きく開いて一番下を出す (スクリーンショット用)
@@ -141,7 +145,6 @@ struct SettingsSheet: View {
     /// Mado について (設定の一番下。小さめ・薄い色、区切りの線のあと。SPEC 9.2)
     private var aboutFooter: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Rectangle().fill(Theme.surface3).frame(height: 1).padding(.bottom, 12)
             Text(verbatim: "Mado").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
             Text("iPhone を PC の録画機と Web カメラに")
             Text(versionLine).monospacedDigit()
@@ -185,30 +188,25 @@ struct SettingsSheet: View {
     /// 押すと画面を開く 1 行 (使い方・フィードバック)
     private func linkRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 18, weight: .medium))
-                Text(title).font(.system(size: 16, weight: .bold))
+            HStack {
+                Label(title, systemImage: icon)
                 Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 20).frame(height: 56)
-            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
     }
 
     private func pcRow(_ pc: SavedPC) -> some View {
-        InfoRow(icon: "laptopcomputer", title: pc.name.isEmpty ? "PC" : pc.name, detail: pcDetail(pc)) {
-            Button { deleting = pc } label: {
-                Text("削除").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(Theme.surface, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isRecording)
-            .opacity(model.isRecording ? 0.35 : 1)
-            .accessibilityHint(model.isRecording ? Text("録画中は変更できません") : Text(verbatim: ""))
+        LabeledContent {
+            Button { deleting = pc } label: { Text("削除") }
+                .buttonStyle(.bordered)
+                .disabled(model.isRecording)
+                .accessibilityHint(model.isRecording ? Text("録画中は変更できません") : Text(verbatim: ""))
+        } label: {
+            Text(verbatim: pc.name.isEmpty ? "PC" : pc.name)
+            Text(pcDetail(pc))
         }
         .confirmationDialog("「\(pc.name)」を削除しますか？", isPresented: Binding(get: { deleting?.pcId == pc.pcId }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button(role: .destructive) { model.forgetPC(pc.pcId) } label: { Text("削除") }
@@ -219,46 +217,19 @@ struct SettingsSheet: View {
         return String(localized: "\(pc.lastUsed.formatted(.dateTime.month(.defaultDigits).day())) に接続")
     }
 
-    private func heading(_ t: String) -> some View { Text(t).font(.system(size: 20, weight: .bold)) }
-    private func label(_ t: String) -> some View { Text(t).font(.system(size: 15, weight: .bold)).padding(.top, 6) }
-
-    /// 使うカメラの 1 行 (ラジオ)
+    /// 使うカメラの 1 行 (選んでいる方にチェック)
     private func cameraRow(_ title: String, _ detail: String?, front: Bool) -> some View {
         let on = model.settings.isFront == front
         return Button { model.selectSide(front: front) } label: {
-            HStack(spacing: 16) {
-                ZStack {
-                    Circle().strokeBorder(on ? Theme.accent : Theme.muted.opacity(0.7), lineWidth: 2).frame(width: 26, height: 26)
-                    if on { Circle().fill(Theme.accent).frame(width: 12, height: 12) }
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
-                    if let detail { Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted) }
-                }
+            HStack {
+                Text(title)
                 Spacer()
+                if let detail { Text(detail).foregroundStyle(.secondary) }
+                Image(systemName: "checkmark").fontWeight(.semibold).opacity(on ? 1 : 0)
             }
-            .padding(.horizontal, 20).padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
-
-    /// プルダウン (形式)
-    private func menu<M: View>(_ current: String, disabled: Bool = false, @ViewBuilder items: () -> M) -> some View {
-        Menu { items() } label: {
-            HStack {
-                Text(current).font(.system(size: 16)).foregroundStyle(Theme.ink)
-                Spacer()
-                Image(systemName: "chevron.down").foregroundStyle(Theme.ink)
-            }
-            .padding(.horizontal, 20).frame(height: 52)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.r18, style: .continuous).strokeBorder(Theme.surface3, lineWidth: 2))
-        }
-        .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
-    }
 }
-

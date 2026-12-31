@@ -3,7 +3,6 @@ import SwiftUI
 /// 接続待ち (MadoConnect)。許可済みで PC とつながっていないとき
 struct ConnectView: View {
     @EnvironmentObject var model: AppModel
-    @State private var sharing = false
 
     var body: some View {
         ZStack {
@@ -48,7 +47,7 @@ struct ConnectView: View {
                         // USB はいつでも使える (PC が usbmuxd 経由でつなぐ)。待機中も通常の濃さで出す
                         InfoRow(icon: "cable.connector", title: "USB", detail: String(localized: "挿すだけで開始"))
                         InfoRow(icon: "wifi", title: "Wi-Fi", detail: wifiDetail) {
-                            Button { sharing = true } label: {
+                            Button { model.showShare = true } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
                                     Text("共有").font(.system(size: 15, weight: .bold))
@@ -87,11 +86,11 @@ struct ConnectView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
-            .accessibilityHidden(model.pairing != nil)
-            if let p = model.pairing { PairingPanel(prompt: p) }
         }
-        .onChange(of: model.pairing) { _, p in if p != nil { sharing = false } }
-        .sheet(isPresented: $sharing) {
+        .sheet(isPresented: Binding(get: { model.pairing != nil }, set: { if !$0, model.pairing != nil { model.cancelPairing() } })) {
+            if let p = model.pairing { PairingSheet(prompt: p) }
+        }
+        .sheet(isPresented: $model.showShare) {
             if let t = model.shareText { ShareSheet(items: [t]).presentationDetents([.medium, .large]) }
         }
     }
@@ -106,43 +105,29 @@ struct ConnectView: View {
     }
 }
 
-/// ペアリングの 6 桁 (SPEC 4.1)。接続待ちの画面の下から出す
-struct PairingPanel: View {
+/// ペアリングの 6 桁 (SPEC 4.1)。接続待ちの画面で出す標準のシート
+struct PairingSheet: View {
     @EnvironmentObject var model: AppModel
     let prompt: PairPrompt
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.45).ignoresSafeArea().transition(.opacity)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("PCに入力").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
-                Text(verbatim: prompt.pcName).font(.system(size: 16)).foregroundStyle(Theme.muted)
-                HStack(spacing: 6) {
-                    ForEach(Array(prompt.code.enumerated()), id: \.offset) { i, c in
-                        Text(verbatim: String(c)).font(.system(size: 34, weight: .bold)).monospacedDigit().foregroundStyle(Theme.ink)
-                            .frame(maxWidth: 48).frame(height: 64)
-                            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r14, style: .continuous))
-                            .padding(.leading, i == 3 ? 12 : 0)
-                    }
-                }
-                .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-                // VoiceOver では 1 桁ずつ読む
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: prompt.code.map { String($0) }.joined(separator: ", ")))
-                Button { model.cancelPairing() } label: {
-                    Text("キャンセル").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(Theme.surface2, in: Capsule())
-                }
-                .buttonStyle(.plain)
+        NavigationStack {
+            VStack(spacing: 24) {
+                Text(verbatim: prompt.pcName).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(verbatim: "\(prompt.code.prefix(3)) \(prompt.code.suffix(3))")
+                    .font(.system(size: 60, weight: .bold, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    // VoiceOver では 1 桁ずつ読む
+                    .accessibilityLabel(Text(verbatim: prompt.code.map { String($0) }.joined(separator: ", ")))
             }
             .padding(24)
-            .background(Theme.surface, in: UnevenRoundedRectangle(topLeadingRadius: Theme.r28, topTrailingRadius: Theme.r28, style: .continuous))
-            .background(alignment: .bottom) { Theme.surface.frame(height: 60).offset(y: 60) }
-            .accessibilityAddTraits(.isModal)
-            .transition(.move(edge: .bottom))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("PCに入力")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button { model.cancelPairing() } label: { Text("キャンセル") } }
+            }
         }
+        .presentationDetents([.height(300), .medium])
     }
 }

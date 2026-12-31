@@ -239,13 +239,11 @@
 | OBS経由でZoomなどに | To Zoom and more via OBS |
 | PCで %@ を入力 | Enter %@ on your computer |
 | PCに Mado サーバーを入れる | Install Mado Server on your computer |
-| PCに保存します | Saves to your computer |
 | PCに入力 | Enter on your computer |
 | PCのMadoを更新してください | Update Mado on your computer |
 | PCの準備 | Set Up Your Computer |
 | PCの準備を見る | How to Set Up Your Computer |
-| PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません | Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording. |
-| PCの画面に出る名前。空なら機種名（%@） | Name shown on your computer. If empty, the model name (%@). |
+| PCの画面とOBSの映像。録画には影響しません | Video for your computer and OBS. Doesn't affect recordings |
 | USBかWi-Fi。PCに Mado サーバーを入れて使います | Over USB or Wi-Fi. Install Mado Server on your computer. |
 | USBは Apple Devices アプリが必要。Wi-Fiは同じネットワークに | USB needs the Apple Devices app. For Wi-Fi, use the same network. |
 | USBは usbmuxd が必要。Wi-Fiは同じネットワークに | USB needs usbmuxd. For Wi-Fi, use the same network. |
@@ -267,7 +265,7 @@
 | 「%@」を保存しました | Saved “%@” |
 | 「%@」を削除しますか？ | Delete “%@”? |
 | いまは %@ | Now %@ |
-| この iPhoneの名前 | iPhone Name |
+| この iPhone | This iPhone |
 | このアプリ | This app |
 | しくみ | How It Works |
 | すぐ | Instant |
@@ -278,7 +276,7 @@
 | まだありません | None yet |
 | アクセスの許可 | Permissions |
 | オフ | Off |
-| オフにすると画角が広くなります | Off for a wider view |
+| オフで画角が広く | Off gives a wider view |
 | カメラ | Camera |
 | カメラが使えません | Camera Unavailable |
 | カメラが見つかりません | Camera not found |
@@ -298,16 +296,15 @@
 | プライバシー | Privacy |
 | マイク | Microphone |
 | ライト | Light |
+| ライブ映像 | Live Video |
 | ライブ映像 %@ | Live video %@ |
 | ライブ映像なし | No live video |
-| ライブ映像の画質 | Live Video Quality |
 | レンズ切り替え | Lens Switch |
 | ローカルネットワーク | Local Network |
 | 下のボタンでリンクをPCに送る | Send the link to your computer with the button below |
 | 不明 | unknown |
 | 使い方 | How to Use |
 | 使うカメラ | Camera |
-| 例：書斎のiPhone | e.g. Study iPhone |
 | 保存したPC | Saved Computers |
 | 共有 | Share |
 | 再接続中 | Reconnecting |
@@ -316,6 +313,7 @@
 | 削除 | Delete |
 | 前面 | Front |
 | 前面と背面を切り替え | Switch Between Front and Back |
+| 名前 | Name |
 | 向き | Orientation |
 | 実際: %lld×%lld · %lldfps | Actual: %lld×%lld · %lldfps |
 | 広角 | Wide |
@@ -336,13 +334,13 @@
 | 未送信 %@ | Pending %@ |
 | 標準 | Standard |
 | 横向き | Landscape |
+| 画質 | Quality |
 | 画質を下げると止まりにくくなります。 | Lowering the quality helps prevent stopping. |
 | 空き容量が2GBを切ったため録画を止めました | Recording stopped: less than 2 GB free |
 | 空き容量が2GB未満のため録画できません | Can't record: less than 2 GB free |
 | 続ける | Continue |
 | 縦向き | Portrait |
 | 背面 | Back |
-| 背面のレンズ同士を、ズームでなめらかに切り替えます | Switches between back lenses smoothly with a zoom |
 | 自撮り | Selfie |
 | 解像度 | Resolution |
 | 設定 | Settings |
@@ -353,7 +351,6 @@
 | 超広角 | Ultra Wide |
 | 録画 | Recording |
 | 録画が終わると %@ に戻ります | Back to %@ after recording |
-| 録画の向き。持ち方に合わせて上下は自動で直ります | Recording orientation. Upside down is fixed automatically. |
 | 録画はPCに保存。iPhoneには残りません | Saved to your computer. Nothing stays on iPhone. |
 | 録画はiPhoneに残りません。ネットにも送りません | Recordings don't stay on iPhone and aren't sent to the internet |
 | 録画は続行中。つながったら残りを送ります。 | Still recording. The rest will be sent when reconnected. |
