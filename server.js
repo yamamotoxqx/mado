@@ -49,16 +49,27 @@ const APP_PREFS_FILE = path.join(DATA_DIR, 'app.json');
 let REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
 // 言語 (SPEC 9.1): 'auto' (既定。PC アプリは OS、ブラウザーはブラウザーの言語) / 'ja' / 'en'。data/app.json の lang
 let LANG_SETTING = 'auto';
+// メイン画面のガイド線 (SPEC 9)。data/app.json の guide
+const GUIDES = ['off', 'center', 'thirds', 'golden'];
+let GUIDE_SETTING = 'off';
 // ほかの PC からも開く (SPEC 5)。既定はこの PC からだけ。data/app.json の lan。MADO_LAN=1 なら常にオン
 const LAN_ENV = process.env.MADO_LAN === '1';
 let LAN_SETTING = false;
+// iPhone がつながっていないときに通話・配信へ映すもの (SPEC 6.5)。data/app.json の standby。画像は data/standby.jpg の 1 枚だけ
+const STANDBY_MODES = ['mark', 'image', 'green'];
+const STANDBY_FILE = path.join(DATA_DIR, 'standby.jpg');
+const STANDBY_MAX = 4 * 1024 * 1024;
+let standby = { mode: 'mark', rev: 0 };
 let appPrefs = {};
 try {
   const saved = JSON.parse(fs.readFileSync(APP_PREFS_FILE, 'utf8'));
   if (saved && typeof saved === 'object') appPrefs = saved;
   if (saved && typeof saved.recDir === 'string' && path.isAbsolute(saved.recDir)) REC_DIR = saved.recDir;
   if (saved && ['auto', 'ja', 'en'].includes(saved.lang)) LANG_SETTING = saved.lang;
+  if (saved && GUIDES.includes(saved.guide)) GUIDE_SETTING = saved.guide;
   if (saved && saved.lan === true) LAN_SETTING = true;
+  const sb = saved && saved.standby;
+  if (sb && STANDBY_MODES.includes(sb.mode)) standby = { mode: sb.mode, rev: Number.isSafeInteger(sb.rev) && sb.rev >= 0 ? sb.rev : 0 };
 } catch { /* 未設定 */ }
 function saveAppPrefs(patch) {
   appPrefs = { ...appPrefs, ...patch };
@@ -195,7 +206,7 @@ function lanAddresses() {
 // ---------------------------------------------------------------- 静的ファイル & API
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
 };
 const ROUTES = { '/viewer': 'viewer.html', '/settings': 'settings.html' };
@@ -349,6 +360,59 @@ function readBody(req, max = 64 * 1024) {
   });
 }
 
+// そのままのバイト列で受け取る。max を超えたら null
+function readRaw(req, max) {
+  return new Promise(resolve => {
+    let size = 0; let chunks = [];
+    req.on('data', d => { size += d.length; if (size > max) chunks = []; else chunks.push(d); if (size > max * 4) { req.destroy(); resolve(null); } });
+    req.on('end', () => resolve(size > max ? null : Buffer.concat(chunks)));
+    req.on('error', () => resolve(null));
+  });
+}
+
+// ---------------------------------------------------------------- iPhone がつながっていないときの画面 (SPEC 6.5)
+function hasStandbyImage() { try { return fs.statSync(STANDBY_FILE).size > 0; } catch { return false; } }
+/** 画面に伝える形。画像のファイルが無くなっていたらマークとして扱う */
+function standbyState() {
+  const image = hasStandbyImage();
+  return { mode: standby.mode === 'image' && !image ? 'mark' : standby.mode, rev: standby.rev, image };
+}
+/** Mac のカメラへ: 選んだ画面と、画像のときはその JPEG (0x05) */
+function sendStandby(ws) {
+  const s = standbyState();
+  sendTo(ws, { type: 'standby', mode: s.mode, rev: s.rev });
+  if (s.mode !== 'image' || ws.readyState !== WebSocket.OPEN) return;
+  let jpeg; try { jpeg = fs.readFileSync(STANDBY_FILE); } catch { return; }
+  const head = Buffer.from(JSON.stringify({ rev: s.rev }));
+  const pre = Buffer.alloc(5); pre[0] = 0x05; pre.writeUInt32BE(head.length, 1);
+  ws.send(Buffer.concat([pre, head, jpeg]));
+}
+function setStandby(mode) {
+  if (!STANDBY_MODES.includes(mode) || (mode === 'image' && !hasStandbyImage())) return false;
+  standby = { mode, rev: standby.rev + 1 };
+  saveAppPrefs({ standby });
+  console.log(`◎ iPhone がつながっていないとき: ${{ mark: 'マーク', image: '画像', green: 'グリーンバック' }[mode]}`);
+  broadcastViewers(serverState());
+  for (const c of clients.values()) if (c.role === 'vcam') sendStandby(c.ws);
+  return true;
+}
+/** 設定の画面が 1920×1080 にした JPEG を覚えて、画像に切り替える。だめなら HTTP のコードを返す */
+async function saveStandbyImage(req) {
+  const jpeg = await readRaw(req, STANDBY_MAX);
+  if (!jpeg) return 413;
+  if (jpeg.length < 4 || jpeg[0] !== 0xFF || jpeg[1] !== 0xD8 || jpeg[2] !== 0xFF) return 415;
+  const tmp = `${STANDBY_FILE}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fsp.writeFile(tmp, jpeg);
+    await fsp.rename(tmp, STANDBY_FILE);
+  } catch (e) {
+    console.error(`画像を保存できません: ${e.message}`);
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    return 500;
+  }
+  return setStandby('image') ? 200 : 500;
+}
+
 // ファイルマネージャーで開く。reveal = そのファイルを選んだ状態で (Mac は open -R、Windows は explorer /select,、Linux はフォルダ)
 function openInFileManager(target, reveal) {
   if (process.env.MADO_DRY_OPEN === '1') return console.log(`(開く) ${reveal ? 'reveal' : 'open'} ${target}`);   // テスト用
@@ -442,6 +506,13 @@ async function handleHttp(req, res) {
     openInFileManager(file, true);
     return sendJson(res, { ok: true });
   }
+  // iPhone がつながっていないときの画像 (SPEC 6.5)。変えられるのは設定のほかの項目と同じくこの PC からだけ
+  if (p === '/api/standby-image' && req.method === 'POST') {
+    if (!isLoopback(req)) return send(res, 403, 'この PC からだけ使えます');
+    const code = await saveStandbyImage(req);
+    return code === 200 ? sendJson(res, { ok: true }) : send(res, code, JSON.stringify({ ok: false }), { 'Content-Type': 'application/json' });
+  }
+  if (p === '/standby.jpg') return serveFile(req, res, STANDBY_FILE);
   // PC アプリの窓の中のリンク (/app/open-settings など) は Tauri 側が横取りする。ブラウザーで開かれても何もしない
   if (p.startsWith('/app/')) return send(res, 204, '');
   // PC アプリ (Tauri) のメニューバー・設定用 (SPEC 6)。合言葉のヘッダーが要る (ブラウザーのページからは送れない)
@@ -492,7 +563,8 @@ function serverState() {
     native: native.info(),
     vcam: { active: vcamActive() },
     lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
-    lan: lanOpen(), lanEnv: LAN_ENV || undefined,
+    lan: lanOpen(), lanEnv: LAN_ENV || undefined, guide: GUIDE_SETTING,
+    standby: standbyState(),
   };
 }
 // PC アプリのメニューバーに出す状態。recording は「終了すると録画が途切れる」か (iPhone で録画中、または書きかけのファイルがある)
@@ -542,7 +614,7 @@ wssMain.on('connection', (ws, req) => {
       sendTo(ws, serverState());
       if (native.status) sendTo(ws, { type: 'native-status', status: native.status, rec: native.recInfo() });
       if (role === 'cli') native.sendRecFiles();
-      if (role === 'vcam') console.log('Mac のカメラ: ほかのアプリが映し始めました');
+      if (role === 'vcam') { sendStandby(ws); console.log('Mac のカメラ: ほかのアプリが映し始めました'); }
       if (STREAM_ROLES.includes(role)) {
         native.requestKeyframe(); // 途中から来たビューアーは次のキーフレームから表示する
         notifyViewerList();
@@ -568,6 +640,17 @@ wssMain.on('connection', (ws, req) => {
         saveAppPrefs({ lan: LAN_SETTING });
         console.log(`◎ ほかの PC からも開く: ${lanOpen() ? 'オン' : 'オフ'}`);
         if (!lanOpen()) for (const w of wssMain.clients) if (!w.fromThisPc) w.terminate();
+        broadcastViewers(serverState());
+        break;
+      }
+      case 'setStandby': { // 設定の「iPhone がつながっていないとき」(同じ PC からだけ)
+        if (isLoopback(req)) setStandby(msg.mode);
+        break;
+      }
+      case 'setGuide': { // 設定の「ガイド線」。画面に重ねるだけで、iPhone には送らない
+        if (!GUIDES.includes(msg.guide) || msg.guide === GUIDE_SETTING) return;
+        GUIDE_SETTING = msg.guide;
+        saveAppPrefs({ guide: GUIDE_SETTING });
         broadcastViewers(serverState());
         break;
       }

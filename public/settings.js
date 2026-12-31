@@ -130,6 +130,17 @@ function render() {
   const back = C.liveNote(q, lstate);
   $('liveNote').textContent = back;
   $('liveNote').classList.toggle('hidden', !back);
+  // ガイド線 (メイン画面に重ねるだけ。iPhone とは別の設定。SPEC 9)
+  C.segment($('guideSeg'), ['off', 'center', 'thirds', 'golden'].map(v => [v, T('guide.' + v)]), S.server.guide || 'off', v => send({ type: 'setGuide', guide: v }), false);
+
+  // ---- iPhone がつながっていないとき (SPEC 6.5)。変えられるのはこの PC からだけ
+  const sb = S.server.standby;
+  $('standbyBlock').classList.toggle('hidden', !sb || !S.info.local);
+  if (sb && S.info.local) {
+    C.segment($('standbySeg'), [['mark', T('s.sbMark')], ['image', T('s.sbImage')], ['green', T('s.sbGreen')]], sb.mode, pickStandby, false);
+    $('standbyRow').classList.toggle('hidden', sb.mode !== 'image');
+    if (sb.mode === 'image' && $('standbyImg')._rev !== sb.rev) { $('standbyImg')._rev = sb.rev; $('standbyImg').src = `/standby.jpg?rev=${sb.rev}`; }
+  }
 
   // ---- この PC (アプリのときだけ)
   if (IN_APP) {
@@ -161,6 +172,45 @@ function render() {
     }
     if (MAC_CAMERA) renderVcam();
   }
+}
+
+// まだ画像が無ければ、そのまま選ぶ画面を開く (やめたら元の選択のまま)
+function pickStandby(mode) {
+  if (mode === 'image' && !S.server.standby.image) return $('standbyFile').click();
+  send({ type: 'setStandby', mode });
+}
+$('standbyBtn').onclick = () => $('standbyFile').click();
+$('standbyFile').onchange = async () => {
+  const file = $('standbyFile').files[0];
+  $('standbyFile').value = '';   // 同じ画像をもう一度選べるように
+  if (!file) return;
+  try {
+    const jpeg = await standbyJpeg(file);
+    const r = await fetch('/api/standby-image', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg });
+    if (!r.ok) throw new Error(String(r.status));
+  } catch { toast(T('s.sbBad'), 'err'); }
+};
+// 1920×1080 に切り抜いた JPEG にする (中央。撮影情報は残らない。透明の部分はすみ色)
+async function standbyJpeg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const im = new Image();
+    im.src = url;
+    await im.decode();
+    const c = document.createElement('canvas');
+    c.width = 1920; c.height = 1080;
+    const x = c.getContext('2d');
+    x.fillStyle = '#171717'; x.fillRect(0, 0, 1920, 1080);
+    const k = Math.max(1920 / im.naturalWidth, 1080 / im.naturalHeight);
+    if (!Number.isFinite(k)) throw new Error('大きさが分からない');
+    const w = im.naturalWidth * k, h = im.naturalHeight * k;
+    x.drawImage(im, (1920 - w) / 2, (1080 - h) / 2, w, h);
+    for (const q of [0.92, 0.8, 0.6]) {
+      const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+      if (b && b.type === 'image/jpeg' && b.size <= 4 * 1024 * 1024) return b;
+    }
+    throw new Error('JPEG にできない');
+  } finally { URL.revokeObjectURL(url); }
 }
 
 // ---- Mado について (どのタブでも一番下。SPEC 9.2)。リンクはアプリの中ではいつものブラウザーで (/app/open-url・/app/feedback)

@@ -8,6 +8,9 @@ final class Receiver {
         case closed
         /// サーバーの状態。iPhone がつながっているか (cameraConnected)
         case server(cameraConnected: Bool)
+        /// iPhone がつながっていないときに映すもの (SPEC 6.5)。画像の中身は standbyImage で届く
+        case standby(mode: String, rev: Int)
+        case standbyImage(rev: Int, jpeg: Data)
         /// ライブ映像の 1 フレーム。recvAt は受け取った時刻 (ms)
         case frame(header: [String: Any], payload: Data, recvAt: Double)
     }
@@ -127,18 +130,22 @@ final class Receiver {
         guard let m = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let type = m["type"] as? String else { return }
         if type == "server" {
             onEvent(.server(cameraConnected: (m["cameraConnected"] as? Bool) ?? false))
+        } else if type == "standby", let mode = m["mode"] as? String {
+            onEvent(.standby(mode: mode, rev: (m["rev"] as? Int) ?? 0))
         }
     }
 
-    // [1 byte: kind][4 bytes: ヘッダー長 N (BE)][N bytes: ヘッダー JSON][残り: H.264 Annex B] (SPEC 4)
+    // [1 byte: kind][4 bytes: ヘッダー長 N (BE)][N bytes: ヘッダー JSON][残り: H.264 Annex B (0x03) / JPEG (0x05)] (SPEC 4)
     private func onBinary(_ data: Data) {
         let recvAt = Date().timeIntervalSince1970 * 1000
-        guard data.count > 5, data[data.startIndex] == 0x03 else { return }
+        guard data.count > 5, let kind = data.first, kind == 0x03 || kind == 0x05 else { return }
         let s = data.startIndex
         let n = Int(data[s + 1]) << 24 | Int(data[s + 2]) << 16 | Int(data[s + 3]) << 8 | Int(data[s + 4])
         guard data.count >= 5 + n,
               let header = (try? JSONSerialization.jsonObject(with: data.subdata(in: (s + 5)..<(s + 5 + n)))) as? [String: Any]
         else { return }
-        onEvent(.frame(header: header, payload: data.subdata(in: (s + 5 + n)..<data.endIndex), recvAt: recvAt))
+        let payload = data.subdata(in: (s + 5 + n)..<data.endIndex)
+        if kind == 0x05 { return onEvent(.standbyImage(rev: (header["rev"] as? Int) ?? 0, jpeg: payload)) }
+        onEvent(.frame(header: header, payload: payload, recvAt: recvAt))
     }
 }

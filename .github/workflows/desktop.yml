@@ -1,9 +1,9 @@
-# PC アプリ (Tauri) の Windows・Linux のベータ版を作る (SPEC 6.1)。Mac の正式版は手元の Mac で作る (署名・Mac のカメラが要るため)。
+# PC アプリ (Tauri) の Windows 版と Linux のベータ版を作る (SPEC 6.1)。Mac 版は手元の Mac で作る (署名・Mac のカメラが要るため)。
 #   - ci/** と release/** への push と、手動 (Actions の「Run workflow」) で動く
-#   - Windows: 署名なしの .exe (NSIS)。Linux: .AppImage と .deb。どちらも artifact に上げる
+#   - Windows: ストアを使えないときの署名なしの .exe (NSIS)。Linux: .AppImage と .deb。どちらも artifact に上げる
 #   - Windows はストアに出す未署名の .msix も作り、入れて起動するか確かめる (desktop/scripts/pack-msix.ps1・test-msix.ps1)
 #   - v* のタグのときは、下書き (draft) のリリースに置く (公開は手で)
-name: desktop (Windows・Linux beta)
+name: desktop (Windows・Linux)
 
 on:
   push:
@@ -110,7 +110,7 @@ jobs:
         run: desktop/scripts/test-msix.ps1 -Step launch
 
   # 集めて固定の名前のコピーを作る (毎回動かし、手順を確かめられるようにする)。
-  # v* のタグのときだけ: 下書きのリリース (ベータなので prerelease) に置く。公開は GitHub の画面で手で行う
+  # v* のタグのときだけ: 下書きのリリース (prerelease) に置く。公開は GitHub の画面で手で行う
   release:
     needs: build
     runs-on: ubuntu-latest

@@ -62,6 +62,15 @@
   <label class="lbl" for="obsUrl" data-t="s.obsUrl">OBS に入れる URL</label>
   <div class="row tight copyrow"><input id="obsUrl" type="text" readonly><button class="icon" id="copyBtn" type="button" data-t-title="s.copy" data-t-aria="s.copy"><svg class="ic"><use href="#i-copy"/></svg></button></div>
   <p class="note" data-t="s.obsNote">OBS のブラウザソースに入れて「仮想カメラ開始」</p>
+  <!-- 通話・配信に映すもの (SPEC 6.5)。この PC で開いたときだけ -->
+  <section class="hidden" id="standbyBlock">
+    <label class="lbl" data-t="s.standby">iPhone がつながっていないとき</label>
+    <div class="seg wide" id="standbySeg"></div>
+    <div class="sbrow hidden" id="standbyRow"><img id="standbyImg" alt=""><button class="btn pill" id="standbyBtn" type="button" data-t="s.sbChange">画像を変える</button></div>
+    <input class="hidden" id="standbyFile" type="file" accept="image/*">
+  </section>
+  <label class="lbl" data-t="s.guide">ガイド線</label>
+  <div class="seg wide" id="guideSeg"></div>
 </main>
 
 <!-- PC アプリのときだけ -->

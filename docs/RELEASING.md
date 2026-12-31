@@ -76,6 +76,12 @@ gh release edit v$V -R yamamotoxqx/mado --draft=false --prerelease=false --lates
 2. `Mado-mac.dmg` と `Mado-mac.dmg.sha256` をドラッグして上げる。
 3. 「Set as a pre-release」を外し、「Set as the latest release」にして「Publish release」。
 
+## Windows・Linux
+
+- Windows の正式版は Microsoft Store (`Mado - Recorder & Webcam`)。Actions の artifact `mado-windows-msix` (未署名) を Partner Center に出す。版は `<version>.0`。
+- 署名なしの `.exe` (`Mado-windows-setup.exe`) は、ストアを使えない人のために Releases に置く。ダウンロードページには出さない。
+- Linux はベータ。`Mado-linux.AppImage`・`Mado-linux.deb` を Releases に置く。
+
 ## 4. 出したあとに確かめる
 
 - `https://mado.yam.im/download/` の Mac のボタンで `Mado-mac.dmg` のダウンロードが始まる。

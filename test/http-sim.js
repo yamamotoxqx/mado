@@ -256,6 +256,27 @@ function wsCode(headers = {}) {
     ws.close();
   }
 
+  console.log('\n[4d] ガイド線');
+  {
+    const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);
+    const seen = [], configs = [];
+    ws.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(d); if (m.type === 'server') seen.push(m.guide); if (m.type === 'config') configs.push(m); });
+    await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+    ws.send(JSON.stringify({ type: 'hello', role: 'settings' }));
+    await sleep(100);
+    ok(seen.at(-1) === 'off', '既定はオフ');
+    ws.send(JSON.stringify({ type: 'setGuide', guide: 'thirds' }));
+    await sleep(200);
+    const saved = () => JSON.parse(fs.readFileSync(path.join(WORK, 'data', 'app.json'), 'utf8'));
+    ok(seen.at(-1) === 'thirds' && saved().guide === 'thirds' && saved().recDir === newDir, '変えると画面に届き、data/app.json に保存する');
+    const n = seen.length;
+    for (const guide of ['grid', '', null, 1, ['center'], '__proto__']) ws.send(JSON.stringify({ type: 'setGuide', guide }));
+    await sleep(200);
+    ok(seen.length === n && saved().guide === 'thirds', 'おかしな値は断る');
+    ok(!configs.length, 'iPhone と共有する設定には入らない');
+    ws.close();
+  }
+
   console.log('\n[5] 新しい共有設定 (bitrate / liveBitrate / 720p のライブ映像)');
   const cfgAfter = await new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/ws`);

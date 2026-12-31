@@ -419,6 +419,14 @@ function checkFinal(file, label, { secs = 6, video = SENT[1], audio = SENT[2], t
       const lines = c.status === 0 ? spawnSync(sm).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 300)}`];
       for (const l of lines) ok(l.startsWith('ok '), `つながっていないあいだの変更: ${l.replace(/^\w+ /, '')}`);
     }
+    // ガイド線の位置と水平の傾き (SPEC 8.1)
+    {
+      const gr = path.join(dir, 'guide-rule');
+      const c = spawnSync('swiftc', ['-o', gr, path.join(__dirname, 'guide-rule.swift'), path.join(ROOT, 'ios/Mado/Camera/GuideMath.swift')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const lines = c.status === 0 ? spawnSync(gr).stdout.toString().trim().split('\n') : [`NG コンパイルできない ${String(c.stderr).slice(0, 600)}`];
+      ok(lines.length > 15, `ガイド線と水平: ${lines.length} 件を確認`);
+      for (const l of lines) ok(l.startsWith('ok '), `ガイド線と水平: ${l.replace(/^\w+ /, '')}`);
+    }
     // ズームの計算 (SPEC 3.1)
     {
       const zr = path.join(dir, 'zoom-rule');

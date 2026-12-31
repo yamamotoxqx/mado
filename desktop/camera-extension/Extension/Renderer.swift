@@ -1,9 +1,10 @@
-// 出力の大きさの画像を作る: ライブ映像の縮小 (縦向きは左右を黒で埋める)、切断中のぼかし、待っているときの Mado のマーク。
+// 出力の大きさの画像を作る: ライブ映像の縮小 (縦向きは左右を黒で埋める)、切断中のぼかし、待っているときの画面 (Mado のマーク・画像・緑)。
 // 文字は出さない (会議の相手にも見えるため)
 import CoreGraphics
 import CoreImage
 import CoreVideo
 import Foundation
+import ImageIO
 import VideoToolbox
 
 final class Renderer {
@@ -47,7 +48,7 @@ final class Renderer {
         guard let transfer else { return nil }
         let sw = CVPixelBufferGetWidth(src), sh = CVPixelBufferGetHeight(src)
         let same = abs(Double(sw) * Double(mode.height) - Double(sh) * Double(mode.width)) < Double(sh) // 縦横比が (ほぼ) 同じ
-        if !same { fill(dst, gray: 0) }
+        if !same { fill(dst, bgra: 0xFF00_0000) }
         guard VTPixelTransferSessionTransferImage(transfer, from: src, to: dst) == noErr else { return nil }
         return dst
     }
@@ -107,12 +108,41 @@ final class Renderer {
         return dst
     }
 
-    /// BGRA を黒 (不透明) で埋める
-    private func fill(_ pb: CVPixelBuffer, gray: UInt8) {
+    /// iPhone がつながっていないときの画像: 出力いっぱいに (はみ出しは切る)。読めなければ nil
+    func image(_ jpeg: Data) -> CVPixelBuffer? {
+        let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1920] as [CFString: Any]
+        guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary), img.width > 0, img.height > 0,
+              let dst = newBuffer() else { return nil }
+        CVPixelBufferLockBaseAddress(dst, [])
+        defer { CVPixelBufferUnlockBaseAddress(dst, []) }
+        let w = CGFloat(CVPixelBufferGetWidth(dst)), h = CGFloat(CVPixelBufferGetHeight(dst))
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(dst), width: Int(w), height: Int(h), bitsPerComponent: 8,
+                                  bytesPerRow: CVPixelBufferGetBytesPerRow(dst), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.setFillColor(CGColor(srgbRed: 0x17 / 255, green: 0x17 / 255, blue: 0x17 / 255, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .high
+        let k = max(w / CGFloat(img.width), h / CGFloat(img.height))
+        let size = CGSize(width: CGFloat(img.width) * k, height: CGFloat(img.height) * k)
+        ctx.draw(img, in: CGRect(origin: CGPoint(x: (w - size.width) / 2, y: (h - size.height) / 2), size: size))
+        return dst
+    }
+
+    /// グリーンバック: #00FF00 一色
+    func green() -> CVPixelBuffer? {
+        guard let dst = newBuffer() else { return nil }
+        fill(dst, bgra: 0xFF00_FF00)
+        return dst
+    }
+
+    /// BGRA を 1 色 (0xAARRGGBB) で埋める
+    private func fill(_ pb: CVPixelBuffer, bgra: UInt32) {
         CVPixelBufferLockBaseAddress(pb, [])
         defer { CVPixelBufferUnlockBaseAddress(pb, []) }
         guard let base = CVPixelBufferGetBaseAddress(pb) else { return }
-        var px: UInt32 = 0xFF00_0000 | UInt32(gray) << 16 | UInt32(gray) << 8 | UInt32(gray)
+        var px = bgra
         memset_pattern4(base, &px, CVPixelBufferGetBytesPerRow(pb) * CVPixelBufferGetHeight(pb))
     }
 }

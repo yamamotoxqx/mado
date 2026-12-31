@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mado をダウンロード (無料・透かしなし)</title>
-<meta name="description" content="Mado の PC 用アプリ (無料・透かしなし) のダウンロード。Mac は正式版、Windows・Linux はベータ版です。iPhone には Mado クライアントを入れ、USB か Wi-Fi でつなぎます。">
+<meta name="description" content="Mado の PC 用アプリ (無料・透かしなし) のダウンロード。Mac と Windows に対応。Linux はベータ版です。iPhone には Mado クライアントを入れ、USB か Wi-Fi でつなぎます。">
 <link rel="canonical" href="https://mado.yam.im/download/">
 <link rel="alternate" hreflang="ja" href="https://mado.yam.im/download/">
 <link rel="alternate" hreflang="en" href="https://mado.yam.im/download/?lang=en">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mado">
 <meta property="og:title" content="Mado をダウンロード">
-<meta property="og:description" content="Mado の PC 用アプリ (無料・透かしなし) のダウンロード。Mac は正式版、Windows・Linux はベータ版です。">
+<meta property="og:description" content="Mado の PC 用アプリ (無料・透かしなし) のダウンロード。Mac と Windows に対応。Linux はベータ版です。">
 <meta property="og:url" content="https://mado.yam.im/download/">
 <meta property="og:image" content="https://mado.yam.im/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -45,7 +45,7 @@
     if (l === 'en') {
       document.title = 'Download Mado (free, no watermark)';
       var d = document.querySelector('meta[name="description"]');
-      if (d) d.content = 'Download the free Mado app for your computer (no watermark). Mac is the official release; Windows and Linux are in beta. Pair it with Mado Client on your iPhone over USB or Wi-Fi.';
+      if (d) d.content = 'Download the free Mado app for your computer (no watermark). For Mac and Windows; Linux is in beta. Pair it with Mado Client on your iPhone over USB or Wi-Fi.';
     }
   })();
 </script>
@@ -224,14 +224,14 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
         </div>
       </article>
 
-      <!-- Windows (ベータ) -->
+      <!-- Windows (Microsoft Store) -->
       <article class="os" id="windows" data-os="windows">
-        <h2>Windows <span class="chip info both"><span lang="ja">ベータ</span><span lang="en">Beta</span></span></h2>
+        <h2>Windows</h2>
         <div class="acts both">
-          <a class="btn" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-windows-setup.exe"><svg aria-hidden="true"><use href="#dl"/></svg><span class="r"><span lang="ja">Windows 版をダウンロード (ベータ)</span><span lang="en">Download for Windows (beta)</span></span><span class="s" hidden><span lang="ja">Windows 版 (準備中)</span><span lang="en">Windows (coming soon)</span></span></a>
+          <a class="btn" href="https://apps.microsoft.com/detail/9NVX9RV28CTG" data-file="microsoft-store"><svg aria-hidden="true"><use href="#dl"/></svg><span class="r"><span lang="ja">Microsoft Store で入手</span><span lang="en">Get it from Microsoft Store</span></span><span class="s" hidden><span lang="ja">Windows 版 (準備中)</span><span lang="en">Windows (coming soon)</span></span></a>
         </div>
         <p class="req both"><span lang="ja">Windows 10 / 11 (64 ビット)</span><span lang="en">Windows 10 / 11 (64-bit)</span></p>
-        <button type="button" class="pick" data-pick="windows"><span lang="ja">手順と注意を見る</span><span lang="en">See notes</span></button>
+        <button type="button" class="pick" data-pick="windows"><span lang="ja">手順を見る</span><span lang="en">See notes</span></button>
         <div class="more">
           <div class="box" lang="ja">
             <p>USB でつなぐには「Apple Devices」アプリが要ります (Microsoft Store、無料)。Wi‑Fi だけなら要りません。</p>
@@ -241,20 +241,8 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
             <p>To connect over USB, install the Apple Devices app (free, Microsoft Store). Not needed for Wi‑Fi only.</p>
             <a href="https://support.apple.com/118290">Get Apple Devices</a>
           </div>
-          <h3 lang="ja">ベータ版の注意</h3>
-          <h3 lang="en">About the beta</h3>
-          <ul class="notes" lang="ja">
-            <li>署名のないベータ版です。初回に「Windows によって PC が保護されました」が出たら、「詳細情報」→「実行」。</li>
-            <li><b>スマート アプリ コントロールがオンの PC では開けません</b> (署名のないアプリは止められます)。オフにすると、Windows の版によってはもとに戻せないので、無理にオフにしないでください。</li>
-            <li>Wi‑Fi で使うときは、初回のファイアウォールの確認で「許可」を選びます。</li>
-            <li>Webカメラとしては OBS のブラウザソースで使います (Mac のような「Mado」カメラはまだありません)。</li>
-          </ul>
-          <ul class="notes" lang="en">
-            <li>This beta is unsigned. If “Windows protected your PC” appears the first time, choose “More info” → “Run anyway”.</li>
-            <li><b>It won’t open while Smart App Control is on</b> (unsigned apps are blocked). On some versions of Windows, turning it off can’t be undone, so don’t turn it off just for Mado.</li>
-            <li>For Wi‑Fi, choose “Allow” when the firewall asks the first time.</li>
-            <li>To use it as a webcam, add it to OBS as a browser source (there’s no “Mado” camera like on the Mac yet).</li>
-          </ul>
+          <p lang="ja">Webカメラとしては OBS のブラウザソースで使います (Mac のような「Mado」カメラはまだありません)。</p>
+          <p lang="en">To use it as a webcam, add it to OBS as a browser source (there’s no “Mado” camera like on the Mac yet).</p>
         </div>
       </article>
 

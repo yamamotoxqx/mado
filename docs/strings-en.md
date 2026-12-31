@@ -92,6 +92,17 @@
 | `s.audio` | 音声 | Audio |
 | `s.obsUrl` | OBS に入れる URL | URL for OBS |
 | `s.obsNote` | OBS のブラウザソースに入れて「仮想カメラ開始」 | Add it as a Browser Source in OBS, then Start Virtual Camera |
+| `s.standby` | iPhone がつながっていないとき | When no iPhone is connected |
+| `s.sbMark` | マーク | Mark |
+| `s.sbImage` | 画像 | Image |
+| `s.sbGreen` | グリーンバック | Green screen |
+| `s.sbChange` | 画像を変える | Change Image |
+| `s.sbBad` | この画像は使えません | Can't use this image |
+| `s.guide` | ガイド線 | Guide lines |
+| `guide.off` | オフ | Off |
+| `guide.center` | 中央 | Center |
+| `guide.thirds` | 3分割 | Thirds |
+| `guide.golden` | 黄金比 | Golden ratio |
 | `s.copy` | コピー | Copy |
 | `s.copied` | コピーしました | Copied |
 | `s.copyFail` | コピーできませんでした。URL を選んでコピーしてください | Couldn't copy. Select the URL and copy it. |
@@ -229,6 +240,7 @@
 | %@倍 | %@ times |
 | %lld | (訳さない) |
 | 1080p・30fpsに下げる | Lower to 1080p · 30fps |
+| 3分割 | Thirds |
 | AppImageは実行権限をつけて開く | Make the AppImage executable, then open it |
 | H.264（互換性） | H.264 (compatible) |
 | HEVC（小さい） | HEVC (smaller) |
@@ -288,6 +300,7 @@
 | カメラの設定に失敗: %@ | Couldn't set up the camera: %@ |
 | カメラをオン | Turn on Camera |
 | カメラを開けません: %@ | Can't open the camera: %@ |
+| ガイド線 | Guide lines |
 | キャンセル | Cancel |
 | サイト | Website |
 | シネマ | Cinematic |
@@ -307,6 +320,7 @@
 | ローカルネットワーク | Local Network |
 | 下のボタンでリンクをPCに送る | Send the link to your computer with the button below |
 | 不明 | unknown |
+| 中央 | Center |
 | 使い方 | How to Use |
 | 使うカメラ | Camera |
 | 保存したPC | Saved Computers |
@@ -336,8 +350,10 @@
 | 未送信 %@ | Pending %@ |
 | 標準 | Standard |
 | 横向き | Landscape |
+| 水平 | Level |
 | 画質 | Quality |
 | 画質を下げると止まりにくくなります。 | Lowering the quality helps prevent stopping. |
+| 画面 | Display |
 | 空き容量が2GBを切ったため録画を止めました | Recording stopped: less than 2 GB free |
 | 空き容量が2GB未満のため録画できません | Can't record: less than 2 GB free |
 | 続ける | Continue |
@@ -371,6 +387,7 @@
 | 高温のため、4K・60fpsは使えません | 4K and 60fps are unavailable while too hot |
 | 高温のためライトは使えません | Light isn't available while too hot |
 | 高温のためライトを消しました | Light turned off because it's too hot |
+| 黄金比 | Golden ratio |
 | 黒画面 | Screen Off |
 
 ## iPhone (ios/Mado/InfoPlist.xcstrings)
