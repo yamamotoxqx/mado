@@ -8,6 +8,7 @@ struct SettingsSheet: View {
     @State private var showGuide = false
     @State private var safariURL: IdentifiedURL?
     @FocusState private var nameFocused: Bool
+    @State private var deleting: SavedPC?
 
     var body: some View {
         ScrollView {
@@ -88,6 +89,13 @@ struct SettingsSheet: View {
                 }
                 Text("PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません")
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
+
+                // 保存した PC (SPEC 4.1)。録画中は消せない (録画の送り先がなくなるため)
+                heading(String(localized: "保存したPC")).padding(.top, 12)
+                if model.savedPCs.isEmpty {
+                    Text("まだありません").font(.system(size: 14)).foregroundStyle(Theme.muted)
+                }
+                ForEach(model.savedPCs, id: \.pcId) { pc in pcRow(pc) }
 
                 // この iPhone の名前
                 heading(String(localized: "この iPhoneの名前")).padding(.top, 12)
@@ -188,6 +196,27 @@ struct SettingsSheet: View {
             .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r18, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private func pcRow(_ pc: SavedPC) -> some View {
+        InfoRow(icon: "laptopcomputer", title: pc.name.isEmpty ? "PC" : pc.name, detail: pcDetail(pc)) {
+            Button { deleting = pc } label: {
+                Text("削除").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(Theme.surface, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isRecording)
+            .opacity(model.isRecording ? 0.35 : 1)
+            .accessibilityHint(model.isRecording ? Text("録画中は変更できません") : Text(verbatim: ""))
+        }
+        .confirmationDialog("「\(pc.name)」を削除しますか？", isPresented: Binding(get: { deleting?.pcId == pc.pcId }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button(role: .destructive) { model.forgetPC(pc.pcId) } label: { Text("削除") }
+        }
+    }
+    private func pcDetail(_ pc: SavedPC) -> String {
+        if model.connected, model.connectedPC == pc.pcId { return String(localized: "接続中 · \(model.viaUSB ? "USB" : "Wi-Fi")") }
+        return String(localized: "\(pc.lastUsed.formatted(.dateTime.month(.defaultDigits).day())) に接続")
     }
 
     private func heading(_ t: String) -> some View { Text(t).font(.system(size: 20, weight: .bold)) }

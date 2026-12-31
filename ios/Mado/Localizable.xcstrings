@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "ja",
   "strings" : {
+    "%@ に接続" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last connected %@"
+          }
+        }
+      }
+    },
     "%lld" : {
       "shouldTranslate" : false
     },
@@ -163,6 +173,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saves to your computer"
+          }
+        }
+      }
+    },
+    "PCに入力" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter on your computer"
+          }
+        }
+      }
+    },
+    "PCのMadoを更新してください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Mado on your computer"
           }
         }
       }
@@ -387,6 +417,26 @@
         }
       }
     },
+    "「%@」を保存しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved “%@”"
+          }
+        }
+      }
+    },
+    "「%@」を削除しますか？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”?"
+          }
+        }
+      }
+    },
     "いまは %@" : {
       "localizations" : {
         "en" : {
@@ -487,6 +537,16 @@
         }
       }
     },
+    "まだありません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None yet"
+          }
+        }
+      }
+    },
     "アクセスの許可" : {
       "localizations" : {
         "en" : {
@@ -583,6 +643,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Can't open the camera: %@"
+          }
+        }
+      }
+    },
+    "キャンセル" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
           }
         }
       }
@@ -797,6 +867,16 @@
         }
       }
     },
+    "保存したPC" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved Computers"
+          }
+        }
+      }
+    },
     "共有" : {
       "localizations" : {
         "en" : {
@@ -833,6 +913,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "First time: “More info” → “Run anyway”"
+          }
+        }
+      }
+    },
+    "削除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
           }
         }
       }
@@ -933,6 +1023,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disconnected"
+          }
+        }
+      }
+    },
+    "接続中 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected · %@"
           }
         }
       }

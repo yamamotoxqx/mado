@@ -139,6 +139,20 @@
 | `err.wifiRec60` | Wi-Fi で録画中は 1080p60 にできません | 1080p60 isn't available while recording over Wi-Fi |
 | `err.badIp` | IP の形式が正しくありません (例 192.168.1.23) | Invalid IP address (e.g. 192.168.1.23) |
 | `err.notConnected` | iPhone がつながっていません | iPhone is not connected |
+| `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
+| `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
+| `pair.cancel` | キャンセル | Cancel |
+| `s.saved` | 保存した iPhone | Saved iPhones |
+| `s.savedNone` | まだありません | None yet |
+| `s.savedNow` | 接続中 · {via} | Connected · {via} |
+| `s.savedLast` | {d} に接続 | Last connected {d} |
+| `s.savedDelete` | 削除 | Delete |
+| `s.savedDeleteName` | {name} を削除 | Delete {name} |
+| `s.savedKeep` | キャンセル | Cancel |
+| `wifi.updateIphone` | iPhone の Mado を更新してください | Update Mado on your iPhone |
+| `wifi.updateBoth` | iPhone と PC の Mado を更新してください | Update Mado on your iPhone and computer |
+| `wifi.busy` | ほかの PC が使用中です | Another computer is using this iPhone |
+| `wifi.wait` | 数字が 5 回違いました。1 分後につないでください | Wrong code 5 times. Try again in 1 minute |
 | `wifi.fail` | つながりません: {r} | Can't connect: {r} |
 | `wifi.refused` | 接続が拒否されました | Connection refused |
 | `wifi.timeout` | 応答がありません | No response |
@@ -203,6 +217,7 @@
 
 | 日本語 (キー) | English |
 | --- | --- |
+| %@ に接続 | Last connected %@ |
 | %lld | (訳さない) |
 | 1080p・30fpsに下げる | Lower to 1080p · 30fps |
 | AppImageは実行権限をつけて開く | Make the AppImage executable, then open it |
@@ -221,6 +236,8 @@
 | PCで %@ を入力 | Enter %@ on your computer |
 | PCに Mado サーバーを入れる | Install Mado Server on your computer |
 | PCに保存します | Saves to your computer |
+| PCに入力 | Enter on your computer |
+| PCのMadoを更新してください | Update Mado on your computer |
 | PCの準備 | Set Up Your Computer |
 | PCの準備を見る | How to Set Up Your Computer |
 | PCの画面とOBSに出す映像の画質。USBなら1080p60が標準です。録画には影響しません。録画中は4K30にできません | Quality of the video shown on your computer and in OBS. 1080p60 is standard over USB. Doesn't affect recording. 4K30 isn't available while recording. |
@@ -243,6 +260,8 @@
 | iPhoneとつなぐ | Connect your iPhone |
 | iPhoneをPCのカメラに | Your iPhone as a camera for your computer |
 | iPhoneを、PCの高画質カメラに | Your iPhone as a high-quality camera for your computer |
+| 「%@」を保存しました | Saved “%@” |
+| 「%@」を削除しますか？ | Delete “%@”? |
 | いまは %@ | Now %@ |
 | この iPhoneの名前 | iPhone Name |
 | このアプリ | This app |
@@ -253,6 +272,7 @@
 | つなぎ方 | How to Connect |
 | なめらか | Smooth |
 | はじめる | Get Started |
+| まだありません | None yet |
 | アクセスの許可 | Permissions |
 | オフ | Off |
 | オフにすると画角が広くなります | Off for a wider view |
@@ -263,6 +283,7 @@
 | カメラの設定に失敗: %@ | Couldn't set up the camera: %@ |
 | カメラをオン | Turn on Camera |
 | カメラを開けません: %@ | Can't open the camera: %@ |
+| キャンセル | Cancel |
 | サイト | Website |
 | シネマ | Cinematic |
 | ズームで自動選択 | Chosen by zoom |
@@ -284,10 +305,12 @@
 | 使い方 | How to Use |
 | 使うカメラ | Camera |
 | 例：書斎のiPhone | e.g. Study iPhone |
+| 保存したPC | Saved Computers |
 | 共有 | Share |
 | 再接続中 | Reconnecting |
 | 切り替え | Switch |
 | 初回は「詳細情報」→「実行」 | First time: “More info” → “Run anyway” |
+| 削除 | Delete |
 | 前面 | Front |
 | 向き | Orientation |
 | 実際: %lld×%lld · %lldfps | Actual: %lld×%lld · %lldfps |
@@ -298,6 +321,7 @@
 | 手ぶれ補正 | Stabilization |
 | 挿すだけで開始 | Just plug in to start |
 | 接続が切れました | Disconnected |
+| 接続中 · %@ | Connected · %@ |
 | 接続待ち | Waiting |
 | 映像を送る | To send video |
 | 最大4K・60fpsでPCに保存 | Up to 4K · 60fps, saved to your computer |

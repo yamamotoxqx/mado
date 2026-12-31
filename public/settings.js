@@ -128,6 +128,7 @@ function render() {
     const busy = !!S.server.recording || recording;
     $('changeDir').disabled = busy;
     $('dirNote').classList.toggle('hidden', !busy);
+    renderSaved(busy);
     $('lanSw').setAttribute('aria-checked', String(!!S.server.lan));
     $('lanSw').disabled = !!S.server.lanEnv;   // MADO_LAN=1 で起動しているときは変えられない
     $('loginSw').setAttribute('aria-checked', String(S.login));
@@ -227,6 +228,30 @@ $('bitrateSel').onchange = e => setConfig({ bitrate: Number(e.target.value) });
 $('liveBitrateSel').onchange = e => setConfig({ liveBitrate: Number(e.target.value) });
 $('stabSw').onclick = () => setConfig({ stabilization: S.config && S.config.stabilization !== 'off' ? 'off' : 'standard' });
 $('audioSw').onclick = () => setConfig({ audio: !(S.config && S.config.audio) });
+// 保存した iPhone (SPEC 4.1)。録画中は消せない (録画の送り先がなくなるため)
+function renderSaved(busy) {
+  const n = S.server.native || {}, box = $('savedList');
+  const key = JSON.stringify([n.saved, n.transport, busy, S.forget]);
+  if (box._key === key) return;
+  box._key = key;
+  box.innerHTML = '';
+  if (!(n.saved || []).length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = T('s.savedNone'); box.appendChild(p); return; }
+  for (const d of n.saved) {
+    const row = document.createElement('div'); row.className = 'savedrow';
+    row.innerHTML = '<svg class="ic"><use href="#i-phone"/></svg><div class="grow"><b></b><span></span></div>';
+    row.querySelector('b').textContent = d.name || 'iPhone';
+    const day = d.lastUsed ? new Date(d.lastUsed).toLocaleDateString(T.lang, { month: 'numeric', day: 'numeric' }) : '';
+    row.querySelector('span').textContent = d.current ? T('s.savedNow', { via: n.transport === 'usb' ? 'USB' : 'Wi-Fi' }) : day ? T('s.savedLast', { d: day }) : '';
+    const ask = S.forget === d.id;
+    const add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn pill ' + cls; b.textContent = label; b.disabled = busy; if (busy) b.title = T('err.recLocked'); b.onclick = fn; row.appendChild(b); return b; };
+    // 1 回確かめてから消す
+    if (ask) {
+      add(T('s.savedKeep'), '', () => { S.forget = null; render(); });
+      add(T('s.savedDelete'), 'danger', () => { S.forget = null; send({ type: 'native-forget', id: d.id }); }).focus();
+    } else add(T('s.savedDelete'), '', () => { S.forget = d.id; render(); }).setAttribute('aria-label', T('s.savedDeleteName', { name: d.name || 'iPhone' }));
+    box.appendChild(row);
+  }
+}
 $('lanSw').onclick = () => send({ type: 'setLan', on: !S.server.lan });
 $('copyBtn').onclick = () => C.copyText($('obsUrl'), toast);
 // アプリが横取りするリンク (ブラウザーではサーバーが 204 を返すだけで何も起きない)

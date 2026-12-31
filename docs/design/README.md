@@ -40,6 +40,14 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoViewerSimpleEn.png | ビューアーの英語版 (参考。英語対応は次の作業) | — |
 | MadoMacCamera.png | Mac のカメラ (Camera Extension): 設定ウィンドウ「この PC」の「Mac のカメラ」の行と状態 (入れる前・許可待ち・使える・使用中・使えない)、ほかのアプリに映るもの (16:9、文字なし: ライブ映像・縦向きは左右を黒・切断中はぼかし・待っているときはマーク)、カメラの一覧 (例: Zoom)。SPEC 6.3 | 4b |
 
+## ペアリング (SPEC 4.1)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoPairingIphone.png | 接続待ちの 6 桁・有線で保存したとき・設定の「保存したPC」 | 6.5 |
+| MadoPairingPc.png | 6 桁の入力・設定の「保存した iPhone」 | 6.5 |
+| MadoPairingPcWrongDark.png | 6 桁が違ったとき (ダーク) | 6.5 |
+
 ## アイコン
 
 | ファイル | 中身 |

@@ -94,7 +94,7 @@ function handle(m) {
       if (want && !S.iphoneParamSent) {
         S.iphoneParamSent = true;
         const t = want.includes(':') ? want : `${want}:8765`;
-        if (!m.native || m.native.target !== t) send({ type: 'native-connect', target: want });
+        if (!m.native || m.native.target !== t || !m.native.connected) send({ type: 'native-connect', target: want });
         $('ip').value = want;
       }
       break;
@@ -321,11 +321,25 @@ function render() {
 function renderWait(src, n, connWait) {
   const ip = $('ip');
   const usb = n.usb || {};
+  // ペアリング中 (SPEC 4.1): つなぎ方の代わりに 6 桁の入力を出す
+  const pair = !n.connected && n.pairing && (n.pairing.stage !== 'connecting' || n.pairing.error) ? n.pairing : null;
+  $('pairBox').classList.toggle('hidden', !pair);
+  $('ways').classList.toggle('hidden', !!pair);
+  if (pair) {
+    const inp = $('pairCode');
+    const fresh = S.pairStage !== 'code' && pair.stage === 'code';
+    S.pairStage = pair.stage;
+    $('pairName').textContent = pair.name || 'iPhone';
+    $('pairErr').textContent = pair.error === 'wrong' ? T('pair.wrong') : '';
+    inp.disabled = pair.stage !== 'code';
+    if (fresh) { inp.value = ''; if (!CLEAN) inp.focus(); }
+    drawDigits();
+  } else S.pairStage = null;
   const viaUsb = !!(n.connected && n.transport === 'usb');
   if (document.activeElement !== ip && !ip.value && n.target && !viaUsb) ip.value = n.target.replace(/:8765$/, '');
   // 10 秒つながらなければ、サーバーが理由を付けてくる (n.error)。再試行は続く
-  const nErr = n.errorKey ? T('wifi.fail', { r: T(n.errorKey.key, n.errorKey.vars) }) : n.error;
-  $('ipState').textContent = !src && n.target && !viaUsb ? nErr || T('wait.connecting', { ip: n.target.replace(/:8765$/, '') }) : '';
+  const nErr = !n.errorKey ? n.error : n.errorKey.full ? T(n.errorKey.key) : T('wifi.fail', { r: T(n.errorKey.key, n.errorKey.vars) });
+  $('ipState').textContent = !src && !viaUsb ? nErr || (n.trying ? T('wait.connecting', { ip: n.trying.replace(/:8765$/, '') }) : '') : '';
   $('ipState').classList.toggle('err', !src && !!n.error && !viaUsb);
   // USB の欄は状態だけ (USB と Wi-Fi は常に両方待ち受けていて、先につながった方を使う。両方なら USB)
   // グレーアウト (.off) は本当に使えないとき (サーバーで USB を切っている) だけ。待機中は通常の濃さ
@@ -342,10 +356,10 @@ function renderWait(src, n, connWait) {
   $('wifiWay').classList.toggle('on', viaWifi);
   $('wifiSub').textContent = viaWifi ? T('wait.wifiOn') : T('wait.wifiIdle');
 
-  // mDNS で見つかった iPhone。一度つないだ iPhone はサーバーが自動でつなぐので、ここには初めての iPhone だけ「つなぐ」を出す
+  // mDNS で見つかった iPhone。保存した iPhone はサーバーが自動でつなぐ。それ以外には「つなぐ」を出す
   const found = (n.found || []).filter(d => !d.current);
   const box = $('foundList');
-  const key = JSON.stringify(found.map(d => [d.id, d.name, d.target, d.known, n.target === d.target]));
+  const key = JSON.stringify(found.map(d => [d.id, d.name, d.target, d.known, n.trying === d.target]));
   if (box._key !== key) {
     box._key = key;
     box.innerHTML = '';
@@ -355,7 +369,7 @@ function renderWait(src, n, connWait) {
       row.innerHTML = '<div class="grow"><b></b><span class="num"></span></div>';
       row.querySelector('b').textContent = d.name;
       row.querySelector('span').textContent = d.ip;
-      if (n.target === d.target) {
+      if (n.trying === d.target) {
         const s = document.createElement('span'); s.className = 'small muted'; s.textContent = T('wait.connecting', { ip: '' }).replace(/^\s*/, '');
         row.appendChild(s);
       } else {
@@ -369,6 +383,27 @@ function renderWait(src, n, connWait) {
   }
   $('foundBox').classList.toggle('hidden', !found.length || viaWifi || viaUsb);
 }
+
+// 6 桁の入力。1 つの入力欄に受けて、6 つのマスに 1 桁ずつ見せる (貼り付け・読み上げはふつうの入力欄として動く)
+function drawDigits() {
+  const v = $('pairCode').value;
+  $('digits').querySelectorAll('i').forEach((c, i) => { c.textContent = v[i] || ''; c.classList.toggle('cur', i === Math.min(v.length, 5)); });
+}
+$('pairCode').oninput = () => {
+  const inp = $('pairCode');
+  // 全角の数字も受ける
+  inp.value = inp.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+  drawDigits();
+  if (inp.value.length === 6) send({ type: 'pair-code', code: inp.value });
+};
+// 「482 913」のような貼り付けも受ける (maxlength で切られる前に自分で入れる)
+$('pairCode').addEventListener('paste', e => {
+  e.preventDefault();
+  $('pairCode').value = (e.clipboardData || window.clipboardData).getData('text');
+  $('pairCode').oninput();
+});
+$('pairCode').onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); $('pairCancel').click(); } };
+$('pairCancel').onclick = () => send({ type: 'pair-cancel' });
 
 // 操作バーに出すレンズ (iPhone が報告した単体レンズと前面。自動切替は iPhone の設定で選ぶ)
 function lensList() { return ((S.server.native || {}).cameras || []).filter(c => c.id !== 'back-auto'); }

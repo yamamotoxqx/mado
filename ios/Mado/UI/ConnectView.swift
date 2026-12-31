@@ -63,6 +63,9 @@ struct ConnectView: View {
                         if let e = model.listenerError {
                             Text(e).font(.system(size: 13)).foregroundStyle(Theme.danger)
                         }
+                        if model.oldPC {
+                            Text("PCのMadoを更新してください").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.danger)
+                        }
                         Badge(text: String(localized: "接続待ち"), icon: "info.circle", fg: Theme.info, bg: Theme.infoSoft)
                     }
 
@@ -84,7 +87,10 @@ struct ConnectView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
+            .accessibilityHidden(model.pairing != nil)
+            if let p = model.pairing { PairingPanel(prompt: p) }
         }
+        .onChange(of: model.pairing) { _, p in if p != nil { sharing = false } }
         .sheet(isPresented: $sharing) {
             if let t = model.shareText { ShareSheet(items: [t]).presentationDetents([.medium, .large]) }
         }
@@ -97,5 +103,46 @@ struct ConnectView: View {
     private var wifiDetail: String {
         if let ip = model.wifiAddress { return String(localized: "PCで \(ip) を入力") }
         return String(localized: "Wi-Fiにつないでください")
+    }
+}
+
+/// ペアリングの 6 桁 (SPEC 4.1)。接続待ちの画面の下から出す
+struct PairingPanel: View {
+    @EnvironmentObject var model: AppModel
+    let prompt: PairPrompt
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.45).ignoresSafeArea().transition(.opacity)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PCに入力").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink)
+                Text(verbatim: prompt.pcName).font(.system(size: 16)).foregroundStyle(Theme.muted)
+                HStack(spacing: 6) {
+                    ForEach(Array(prompt.code.enumerated()), id: \.offset) { i, c in
+                        Text(verbatim: String(c)).font(.system(size: 34, weight: .bold)).monospacedDigit().foregroundStyle(Theme.ink)
+                            .frame(maxWidth: 48).frame(height: 64)
+                            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.r14, style: .continuous))
+                            .padding(.leading, i == 3 ? 12 : 0)
+                    }
+                }
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                // VoiceOver では 1 桁ずつ読む
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: prompt.code.map { String($0) }.joined(separator: ", ")))
+                Button { model.cancelPairing() } label: {
+                    Text("キャンセル").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(Theme.surface2, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(24)
+            .background(Theme.surface, in: UnevenRoundedRectangle(topLeadingRadius: Theme.r28, topTrailingRadius: Theme.r28, style: .continuous))
+            .background(alignment: .bottom) { Theme.surface.frame(height: 60).offset(y: 60) }
+            .accessibilityAddTraits(.isModal)
+            .transition(.move(edge: .bottom))
+        }
     }
 }

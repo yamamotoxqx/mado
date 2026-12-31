@@ -12,6 +12,7 @@
 </head>
 <body class="settings">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect width="13" height="13" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -65,6 +66,8 @@
 
 <!-- PC アプリのときだけ -->
 <main class="spane hidden" id="pane-pc">
+  <label class="lbl" data-t="s.saved">保存した iPhone</label>
+  <div id="savedList"></div>
   <div class="row toggle-row">
     <div><b class="small" data-t="s.lan">ほかの PC からも開く</b><p class="note tight" data-t="s.lanSub">オンにすると、同じ Wi-Fi の人が操作でき、録画も見られます。</p></div>
     <button class="switch" id="lanSw" role="switch" aria-checked="false" data-t-aria="s.lan"><i></i></button>

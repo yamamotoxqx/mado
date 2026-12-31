@@ -140,7 +140,7 @@ xcrun devicectl device install app --device <ID> <ビルドされた Mado.app �
 2. PC で Mado の画面を開く (`npm start` で起動したときはブラウザーで `http://localhost:8080/`)。
 3. USB か Wi-Fi でつなぐ。
    - **USB**: ケーブルで PC につなぐだけで、自動でつながります。
-   - **Wi-Fi**: 「見つかった iPhone」に出た iPhone の「つなぐ」を押す。一度つないだ iPhone は、次から自動でつながります。出てこないときは、iPhone に出ている番号 (IP アドレス) を入れて「つなぐ」。
+   - **Wi-Fi**: 「見つかった iPhone」に出た iPhone の「つなぐ」を押し、iPhone に出た 6 桁の数字を PC に入れる。次からは自動でつながり、通信は暗号化されます (USB で一度つないであれば、数字は要りません)。出てこないときは、iPhone に出ている番号 (IP アドレス) を入れて「つなぐ」。
 4. iPhone か PC の「録画開始」を押す。録画は PC の保存先に mp4 で届きます (Mac アプリは `~/Movies/Mado`、`npm start` は `recordings/`)。
 
 両方つながるときは USB を優先します。`NATIVE_CAMERA=192.168.x.x:8765 npm start` のように、接続先を起動時に指定することもできます。
@@ -337,6 +337,8 @@ npm run test:native   # 偽の iPhone で ack・重複・再接続・mp4 の仕�
 npm run test:usbmux   # 偽の usbmuxd で USB の検出・端末名・接続・抜き差しを確認
 npm run test:http     # HTTP の API・設定・保存先の変更などを確認
 npm run test:mdns     # 偽の mDNS 応答で、Wi-Fi の iPhone を見つけるところを確認
+npm run test:noise    # 暗号の部品が公開の試験データに一致するか、Node と Swift が話せるかを確認
+npm run test:pairing  # iPhone 側の本物のコードを Mac で動かして、ペアリングと Wi-Fi の暗号化を確認 (Mac だけ)
 npm run test:strings  # 日本語と英語の文言がそろっているかを確認
 node --check server.js && node --check usbmux.js && node --check mdns.js && node --check fmp4.js && for f in public/*.js; do node --check "$f"; done
 ```
