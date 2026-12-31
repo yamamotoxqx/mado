@@ -477,7 +477,7 @@ JSON メッセージ:
   - **背景はライトだけ**: Finder は背景画像があるとダークモードでもラベルを黒で描くので、明るい地にしている（ダーク用は作らない）。
   - 作り方（`build-app.mjs`）: stage に `.background/background.tiff`（`tiffutil -cathidpicheck` で 1x と 2x を 1 つに）を置き、書き込める UDRW の `.dmg` を `hdiutil attach` して、`osascript` で Finder に並びと背景を書かせる（`.DS_Store`）→ `hdiutil detach` → UDZO に変換。Finder の操作は初回に macOS の許可（オートメーション）が要る。失敗したとき、配る版は止め、開発用は警告して無地の `.dmg` で続ける。Mac のカメラを入れないビルド（tauri が `.dmg` を作る）は `tauri.conf.json` の `bundle.macOS.dmg` に同じ並び（`windowSize` はタイトルバー込みなので高さ 432。背景は 1x の png だけで、文字の大きさは指定できない）。背景を作り直すときの元は `desktop/dmg/background-source.html`（Zen Maru Gothic。フォントはリポジトリに入れない）。
 - 公証した Mac 版は、ダウンロードして開いても「開発元を確認できません」が出ない（ダブルクリックで開ける。Mac のカメラも入れられる）。
-- **ダウンロードの経路**: アプリ・サイトのリンクは `https://mado.yam.im/download/`（`site/mado/download/index.html`）に向け、そこは OS ごとのカードを出すふつうのページ（日英）で、Mac のボタンが `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg`（このリポジトリの Releases の最新）を指す。ページの頭の `READY.mac` が true になるまでボタンは「準備中」（`site/README.md`）。置き場所を変えるときはこのページだけ直す。Release の作り方は `docs/RELEASING.md`。
+- **ダウンロードの経路**: アプリ・サイトのリンクは `https://mado.yam.im/download/`（`site/mado/download/index.html`）に向け、そこは OS ごとのカードを出すふつうのページ（日英）で、Mac のボタンが `https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg`（このリポジトリの Releases の最新）を指す。ボタンを出すかどうかはページの頭の `READY`（`site/README.md`）。置き場所を変えるときはこのページだけ直す。Release の作り方は `docs/RELEASING.md`。
 - Windows・Linux は署名していないので、初めて開くときに OS の警告が出る:
   - Windows: SmartScreen「PC が保護されました」→「詳細情報」→「実行」。警告をなくすにはコード署名証明書が要る（着手前に相談）。
   - Linux: 警告なし（AppImage は実行権限を付ける）。

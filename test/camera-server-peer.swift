@@ -25,8 +25,17 @@ struct Main {
         server.onTransport = { emit(["ev": "transport", "usb": $0]) }
         server.onConnectedChange = { emit(["ev": "connected", "on": $0]) }
         server.onPreviewChannel = { emit(["ev": "preview", "on": $0]) }
-        server.onMessage = { emit(["ev": "message", "type": $0["type"] as? String ?? ""]) }
-        server.setHello(["type": "hello", "app": "mado-ios", "version": "test", "model": "iPhone12,1", "id": "swift-iphone", "device": "Swift iPhone", "cameras": []])
+        // PC の設定を当てて送り返すところは、AppModel.applyRemoteConfig と同じ順 (本物の RecSettings を使う)
+        var settings = RecSettings(), offline: Set<String> = []
+        server.onMessage = { m in
+            let type = m["type"] as? String ?? ""
+            emit(["ev": "message", "type": type, "m": type == "zoom" ? m : [:]])
+            guard type == "config", let c = m["config"] as? [String: Any] else { return }
+            settings = settings.merged(with: c, cameraIds: ["back-wide", "front"]).overlaying(offline, from: settings)
+            offline = []
+            server.sendJSON(["type": "config", "config": settings.asConfig])
+        }
+        server.setHello(["type": "hello", "app": "mado-ios", "version": "test", "model": "iPhone12,1", "id": "swift-iphone", "device": "Swift iPhone", "cameras": [], "features": ["zoom"]])
         server.setIdentityForTest(id: "swift-iphone", name: "Swift iPhone")
         server.start()
         Thread.detachNewThread {
@@ -39,6 +48,9 @@ struct Main {
                     case "cancel": server.cancelPairing()
                     case "recording": server.setRecording(m["on"] as! Bool)
                     case "forget": server.forget(pcId: m["pcId"] as! String)
+                    case "edit":   // つながっていないあいだに iPhone で設定を変えた
+                        let next = settings.merged(with: m["m"] as! [String: Any], cameraIds: ["back-wide", "front"])
+                        offline.formUnion(next.changedKeys(from: settings)); settings = next
                     case "json": server.sendJSON(m["m"] as! [String: Any])
                     case "begin":
                         outbox.beginPart(meta: .init(recId: rec, part: 1, mime: "video/mp4", width: 1280, height: 720, fps: 30, createdAt: Date().timeIntervalSince1970, info: nil),

@@ -128,6 +128,10 @@ function openSession(k, channel, id) {
   const target = `${H}:${PROXY_PORT}`;
 
   console.log('\n[1] Wi-Fi の初回: 6 桁');
+  // つながる前に、PC は形式を、iPhone は解像度と fps を変えてある
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ codec: 'h264', resolution: '1080p', fps: 30 }));
+  phone({ op: 'edit', m: { resolution: '4k', fps: 24 } });
   await startServer({ REMUX: 'off' });
   say({ type: 'native-connect', target });
   await sleep(600);
@@ -157,6 +161,16 @@ function openSession(k, channel, id) {
   const mine = saved().known.find(k => k.key);
   ok(mine && mine.id === 'swift-iphone' && state.saved.length === 1 && last('saved').list.length === 1 && last('saved').connected === saved().pcId, '両方に保存される');
   ok((fs.statSync(path.join(DATA, 'native.json')).mode & 0o777) === 0o600, 'native.json は自分だけが読める (0600)');
+
+  const cfg = () => { const m = [...seen].reverse().map(x => JSON.parse(x)).find(x => x.config); return m ? m.config : {}; };
+  ok(!!await until(() => cfg().resolution === '4k' && cfg().fps === 24) && cfg().codec === 'h264', `つながる前に iPhone で変えた設定が残り、ほかは PC の値 (${cfg().resolution} ${cfg().fps}fps ${cfg().codec})`);
+
+  console.log('\n[1b] 暗号化した接続の上のズーム');
+  const zooms = () => events.filter(e => e.ev === 'message' && e.type === 'zoom').map(e => e.m);
+  say({ type: 'zoom', to: 2.4 }); say({ type: 'zoom', dir: 1 }); say({ type: 'zoom', dir: 0 });
+  ok(!!await until(() => zooms().length === 3) && zooms()[0].to === 2.4 && zooms()[1].dir === 1 && zooms()[2].dir === 0, 'PC のズームの命令が iPhone に届く');
+  phone({ op: 'json', m: { type: 'zoom-state', factor: 2.4 } });
+  ok(!!await until(() => seen.some(x => { const m = JSON.parse(x); return m.type === 'zoom-state' && m.factor === 2.4; })), 'iPhone の倍率がビューアーに届く');
 
   console.log('\n[2] 暗号化した録画とライブ映像');
   phone({ op: 'frame', pts: 1000 });
@@ -204,6 +218,22 @@ function openSession(k, channel, id) {
   const replay = sessionFirst(mine);
   r = await raw(replay, { wait: 6500 });
   ok(r.closed && r.got.length === 1 && r.got[0].m && !r.got[0].error, '正しい 1 通目だけを使い回しても、返るのはハンドシェイクの返事だけで、5 秒で閉じる');
+  const z0 = zooms().length;
+  r = await raw(JSON.stringify({ type: 'zoom', to: 5 }));
+  ok(r.closed && !r.got.length, '鍵の無い PC のズームの命令には何も返さず閉じる');
+  r = await new Promise(res => {   // ペアリングを始めただけの (6 桁を確かめていない) 暗号化した接続から
+    const w = new WebSocket(`ws://${H}:${PHONE_PORT}/`), hs = new Handshake({ initiator: true, prologue: Buffer.from(PAIR_PROLOGUE) });
+    w.on('open', () => w.send(JSON.stringify({ type: 'secure', v: 1, mode: 'pair', m: hs.write().toString('base64') })));
+    w.on('message', (d, bin) => {
+      if (bin) return;
+      const m = JSON.parse(d);
+      if (!m.m) return;
+      hs.read(Buffer.from(m.m, 'base64'));
+      w.send(hs.split().tx.encrypt(EMPTY, Buffer.from([0]), Buffer.from(JSON.stringify({ type: 'zoom', to: 5 }))));
+    });
+    w.on('error', () => {}); w.on('close', () => res('closed')); setTimeout(() => { res('open'); w.terminate(); }, 1500);
+  });
+  ok(zooms().length === z0, '6 桁を確かめる前のズームの命令も受けない');
   const idle = await Promise.all([1, 2, 3, 4].map(() => new Promise(res => { const w = new WebSocket(`ws://${H}:${PHONE_PORT}/`); w.on('open', () => res(w)); w.on('error', () => res(w)); })));
   const fifth = await new Promise(res => { const w = new WebSocket(`ws://${H}:${PHONE_PORT}/`); w.on('open', () => res(false)); w.on('error', () => res(true)); setTimeout(() => res(true), 1500); });
   ok(fifth, '確かめ終わらない接続は 4 本まで');
