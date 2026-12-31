@@ -142,6 +142,32 @@
 | `err.wifiRec60` | Wi-Fi で録画中は 1080p60 にできません | 1080p60 isn't available while recording over Wi-Fi |
 | `err.badIp` | IPアドレスの形が違います (例 192.168.1.23) | Invalid IP address (e.g. 192.168.1.23) |
 | `err.notConnected` | iPhone がつながっていません | iPhone is not connected |
+| `conn.count` | iPhone {n}台 | {n} iPhones |
+| `bar.recStartN` | {n}台で録画 | Record on {n} |
+| `bar.recStopN` | {n}台の録画停止 | Stop {n} recordings |
+| `confirm.stopN` | {n}台の録画を止めますか？ | Stop {n} recordings? |
+| `q.shared` | {n}台共通 | All {n} iPhones |
+| `q.none` | つながっている iPhone では使えません | Not available on the connected iPhones |
+| `cam.focus` | 1台を大きく | Focus |
+| `cam.grid` | 並べる | Grid |
+| `cam.add` | iPhone を追加 | Add iPhone |
+| `cam.addNone` | ケーブルでつなぐか、同じ Wi-Fi で Mado を開く | Connect with a cable, or open Mado on the same Wi-Fi |
+| `cam.close` | 閉じる | Close |
+| `cam.rec` | 録画中 | Recording |
+| `cam.webcam` | 通話・配信 | Calls & streams |
+| `cam.webcamSet` | 通話・配信に映す | Show in calls & streams |
+| `cam.webcamOn` | 通話・配信に表示中 | In calls & streams |
+| `cam.rename` | 名前を変える | Rename |
+| `cam.save` | 保存 | Save |
+| `cam.identify` | iPhone に名前を表示 | Show name on iPhone |
+| `cam.disconnect` | 接続を切る | Disconnect |
+| `cam.join` | 録画に加える | Add to recording |
+| `cam.recOnPhone` | iPhone で録画中 | recording on iPhone |
+| `cam.limited` | この iPhone は {q} で録画します | This iPhone records in {q} |
+| `err.maxPhones` | つなげるのは4台までです | You can connect up to 4 iPhones |
+| `err.phoneBusy` | 録画中か、送っている途中です | Still recording or sending |
+| `err.recStart` | 「{name}」は録画を始められませんでした | “{name}” couldn't start recording |
+| `err.recStartFull` | 「{name}」は録画を始められませんでした。iPhone の空き容量が足りません | “{name}” couldn't start recording. iPhone is low on storage |
 | `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
 | `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
 | `pair.cancel` | キャンセル | Cancel |
@@ -212,6 +238,7 @@
 | `recording` | 録画中 | REC |
 | `idle` | 待機中 | Ready |
 | `lost` | 切断中 | Disconnected |
+| `phones` | iPhone {n}台 | {n} iPhones |
 | `open` | Mado を開く | Open Mado |
 | `browser` | ブラウザーで開く | Open in Browser |
 | `login` | ログイン時に起動 | Open at Login |
@@ -234,6 +261,10 @@
 | %@、%lldfps | %1$@, %2$lldfps |
 | %@倍 | %@ times |
 | %lld | (訳さない) |
+| %lld台で撮影中 | %lld recording |
+| %lld台で録画 | Record on %lld |
+| %lld台の録画停止 | Stop %lld |
+| %lld台共通 | All %lld iPhones |
 | 1080p・30fpsに下げる | Lower to 1080p · 30fps |
 | AppImageは実行権限をつけて開く | Make the AppImage executable, then open it |
 | H.264（互換性） | H.264 (compatible) |
@@ -283,6 +314,7 @@
 | つなぎ方 | How to Connect |
 | なめらか | Smooth |
 | はじめる | Get Started |
+| ほかに%lld台 | %lld more |
 | まだありません | None yet |
 | アクセスの許可 | Permissions |
 | オフ | Off |
@@ -358,6 +390,7 @@
 | 警告が出たら「詳細情報」→「実行」 | If a warning appears: More info → Run anyway |
 | 警告は出ません。ダブルクリックで開けます | No warning. Just double-click to open |
 | 超広角 | Ultra Wide |
+| 通話・配信に表示中 | In calls & streams |
 | 録画 | Recording |
 | 録画が終わると %@ に戻ります | Back to %@ after recording |
 | 録画の画質 | Recording quality |

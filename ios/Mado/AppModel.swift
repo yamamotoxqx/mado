@@ -87,6 +87,7 @@ final class AppModel: ObservableObject {
     private var previewChannel = false
     private var transportKnown = false
     private var previewWanted = true   // サーバーの {type:"preview", enabled}。ビューアーが 1 つも無ければ false
+    @Published private var previewSmall = false   // {type:"preview", size:"small"}
     private var started = false
     private var savedBrightness: CGFloat = 0.5
 
@@ -127,7 +128,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.connected = c
             self.configSynced = false
-            if !c { self.serverVersion = nil; self.camera.zoomDrive(0) }
+            if !c { self.group = Group(); self.previewSmall = false; self.serverVersion = nil; self.camera.zoomDrive(0) }
             if c { self.lastError = nil; self.previewWanted = true; self.oldPC = false }
             self.updatePairingAllowed()
             self.camera.logEvent(["type": "connection", "state": c ? "connected" : "lost", "by": "iphone"])
@@ -191,7 +192,7 @@ final class AppModel: ObservableObject {
     }
 
     #if DEBUG
-    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|quality|recording|settings で、その画面を直接出す。
+    /// スクリーンショット用 (DEBUG ビルドのみ): 起動引数 -madoScreen welcome|permission|denied|connect|connect-settings|pairing|guide|camera|quality|recording|settings|group|group-rec|group-settings|identify で、その画面を直接出す。
     /// 言語は -AppleLanguages "(en)" で変えられる
     private func debugScreen() -> Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -207,6 +208,10 @@ final class AppModel: ObservableObject {
         case "camera", "quality": debugCamera = true; enterMain()
         case "recording": debugCamera = true; enterMain(); recStartedAt = Date(timeIntervalSinceNow: -754)
         case "settings": debugCamera = true; enterMain(); showSettings = true
+        case "group": debugCamera = true; enterMain(); group = Group(count: 3, recording: 0, webcam: true)
+        case "group-rec": debugCamera = true; enterMain(); group = Group(count: 3, recording: 3, webcam: true); recStartedAt = Date(timeIntervalSinceNow: -754)
+        case "group-settings": debugCamera = true; enterMain(); group = Group(count: 3); showSettings = true
+        case "identify": debugCamera = true; enterMain(); identify()
         default: return false
         }
         return true
@@ -325,13 +330,26 @@ final class AppModel: ObservableObject {
     // MARK: 録画
 
     func toggleRecording() {
-        isRecording ? stopRecording() : startRecording()
+        // 2 台以上: PC に頼んで全台を一緒に動かす。1 秒返事がなければ、この iPhone だけ (SPEC 14.2)
+        guard connected, group.count > 1 else { isRecording ? stopRecording() : startRecording(); return }
+        guard recRequest == nil else { return }
+        let start = !isRecording
+        server.sendJSON(["type": "record-request", "action": start ? "start" : "stop", "by": "user"])
+        recRequest = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            self.recRequest = nil
+            if start { self.startRecording() } else { self.stopRecording() }
+        }
     }
+    private var recRequest: Task<Void, Never>?
 
-    func startRecording() {
+    /// `take`: PC から届いた、この 1 回の録画の ID と台数。撮影情報に入れて返す
+    func startRecording(take: [String: Any]? = nil) {
         guard !isRecording else { return }
         if DeviceInfo.freeBytes < Self.minFreeBytes {
             showNotice(String(localized: "空き容量が2GB未満のため録画できません"), autoHide: false)
+            if connected { server.sendJSON(["type": "record-failed", "reason": "storage"]) }
             return
         }
         notice = nil
@@ -343,7 +361,7 @@ final class AppModel: ObservableObject {
         recStartedAt = Date()   // 最初のフレームが入ったら onRecordingStarted で合わせ直す
         // 先にカメラを録画の形式に戻してから録画する (ライブ映像のために上げていることがある。SPEC 3.4)
         appliedCapture = settings
-        camera.startRecording(recId: id, settings: settings)
+        camera.startRecording(recId: id, settings: settings, take: take)
         updatePreview()   // Wi-Fi で 1080p60 なら録画の開始と同時に 1080p30 に (録画の送信を優先)
         if connected { server.sendJSON(statusJSON()) }
     }
@@ -361,7 +379,8 @@ final class AppModel: ObservableObject {
 
     /// iPhone で設定を変えた (録画中はカメラ切替・ライト・ライブ映像の画質だけ)
     /// `force`: 発熱で画質を下げるときだけ、録画中でも録画の項目を変える (part が分かれる。SPEC 3.1)
-    func update(force: Bool = false, _ change: (inout RecSettings) -> Void) {
+    /// `auto`: 人ではなく iPhone が変えた (発熱)。この iPhone だけのことで、共通の設定には書き戻さない (SPEC 14.5)
+    func update(force: Bool = false, auto: Bool = false, _ change: (inout RecSettings) -> Void) {
         var s = settings
         change(&s)
         fixTorch(&s)
@@ -370,9 +389,11 @@ final class AppModel: ObservableObject {
         if isRecording, !force, s.recordingKeysDiffer(from: settings) { return }
         // ライブ映像: 録画中・Wi-Fi は 4K30 を選べない。Wi-Fi で録画中は 1080p60 も (SPEC 3.4)
         if !force, s.webcam != settings.webcam, liveDisabled.contains(s.webcam) { return }
-        if !configSynced { offlineKeys.formUnion(s.changedKeys(from: settings).subtracting(["torch"])) }
+        let keys = s.changedKeys(from: settings)
+        if !configSynced, !auto { offlineKeys.formUnion(keys.subtracting(["torch"])) }
+        if keys.contains("resolution") || keys.contains("fps") { heatLimited = auto }
         setSettings(s)
-        sendConfig()
+        if auto { sendConfig() } else { sendConfig(changed: keys) }
     }
 
     /// 設定を当てる。カメラか倍率が変わったら、そこへ動かす
@@ -385,9 +406,39 @@ final class AppModel: ObservableObject {
         updatePreview()
     }
 
-    private func sendConfig() {
+    /// 今の設定を PC に送る。`changed`: 人が変えた項目 (PC はこれだけを共通の設定に入れる)。無ければ PC の設定を当てた結果・自動で変えた値。
+    /// `offline`: つながっていないあいだに変えた分
+    private func sendConfig(changed: Set<String>? = nil, offline: Bool = false) {
         sharedZoom = settings.zoom
-        server.sendJSON(["type": "config", "config": settings.asConfig])
+        var m: [String: Any] = ["type": "config", "config": settings.asConfig, "by": changed == nil ? "device" : "user"]
+        if let changed { m["changed"] = changed.sorted() }
+        if offline { m["offline"] = true }
+        server.sendJSON(m)
+    }
+
+    /// 発熱で画質を下げたまま。人が画質を変えるまで、PC から届くほかの変更では戻さない
+    private var heatLimited = false
+    /// 複数の iPhone がつながっているときの様子 (SPEC 14.8)。PC から届く
+    struct Group: Equatable { var count = 1, recording = 0, webcam = false }
+    @Published var group = Group()
+    /// 画面に出す名前。付けていなければ機種名
+    var shownName: String {
+        let n = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? DeviceInfo.modelName : n
+    }
+    /// PC の「iPhone に名前を表示」: 名前を大きく 3 秒出す。黒画面なら、そのあいだだけ明るくする
+    @Published var identifying = false
+    private var identifyTask: Task<Void, Never>?
+    func identify() {
+        identifyTask?.cancel()
+        identifying = true
+        if dimmed { UIScreen.main.brightness = savedBrightness }
+        identifyTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            self.identifying = false
+            if self.dimmed, !self.inBackground { UIScreen.main.brightness = 0 }
+        }
     }
 
     // MARK: カメラとズーム (SPEC 3.1)
@@ -442,7 +493,7 @@ final class AppModel: ObservableObject {
         settings = s
         s.save()
         appliedCapture = captureSettings   // カメラはもうこの倍率なので、当て直さない
-        sendConfig()
+        sendConfig(changed: ["deviceId", "zoom"])
     }
 
     func toggleTorch() { update { $0.torch.toggle() } }
@@ -482,8 +533,9 @@ final class AppModel: ObservableObject {
     var canLowerQuality: Bool { settings.resolution == .k4 || settings.fps > 30 }
 
     /// 「1080p・30fpsに下げる」。録画中でも下げる (録画は同じ録画のまま新しい part で続く)
-    func lowerQuality() {
-        update(force: true) { s in
+    func lowerQuality(auto: Bool = false) {
+        // 2 台以上のときは、押しても熱いこの iPhone だけ下げる
+        update(force: true, auto: auto || group.count > 1) { s in
             if s.resolution == .k4 { s.resolution = .p1080 }
             if s.fps > 30 { s.fps = 30 }
         }
@@ -493,7 +545,8 @@ final class AppModel: ObservableObject {
     var currentCameraHasTorch: Bool { camera.option(settings.deviceId)?.hasTorch == true }
 
     /// PC からの設定。録画中は録画の項目を変えない。最後に iPhone の実際の設定を送り返す (設定を 1 つに保つ。SPEC 4)
-    private func applyRemoteConfig(_ c: [String: Any]) {
+    /// `changed`: 変わった項目 (つながった直後は無い = 全部)
+    private func applyRemoteConfig(_ c: [String: Any], changed: [String]?) {
         var s = settings.merged(with: c, cameraIds: Set(cameras.map(\.id)))
         // つながっていないあいだに変えた項目は iPhone の値にして送り返す
         if !offlineKeys.isEmpty { s = s.overlaying(offlineKeys, from: settings) }
@@ -505,10 +558,16 @@ final class AppModel: ObservableObject {
             s.stabilization = settings.stabilization; s.orientation = settings.orientation; s.audio = settings.audio
             s.bitrateMbps = settings.bitrateMbps
         }
+        if heatLimited {
+            if let changed, changed.contains("resolution") || changed.contains("fps") { heatLimited = false }
+            else { s.resolution = settings.resolution; s.fps = settings.fps }
+        }
+        let want = (s.resolution, s.fps)
         fixTorch(&s)
         limitForThermal(&s)
+        if want != (s.resolution, s.fps) { heatLimited = true }
         if s != settings { setSettings(s) }
-        sendConfig()
+        if offlineKeys.isEmpty { sendConfig() } else { sendConfig(changed: offlineKeys, offline: true) }
         configSynced = true
         offlineKeys = []
     }
@@ -516,10 +575,13 @@ final class AppModel: ObservableObject {
     // MARK: プレビュー (SPEC 3.4)
 
     /// ライブ映像の画質を決め直す。カメラの形式 (captureSettings) も合わせて決め直す
+    /// 実際に送るライブ映像の画質。PC で小さく出しているときは 720p30
+    var sentQuality: PreviewQuality { previewSmall ? .p720x30 : liveQuality }
     private func updatePreview() {
         let q = liveQuality
         let on = previewChannel && previewWanted
-        camera.setPreview(enabled: on, quality: q, bitrate: settings.liveBitrate(for: q))
+        let sent = sentQuality   // 小さくするのは送る映像だけ。カメラの形式は選んだ画質のまま (SPEC 14.7)
+        camera.setPreview(enabled: on, quality: sent, bitrate: previewSmall ? sent.bitrate : settings.liveBitrate(for: q))
         holdLiveCamera(on)
         applyCamera()
     }
@@ -640,7 +702,7 @@ final class AppModel: ObservableObject {
         }
         // .critical は自動で 1080p・30fps に下げて知らせる (SPEC 3.1)
         if t == .critical, was != .critical, canLowerQuality {
-            lowerQuality()
+            lowerQuality(auto: true)
             thermalCardDismissed = false
             showNotice(String(localized: "高温のため1080p・30fpsに下げました"), autoHide: true)
         }
@@ -705,9 +767,19 @@ final class AppModel: ObservableObject {
         }
         switch m["type"] as? String {
         case "config":
-            if let c = m["config"] as? [String: Any] { applyRemoteConfig(c) }
+            if let c = m["config"] as? [String: Any] { applyRemoteConfig(c, changed: m["changed"] as? [String]) }
+        case "group":
+            let g = Group(count: max(1, (m["count"] as? NSNumber)?.intValue ?? 1), recording: (m["recording"] as? NSNumber)?.intValue ?? 0, webcam: m["webcam"] as? Bool ?? false)
+            if g != group { group = g }
         case "record":
-            (m["action"] as? String) == "stop" ? stopRecording() : startRecording()
+            recRequest?.cancel(); recRequest = nil
+            switch m["action"] as? String {
+            case "stop": stopRecording()
+            case "start": startRecording(take: m["take"] as? [String: Any])
+            default: break
+            }
+        case "clock":
+            if let t = m["t"] { server.sendJSON(["type": "clock", "t": t, "at": Date().timeIntervalSince1970 * 1000]) }
         case "zoom":
             if let d = (m["dir"] as? NSNumber)?.intValue { camera.zoomDrive(d) }
             else if let to = (m["to"] as? NSNumber)?.doubleValue, to >= 0.1, to <= 20 { camera.zoom(to: to, live: m["live"] as? Bool ?? false) }
@@ -715,7 +787,12 @@ final class AppModel: ObservableObject {
             camera.preview.requestKeyframe()
         case "preview":
             previewWanted = (m["enabled"] as? Bool) ?? true
+            previewSmall = m["size"] as? String == "small"
             updatePreview()
+        case "set-name":
+            if let n = m["name"] as? String { deviceName = String(n.prefix(40)) }
+        case "identify":
+            identify()
         case "dim":
             if (m["on"] as? Bool) ?? true { if !dimmed { dim() } } else if dimmed { undim() }
         default: break
@@ -733,7 +810,7 @@ final class AppModel: ObservableObject {
         }
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         var hello: [String: Any] = ["type": "hello", "app": "mado-ios", "version": DeviceInfo.appVersion, "build": DeviceInfo.appBuild, "model": DeviceInfo.machine, "cameras": cams,
-                                    "id": DeviceInfo.installId, "features": ["zoom"]]
+                                    "id": DeviceInfo.installId, "features": ["zoom", "multi"], "caps": ["codecs": VideoCodec.allCases.map(\.rawValue)]]
         if !name.isEmpty { hello["device"] = name }   // 未設定なら送らない (PC 側が USB は lockdown の名前、Wi-Fi は「iPhone」を出す)
         return hello
     }
@@ -751,7 +828,7 @@ final class AppModel: ObservableObject {
         var recording: Any = NSNull()
         if let id = recId, let t = recStartedAt { recording = ["recId": id, "startedAt": Int(t.timeIntervalSince1970 * 1000)] }
         let p = server.previewStats
-        return [
+        var status: [String: Any] = [
             "type": "status",
             "actual": ["width": actual.width, "height": actual.height, "frameRate": actual.fps, "stabilization": actual.stabilization,
                        "lens": actual.lens, "zoom": Double(actual.zoom), "focal35": actual.focal35, "rotation": actual.rotation, "seamless": actual.seamless],
@@ -770,6 +847,11 @@ final class AppModel: ObservableObject {
             "freeBytes": DeviceInfo.freeBytes,
             "error": lastError ?? NSNull(),
         ]
+        if heatLimited {
+            status["limitedBy"] = "thermal"
+            status["limited"] = ["resolution": settings.resolution.rawValue, "fps": settings.fps] as [String: Any]
+        }
+        return status
     }
 
     // MARK: 表示用

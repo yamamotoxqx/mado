@@ -76,6 +76,10 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 
 | ファイル | 中身 | SPEC |
 | --- | --- | --- |
+| MadoMultiPcFocus.png / MadoMultiPcGrid.png | PC の画面「1台を大きく」「並べる」 | 14.6 |
+| MadoMultiPcLost.png | 1 台が切れたとき・あとから加わった 1 台 | 14.6 |
+| MadoMultiPcAdd.png | 「iPhone を追加」 | 14.6 |
+| MadoMultiPhoneIdle.png / MadoMultiPhoneRec.png | iPhone の撮影画面 (待機中・録画中) | 14.8 |
 | MadoStandby.png | iPhone がつながっていないときの画面 (設定と、通話・配信に映るもの) | 6.5 |
 
 ## アイコン

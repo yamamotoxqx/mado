@@ -74,16 +74,18 @@ function savedEntry(phone, extra) {
   return { id: phone.id, name: phone.name, pair, key: key.toString('base64'), lastUsed: Date.now(), ...extra };
 }
 
-/** 偽の usbmuxd。attach() で挿し、detach() で抜く。Connect 8765 は 127.0.0.1:port へのトンネル */
+/** 偽の usbmuxd。attach() で挿し、detach() で抜く。Connect 8765 は 127.0.0.1:port へのトンネル。
+ * port を {DeviceID: port} にすると何台も扱える (attach(id)・detach(id)) */
 function fakeMux(sockPath, port) {
   const listeners = new Set(), tunnels = new Set();
-  let attached = false;
+  const ports = typeof port === 'object' ? port : { 7: port };
+  const attached = new Set();
   const packet = (tag, msg) => {
     const body = Buffer.from(plistEncode(msg)), h = Buffer.alloc(16);
     h.writeUInt32LE(16 + body.length, 0); h.writeUInt32LE(1, 4); h.writeUInt32LE(8, 8); h.writeUInt32LE(tag, 12);
     return Buffer.concat([h, body]);
   };
-  const ATTACHED = { MessageType: 'Attached', DeviceID: 7, Properties: { ConnectionType: 'USB', DeviceID: 7, SerialNumber: 'FAKE-UDID' } };
+  const ATTACHED = id => ({ MessageType: 'Attached', DeviceID: id, Properties: { ConnectionType: 'USB', DeviceID: id, SerialNumber: id === 7 ? 'FAKE-UDID' : `FAKE-UDID-${id}` } });
   const server = net.createServer(sock => {
     sock.on('error', () => {}); sock.on('close', () => listeners.delete(sock));
     let buf = Buffer.alloc(0);
@@ -95,13 +97,14 @@ function fakeMux(sockPath, port) {
       if (msg.MessageType === 'Listen') {
         sock.write(packet(tag, { MessageType: 'Result', Number: 0 }));
         listeners.add(sock);
-        if (attached) sock.write(packet(0, ATTACHED));
+        for (const id of attached) sock.write(packet(0, ATTACHED(id)));
       } else if (msg.MessageType === 'Connect') {
         const p = ((msg.PortNumber & 0xff) << 8) | (msg.PortNumber >> 8);
-        if (!attached || p !== 8765) return sock.write(packet(tag, { MessageType: 'Result', Number: 3 }));
+        if (!attached.has(msg.DeviceID) || p !== 8765) return sock.write(packet(tag, { MessageType: 'Result', Number: 3 }));
         sock.removeListener('data', onData);
         sock.write(packet(tag, { MessageType: 'Result', Number: 0 }));
-        const up = net.connect(port, '127.0.0.1');
+        const up = net.connect(ports[msg.DeviceID], '127.0.0.1');
+        up.device = msg.DeviceID;
         tunnels.add(up);
         up.on('error', () => sock.destroy()); up.on('close', () => { tunnels.delete(up); sock.destroy(); });
         sock.on('close', () => up.destroy());
@@ -112,8 +115,8 @@ function fakeMux(sockPath, port) {
     sock.on('data', onData);
   });
   return new Promise(r => server.listen(sockPath, () => r({
-    attach() { attached = true; for (const l of listeners) l.write(packet(0, ATTACHED)); },
-    detach() { attached = false; for (const l of listeners) l.write(packet(0, { MessageType: 'Detached', DeviceID: 7 })); for (const t of tunnels) t.destroy(); },
+    attach(id = 7) { attached.add(id); for (const l of listeners) l.write(packet(0, ATTACHED(id))); },
+    detach(id = 7) { attached.delete(id); for (const l of listeners) l.write(packet(0, { MessageType: 'Detached', DeviceID: id })); for (const t of tunnels) if (t.device === id) t.destroy(); },
     close() { server.close(); for (const l of listeners) l.destroy(); for (const t of tunnels) t.destroy(); },
   })));
 }

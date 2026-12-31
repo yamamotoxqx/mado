@@ -231,7 +231,7 @@ JSON メッセージ:
 - サーバー: 開いている part への init は重複として ack だけ返す。**rec-end まで届いて確定した part**（`ack {end:true}` が届く前に切れた・アプリが閉じられた）の init・セグメント・rec-end も重複として ack だけ返す（`data/resume.json` に `{ended:true}` を 7 日覚えるので、サーバーを再起動しても同じ。2026-12-03）。それ以外で知らない part・確定済みの part に init が来たら（サーバー再起動・長時間の切断後・切れたまま PC で止めたあと）、**同じ録画の前のファイルにつなげるなら後ろに足して 1 本にする**（5 章「切断後の続き」）。つなげないときは新しいファイル（前のファイルがあると分かっているなら名前に `cont`）を作り、最初に来た seq から受け付ける。メッセージの形は変えていない（2026-12-02）。`seq < 期待値` は重複として ack だけ返して捨てる。`seq > 期待値` は捨てる（iPhone が順に送り直す）。
 - アプリ起動時に tmp から戻した part は、init のヘッダーに `recovered:true` を付ける（落ちる前にメモリにあった分は失われているため）。サーバーはその part に限り seq の飛びを受け入れ、rec-end で確定する。
 - サーバーは 4 秒ごとに WebSocket の ping を送り、応答がなければ切断して 2 秒ごとにつなぎ直す。切断中の part は 6 時間届かなければ受信済み分で確定する。
-- ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で接続先を変える（`data/native.json` に保存）。
+- ビューアー → サーバー: `{type:"native-connect", target:"192.168.x.x[:8765]"}` で 1 台加える（`data/native.json` に保存。14.1）。
 - ビューアーの `record {action:"stop"}` は、iPhone がつながっていなくても書きかけの録画ファイルがあれば受け付ける（5 章「切れたまま止める」）。そのとき iPhone へは何も送れないので、つながり直して最初の `status` の `recording.recId` が止めた録画と同じなら、サーバーが `record {action:"stop"}` を送る（2026-12-03）。
 
 - **録画の設定は iPhone と PC で 1 つを共有する**。どちらで変えても両方に反映する。録画中は変更不可（UI で無効表示）。
@@ -349,7 +349,7 @@ JSON メッセージ:
   - iOS シミュレーターの Mado クライアントは TXT に `sim=1` も載せる（`#if targetEnvironment(simulator)`）。サーバーは `sim=1` の端末を「見つかった iPhone」の一覧と自動接続から外す（開発中の Mac で「iPhone (シミュレーター)」が 169.254.x で出ないように）。`MADO_SHOW_SIMULATOR=1` のときだけ出す（開発・スクリーンショット用）。IP を手で入れればシミュレーターにもつなげる。`sim` の無い古い版のシミュレーターは区別できないので出る。
   - サーバーは 3 秒ごとに `224.0.0.251:5353` へ `PTR _mado._tcp.local`（と、知っているインスタンスの `SRV` / `TXT`、ホストの `A`）を問い合わせる。問い合わせは使い捨てのポートから送る（5353 以外からの問い合わせには相手がユニキャストで答える決まりなので、macOS の mDNSResponder と 5353 を取り合わない）。5353 にも共有で入り、告知・さよなら（TTL 0）も聞く。出口（IPv4 のインターフェース）ごとに送る。アドレスはリンクローカル（169.254）より普通のものを使う。
   - 約 10 秒応答が無ければ一覧から消す。`serverState().native.found` に `[{id, name, ip, port, target, known, current}]` を出す。
-  - **保存した iPhone**（`data/native.json` の `known` に鍵がある。4.1）が見つかり、どこにもつながっていなければ、自動でその IP を Wi-Fi の接続先にしてつなぐ。USB 優先のルールはそのまま。
+  - **保存した iPhone**（`data/native.json` の `known` に鍵がある。4.1）が見つかり、まだつながっていなければ、4 台になるまで自動でその IP を Wi-Fi の接続先にしてつなぐ（14.1）。USB 優先のルールはそのまま。
   - **自動でつなぐのは鍵を持っている iPhone だけ**。それ以外は、ビューアーの接続待ちの Wi-Fi の欄に名前と「つなぐ」を出す（IP は `title`）（`native-connect` を送る）。IP を手で入れる欄も残す。
   - `MDNS=0` で無効。テストでは `MDNS_ADDRESS=127.0.0.1:<port>` で問い合わせ先を偽の応答に向ける（`npm run test:mdns`）。
 - **切断後の続き（サーバー再起動をまたぐ。2026-12-02）**: 録画中に Mado サーバーを終了して開き直しても、1 回の録画（同じ `recId`・`part`）は 1 本のファイルにする。
@@ -374,7 +374,7 @@ JSON メッセージ:
   - フェーズ 3a では libimobiledevice の `iproxy` を子プロセスで使っていたが、フェーズ 3b で **usbmuxd に直接つなぐ**形に置き換えた（`usbmux.js`。外部パッケージなし。iproxy は不要）。
   - usbmuxd の場所: macOS / Linux は `/var/run/usbmuxd`（UNIX ソケット）、Windows は `127.0.0.1:27015`（Apple Devices アプリ / iTunes の Apple Mobile Device Service）。環境変数 `USBMUXD_SOCKET_ADDRESS`（`UNIX:/path` か `host:port`）で変えられる。テストや USB を使わない環境だけ `NATIVE_USB=0` で無効にできる。
   - プロトコル（XML plist）: パケットは `[16 byte ヘッダー (LE): 全体の長さ, version=1, message=8, tag][plist]`。
-    - サーバー起動時から `Listen` を常に張り、`Attached` / `Detached` で抜き差しを知る。`ConnectionType` が `USB` の端末だけ使う（`Network` = Wi-Fi 同期は使わない）。複数台つながっていたら最初の 1 台。
+    - サーバー起動時から `Listen` を常に張り、`Attached` / `Detached` で抜き差しを知る。`ConnectionType` が `USB` の端末だけ使う（`Network` = Wi-Fi 同期は使わない）。複数台つながっていたら、それぞれにつなぐ (4 台まで。14.1)。
     - iPhone の 8765 へは `Connect {DeviceID, PortNumber}`（`PortNumber` はネットワークバイトオーダー）。`Result` の `Number` が 0 なら、その接続がそのまま iPhone の TCP になり、その上で WebSocket を張る（main・preview の 2 本とも）。
     - `Attached` のたびに lockdown（iPhone の 62078 番。`[4 byte 長さ (BE)][plist]`）へ `GetValue {Key:"DeviceName"}` を送り、端末名を読む（挿した直後は 1 秒おきに 4 回まで試す）。
     - usbmuxd との接続が切れたら 3 秒ごとにつなぎ直す。iPhone の抜き差しは `Detached` と WebSocket の切断・2 秒ごとの再接続で自動的に追従する。USB の iPhone がつながっていないあいだは USB への接続を試さない。
@@ -538,6 +538,7 @@ JSON メッセージ:
 | `mado stop` | 止めて、未送信の分と仕上げを待ち、ファイルの場所を出す |
 | `mado zoom 2`・`mado camera front\|back`・`mado light on\|off` | iPhone に反映されるまで待つ |
 | `mado list` | 新しい録画 10 本 |
+| `--iphone 名前` | 2 台以上のとき、`status`・`zoom`・`camera`・`light` の相手（14.6） |
 | `mado help`・`mado --version` | |
 
 - 結果は標準出力、経過とエラーは標準エラー。`--json` は標準出力に JSON を 1 つだけ（`ok`、失敗なら `error` と `message`。キーは英語で固定）。文言は Mado の言語の設定、自動なら OS。
@@ -775,10 +776,11 @@ JSON メッセージ:
 | 6.7 | iPhone の Liquid Glass（7.1・8 章） | iOS 26 以降はガラス、17・18 は同じ並びの塗り。4K60 を 10 分録画しても、発熱の段階が 1.0.2 より早く上がらない。明るい映像の上で文字が読める |
 | 6.8 | Windows のストア版（6.1） | Actions で MSIX ができ、ランナーに入って 8080 が応答する。実機の Windows で、ストアから入れて起動・ログイン時に起動・Wi-Fi・USB が動く |
 | 6.9 | コマンド `mado`（6.4） | 録画・停止・ズームなどが動き、終了コードと `--json` が決めたとおり。Mac は設定から入れて、新しいターミナルで `mado status` が動く |
+| 7 | 複数の iPhone の同時接続 (14 章) | 2 台以上を USB / Wi-Fi でつなぎ、どれか 1 つの録画ボタンで全台の録画が始まり・止まり、iPhone ごとのファイルが 1 つのフォルダにできる。途中で 1 台が切れてもほかは止まらず、切れた分もあとで届く。1 台だけのときの画面・ファイルは今までと同じ |
 
 ## 11. やらないこと（今は）
 
-- 複数台の iPhone の同時接続、インターネット越しの公開、Android 版、120fps・高画質モード。
+- インターネット越しの公開、Android 版、120fps・高画質モード。
 
 ## 12. Apple Developer Program（有料）での署名
 
@@ -801,3 +803,127 @@ JSON メッセージ:
 - App Store Connect の URL: サポート `https://mado.yam.im/#support`、プライバシーポリシー `https://mado.yam.im/#privacy`。問い合わせ先は `mado@yam.im`。
 - 審査には公証済みの Mac アプリ（6.2、`https://mado.yam.im/download/`）とデモ動画が要る（iPhone だけでは動かないため）。
 - バージョン: `MARKETING_VERSION`（最初は 1.0.0）。`CURRENT_PROJECT_VERSION`（ビルド番号）はアップロードのたびに 1 ずつ上げる（9.2）。アップロードの手順は `ios/README.md`。
+
+## 14. 複数の iPhone の同時接続
+
+見本は `docs/design/MadoMulti*.png`。本物の iPhone 2 台以上での動きは**未確認** (偽の iPhone で確かめた)。
+
+### 14.1 つなぐ
+- 同時に **4 台まで**。USB と Wi-Fi は混ぜてよい。経路の選び方 (USB 優先・切り替え) は iPhone ごとに今の規則のまま。同じ iPhone (`hello.id`) を二重に数えない。
+- 鍵を持っている iPhone (4.1) は、4 台になるまで自動でつなぐ。順番は、録画・未送信が残っている iPhone → 有線 → 最後に使った順。
+- 初めての iPhone は「iPhone を追加」で「つなぐ」を押す。Wi-Fi は 6 桁、有線は数字なし (4.1 と同じ)。ペアリングは**同時に 1 台ずつ**。そのあいだ、つながっている iPhone の映像と録画は止めない。
+- 有線でつないだ iPhone は、今までと同じで自動でつなぐ (はじめてなら鍵を渡して覚える)。
+- 5 台目はつながず、「つなげるのは4台までです」を出す。つながっている iPhone を自動で外さない。
+- 「接続を切る」を押した iPhone は、Mado サーバーを開き直すか、もう一度「つなぐ」を押すまで自動でつながない。鍵は消さない。録画中・未送信ありのときは押せない。
+
+- 接続の持ち方:
+  - `hello` が来るまで、どの iPhone か分からないことがある。`hello.id` が同じ 2 本目は、新しい接続のほうを引き継いで 1 つにまとめる。
+  - 切れた iPhone は、録画・未送信が残っていれば台数に数えたまま残す。無ければ 1 分で一覧から外す。
+  - `data/native.json` の `target` と `targets` に Wi-Fi の接続先、`webcam` に通話・配信に映す iPhone の ID を覚える。
+
+#### 画面とのやりとり (`/ws`)
+- `hello` に `multi:true` を付けた画面だけが、iPhone の番号つきで受け取る。ライブ映像 (0x03) のヘッダー・`native-status`・`zoom-state` に `phone:<ID>` が付く。
+- 付けない相手 (`vcam`・`?clean=1`・前の版・設定・コマンド) には、今までの形で 1 台だけを見せる。映像を受けるものは通話・配信に映す 1 台、ほかは録画中の 1 台か、いなければ最初の 1 台。
+- `server` に `phones: [{id, connected, device, model, version, build, cameras, features, transport, webcam, busy}]` と `maxPhones`、`native.addable: [{id, name, via, usb | target}]` (「つなぐ」で加えられる iPhone)。
+- 画面 → サーバー: `{type:"native-connect", target}` か `{type:"native-connect", usb}` は 1 台加える。`{type:"native-disconnect", phone}`、`{type:"webcam", phone}`。`zoom`・`dim`・`keyframe` は `phone` を付ける。付いていないものは 1 台のときだけ受ける。
+- 断ったときの `error` の `key`: `err.maxPhones` (4 台)、`err.phoneBusy` (録画中・未送信あり)。
+
+### 14.2 録画
+- 録画ボタンは**つながっている全台**を開始・停止する。PC でも、どの iPhone で押しても同じ。
+- 開始を押した時点でつながっている iPhone を、その 1 回 (テイク) のメンバーにする。始められない iPhone があっても残りは始め、「「手もと」は録画を始められませんでした」と理由を出す。
+- **人が押した停止だけが全台に効く**。発熱・電話・空き容量などで 1 台が止まっても、ほかは続ける。
+- 切れた iPhone は撮り続け、つながり直したら未送信分を送る (3.3)。切れているあいだに停止を押したら、つながり直したときに止める (今の動きを iPhone ごとに)。
+- 切れている iPhone の停止ボタンは、その 1 台だけを止める (PC に届かないため)。届いてもほかへ広げない。
+- 録画中に加わった iPhone は映像だけ出し、録画は自動で始めない。「録画に加える」でその 1 台だけ始める。
+- 停止の確認は「3台の録画を止めますか？」。1 台のときの出し方は今と同じ。
+
+- やりとり:
+  - 画面 → サーバー `{type:"record", action:"start"|"stop"}` は全台。`phone` を付けると「録画に加える」(その 1 台だけ)。`action` は必ず書く。
+  - PC → iPhone `{type:"record", action, take:{id, count}}`。iPhone は `take` を録画の `info` に入れて返す。全台へ同時に送り、返事を待たない。
+  - iPhone のボタンは、2 台以上のとき `{type:"record-request", action, by:"user"}` を送り、PC が全台へ配る。1 秒返事がなければ、その iPhone だけ始める・止める。1 秒以内に続けて届いた開始は 1 回と数える。
+  - 始められない iPhone は `{type:"record-failed", reason:"storage"}` を送る。5 秒たっても始まらない iPhone も知らせる (`err.recStart`・`err.recStartFull`)。
+  - テイクは `data/takes.json` に覚える (新しい 50 回分)。サーバーを開き直しても、続きは同じフォルダの同じファイルに入る。
+
+### 14.3 保存
+- **2 台以上で始めた録画は、1 回ごとにフォルダを 1 つ**作る: `<開始時刻>/<iPhone の名前>_<解像度>_<fps>.mp4`。
+- 1 台で始めた録画は、今と同じ場所・同じ名前。そこへあとから加わった iPhone は、同じ場所に同じ開始時刻 + 名前で保存する (書き込み中のファイルは動かさない)。
+- ファイル名の iPhone の名前は、使えない文字と Windows の予約名 (`CON` など)・末尾の点と空白を直し、40 文字まで。空なら `iPhone`。同じ名前は `_2` を付ける。録画中に名前を変えても、そのファイルの名前は変えない。
+- 一覧・表示・再開・`.json`・`fix-recording` は 1 段下のフォルダまで扱う (名前は `<フォルダ>/<ファイル>`。フォルダは開始時刻の形のものだけ)。`/api/open-folder` に `{name}` を付けると、その録画のフォルダを開く。保存先の外へ出るパスは断る。
+
+### 14.4 時刻合わせ
+- 全台で音声を録り、編集ソフトの「音で同期」を使ってもらうのが基本。
+- 加えて、PC が iPhone ごとの時計のずれを測り、テイクの ID と、PC の時計にそろえた最初の映像の時刻を `.json` に書く。精度は**未確認**なので、画面やサイトで「ぴったり合う」と書かない。mp4 へのタイムコードは次の段階。
+
+- 時計合わせ: PC が `{type:"clock", t}` を 5 回送り、iPhone は `{type:"clock", t, at}` を返す。往復が一番速かった回から、ずれ (iPhone − PC) を出す。つながった直後と 30 秒ごと。
+- `.json` の `take`: `{id, count, phone, clockOffsetMs, rttMs, startedAtPc}`。`startedAtPc` は最初の映像の時刻を PC の時計に直したもの。1 台だけの録画には書かない。
+
+### 14.5 設定
+| | 項目 |
+| --- | --- |
+| **全台共通** | 録画の解像度・fps・形式・ビットレート・音声、手ぶれ補正、ライブ映像の画質 |
+| **iPhone ごと** (iPhone の ID で覚える) | 使うカメラ・ズーム、ライト、画面を暗くする、**向き**、ビューアーの回転 |
+
+- 向きを iPhone ごとにする理由: 真上から撮る 1 台だけ縦、のように置き方で変わるため。手ぶれ補正を共通にする理由: 画角が変わるので、そろっていないと編集で困るため。
+- **選んだ画質を使えない iPhone は、その 1 台だけ使える中で一番近い画質に下げる**。ほかの iPhone と共通の設定は変えない。録画の行に「この iPhone は 4K · 30fps で録画します」と出す。
+  - 近い順: 解像度を守って fps を下げる → 解像度を 1 段下げる。形式が使えなければ H.264。
+  - 共通の画質は、つながっている 1 台でも使えれば選べる。どの iPhone でも使えないものは押せない。
+- **発熱などで自動で下げたときも、その 1 台だけ**。共通の設定に書き戻さない。
+- 共通の設定は、人が変えたときだけ PC に送る。つながっていないあいだに iPhone で変えた設定は、ほかの iPhone がもうつながっていれば共通の分は使わず (PC の今の値に合わせる)、iPhone ごとの分だけ使う。
+
+- `data/config.json`: 共通の設定はこれまでどおり。iPhone ごとの分は `phones: {<ID>: {nativeDeviceId, zoom, torch, orientation}}`。はじめての iPhone には今の値を写す (2 台目からはライトを消しておく)。1 台だけのときは両方を同じ値にする。
+
+#### 設定のやりとり
+- iPhone → PC の `config` に `by` を付ける。`"user"` は人が変えたもので、`changed: ["fps", …]` の項目だけを使い、共通の項目はほかの iPhone にも送る。`"device"` は PC の設定を当てた結果や自動で下げた値で、iPhone ごとの項目だけを使う。
+- `offline:true` は、つながっていないあいだに人が変えた分。ほかの iPhone がもうつながっていれば共通の項目は使わず、PC の今の値を送り返す。
+- `by` の無い `config` (1.1.0 まで) は、1 台だけのときは全部、2 台以上のときは iPhone ごとの項目だけを使う。
+- PC → iPhone の `config` には、変わった項目を `changed` で付ける (つながった直後は付けない = 全部)。変えた本人には送り返さない。
+- `hello.features` の `"multi"` で、この形を知っている iPhone を見分ける。使える画質は `cameras[].modes`、形式は `caps.codecs`。
+- 下げているあいだ、`status` に `limitedBy:"thermal"` と `limited:{resolution, fps}` が付く。画面には `server.phones[]` の `config` (その iPhone の設定) と `limited:{resolution, fps, by:"thermal"|"device"}` で届く。
+- 熱で下げた iPhone は、人が画質を変えるまで下げたまま。2 台以上のとき「1080p・30fpsに下げる」を押しても、その 1 台だけ。
+- `setConfig` の iPhone ごとの項目には `phone` を付ける。付いていないものは 1 台のときだけ受ける。
+- PC → iPhone: `{type:"group", count, recording, webcam}`。つながっている台数・録画中の台数・通話・配信に映っているか。変わったときだけ送る。
+
+### 14.6 PC の画面
+- **1 台のときは今の画面のまま**。「並べる」や「通話・配信に映す」も出さない。追加の入口だけ、接続の表示「✓ …のiPhone · USB」を押すと出る。
+- 2 台以上: 「1台を大きく」(既定) か「並べる」(2×2)。右上で切り替え、選んだ方を覚える。
+- 「1台を大きく」では、大きい映像の下に全台を小さく並べる。狭い窓では横に流す。
+- 映像を押すと、その iPhone が**操作する iPhone** (太い枠)。下のバー (ズーム・前後切り替え・ライト・画面を暗くする・回転・全画面) はその 1 台に効き、左端に名前を出す。
+- 名前を押すと「名前を変える」「iPhone に名前を表示」「接続を切る」。「iPhone に名前を表示」は、その iPhone の画面に名前を大きく 3 秒出す (どれがどれか見分けるため)。
+- 切断 (ぼかし + 「再接続中…」) は映像ごと。
+- 録画カードは iPhone ごとに 1 行 (名前・サイズ・未送信)。止めたあとは、その 1 回のファイルを並べる。「フォルダを開く」はそのテイクのフォルダを開く。画質カードには「3台共通」。
+- 「iPhone を追加」には見つかった iPhone の名前と USB / Wi-Fi、「つなぐ」だけ。1 台も見つからないときだけ「ケーブルでつなぐか、同じ Wi-Fi で Mado を開く」。説明の一言は足さない。
+- キー: Shift+1〜4 = iPhone を選ぶ、G = 並べ方、W = 通話・配信に映す。1〜4・+・−・0 はズームのまま。
+- コマンド `mado`: 2 台以上のとき `record`・`stop` は全部、`zoom`・`camera`・`light` は操作する iPhone。`--iphone 机の上` で 1 台を選び (`record`・`stop` には付けられない)、`status` は全部を並べる。
+- ホイールと 2 本指のズーム: **操作する iPhone の映像の上だけ**で効く。ほかの映像の上では何もしない (選んでいない iPhone の画角を、うっかり変えないため)。
+- メニューバー: 「iPhone 3台」。どれか録画中なら赤。
+- 1 台だけで、通話・配信に映す相手がその 1 台でないときは、「通話・配信に映す」を出す (切れた前の相手から替えられるように)。
+- 録画ボタンで止めるときも、2 台以上を録画していれば確認を出す。
+- やりとり (画面 → サーバー):
+  - `{type:"view", big:<ID>|null, phone:<ID>}`: 大きく出している iPhone (「並べる」なら `null`) と、操作する iPhone。サーバーは最後の `phone` を `server.selected` に入れ、`mado` が使う。
+  - `{type:"set-name", phone, name}` と `{type:"identify", phone}`: サーバーは名前の前後の空白と改行を除き、40 文字までにして、その iPhone に `phone` なしで送る。iPhone は名前を自分の設定に入れ、`hello` を送り直す。
+- `mado` は `multi:true` で入る。`status --json` は 2 台以上で `iphones: […]`、`stop --json` の `files` には `iphone` (名前) が付く。`stop` は全台のファイルを待つ。始まらなかった iPhone は `notStarted`。
+
+### 14.7 ライブ映像と、通話・配信に映す iPhone
+- 小さく出している映像は `720p30`。**下げるのは送る映像だけで、カメラの形式は変えない** (選ぶたびに映像が一瞬止まるため)。「並べる」では全部 `720p30`。
+- 「通話・配信に映す」は、Zoom・FaceTime などの通話アプリ (Mac のカメラ「Mado」) と OBS に出す 1 台を選ぶこと。英語は "Show in calls & streams"、出ているときは "In calls & streams"、小さい映像の印は「通話・配信」/ "Calls & streams"。
+- 通話・配信に映している iPhone の映像は下げない。
+- 「操作する iPhone」と「通話・配信に映す iPhone」は別。変わるのは「通話・配信に映す」(出ているときは「通話・配信に表示中」) を押したときだけ。
+- **通話・配信に使われているあいだは、切れても別の iPhone に自動で替えない** (見せるつもりのない映像を出さないため。ぼかし、または未接続のときの画面 (6.5) を出す)。使われていないときに相手がいなければ、最初につながった iPhone にする。
+- Mac のカメラ「Mado」と OBS 用の `?clean=1` は 1 つのまま、選んだ 1 台を出す。
+- PC → iPhone `{type:"preview", enabled, size:"full"|"small"}`。`small` は 720p30。どの画面でも大きく出していない iPhone が `small`、どの画面にも通話・配信にも出していない iPhone は `enabled:false`。
+
+### 14.8 iPhone の画面
+- 1 台だけのときは今のまま。
+- 2 台以上: 上に「正面 · ほかに2台」(録画中は「正面 · 3台で撮影中」)、ボタンは「3台で録画」「3台の録画停止」。通話・配信に映っている 1 台には「通話・配信に表示中」。
+- 設定の共通の項目の見出しに「3台共通」。向きは iPhone ごとなので「この iPhone」に移す。
+- 録画ボタンに台数が入りきらなければ、台数を外す。
+- 「iPhone に名前を表示」が届いたら、名前を大きく 3 秒出す。黒画面なら、そのあいだだけ明るさを戻す。
+- 切れているあいだは台数の表示を消し、ボタンは「録画停止」に戻す。
+
+### 14.9 気をつけること
+- 4K60 は 1 台 約 70Mbps、3 台で約 210Mbps。何台まで安定するかは**未確認** (実機で測って決める)。
+- `/viewer?iphone=<IP>` は「その IP につなぐ」で使用中。iPhone を選ぶ URL には `cam=<iPhone の ID>` を使う。
+
+### 参考にしたもの
+- [Final Cut Pro の Live Multicam](https://support.apple.com/guide/final-cut-pro-ipad/dev001f44ba3/ipados): 4 台まで、どれで押しても全台が録画、設定は共通 + 1 台ごとの調整、使えない設定は一番近いものに。
+- [Blackmagic Camera の複数台表示](https://www.provideocoalition.com/blackmagic-adds-remote-controlling-and-monitoring-multiple-iphones-to-the-blackmagic-camera-app/): 並べて見て、まとめても 1 台ずつでも操作できる。

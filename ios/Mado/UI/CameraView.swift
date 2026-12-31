@@ -32,6 +32,7 @@ struct CameraView: View {
             VStack(spacing: 12) {
                 // パネルはカードの上に重ねる
                 Group { if model.isRecording { badges } else { idleBadges } }.zIndex(1)
+                if model.group.count > 1 { groupBadges.simultaneousGesture(closeOnTap, including: closeMask) }
                 VStack(spacing: 12) { cards }.simultaneousGesture(closeOnTap, including: closeMask)
                 Spacer()
                 controls.simultaneousGesture(closeOnTap, including: closeMask)
@@ -162,6 +163,29 @@ struct CameraView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // 複数の iPhone (SPEC 14.8): 「正面 · ほかに2台」と「通話・配信に表示中」
+    private var groupBadges: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: "\(model.shownName) · " + (model.isRecording && model.group.recording > 1
+                ? String(localized: "\(model.group.recording)台で撮影中") : String(localized: "ほかに\(model.group.count - 1)台")))
+                .truncationMode(.middle)
+                .padding(.horizontal, 13).frame(height: 34)
+                .madoGlass(in: Capsule())
+            if model.group.webcam {
+                HStack(spacing: 7) {
+                    Image(systemName: "web.camera").font(.system(size: 13, weight: .bold))
+                    Text("通話・配信に表示中")
+                }
+                .padding(.horizontal, 13).frame(height: 34)
+                .madoGlass(in: Capsule())
+                .layoutPriority(1)
+            }
+        }
+        .font(.system(size: 14, weight: .bold)).monospacedDigit()
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // 発熱 (MadoCameraHot): 「高温です」+「1080p・30fpsに下げる」「続ける」
     private var thermalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -246,8 +270,12 @@ struct CameraView: View {
             HStack(spacing: 11) {
                 if model.isRecording { RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 14, height: 14) }
                 else { Circle().fill(Theme.recSolid).frame(width: 15, height: 15) }
-                Text(model.isRecording ? String(localized: "録画停止") : String(localized: "録画開始")).font(.system(size: 18, weight: .bold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                // 台数まで入らなければ、台数を外す
+                ViewThatFits(in: .horizontal) {
+                    if let t = groupRecordLabel { Text(t).fixedSize() }
+                    Text(model.isRecording ? String(localized: "録画停止") : String(localized: "録画開始")).minimumScaleFactor(0.7)
+                }
+                .font(.system(size: 18, weight: .bold)).lineLimit(1)
             }
             .foregroundStyle(model.isRecording ? .white : .black)
             .frame(maxWidth: .infinity, minHeight: 58)
@@ -256,9 +284,14 @@ struct CameraView: View {
         .buttonStyle(.plain)
     }
 
+    private var groupRecordLabel: String? {
+        if model.isRecording { return model.group.recording > 1 ? String(localized: "\(model.group.recording)台の録画停止") : nil }
+        return model.group.count > 1 && model.group.recording == 0 ? String(localized: "\(model.group.count)台で録画") : nil
+    }
+
     /// 「未送信 12 MB · ライブ映像 1080p60」
     private var footer: String {
-        let live = !model.previewActive ? String(localized: "ライブ映像なし") : model.liveNote ?? String(localized: "ライブ映像 \(model.liveQuality.label)")
+        let live = !model.previewActive ? String(localized: "ライブ映像なし") : model.liveNote ?? String(localized: "ライブ映像 \(model.sentQuality.label)")
         guard model.isRecording || model.pendingBytes > 0 else { return live }
         return String(localized: "未送信 \(Fmt.megabytes(model.pendingBytes))") + "  ·  " + live
     }

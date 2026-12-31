@@ -111,6 +111,54 @@ a { color: inherit; }
 .founditem b { display: block; font-size: 15px; }
 .wait .way span.muted { color: var(--muted); }
 
+/* 複数の iPhone (SPEC 14.6)。1 台のときは .cams は映像 1 枚だけ */
+button.chip { border: 0; color: inherit; line-height: 1.6; cursor: pointer; }
+button.chip.ok { color: var(--ok); } button.chip.info { color: var(--info); }
+button.chip:disabled { cursor: default; }
+.cams.many { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 14px; }
+.cams.many:not(.grid):not(:has(.tile.add.hidden)) { grid-template-columns: repeat(3, minmax(0, 1fr)) 88px; }
+.cams.many .stage { grid-column: 1 / -1; width: 100%; }
+.cams.grid.many { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.cams.grid .stage { grid-column: auto; }
+/* 操作する iPhone は太い枠 */
+.cams.grid .stage, .tile.sel { outline: 3px solid var(--ink); outline-offset: 3px; }
+.tile { position: relative; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: var(--r18); overflow: hidden; background: #000; color: #f2f2f1; display: grid; place-items: center; cursor: pointer; min-width: 0; }
+.cams.grid .tile { border-radius: var(--r28); }
+.tile .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: filter .3s ease; }
+.tile.blur .media { filter: blur(10px) brightness(.78); }
+.tile > .chip { position: absolute; left: 10px; top: 10px; z-index: 2; font-size: 13px; padding: 3px 12px; }
+.tile > .chip.fmt { left: 172px; background: var(--surface); color: var(--ink); }
+.tile .lostchip { font-size: 13px; padding: 8px 14px; }
+.tile.add { order: 9; background: var(--surface-2); color: var(--ink); aspect-ratio: auto; max-width: 88px; }
+.tile.add span { display: none; }
+.cams.grid .tile.add { max-width: none; aspect-ratio: 16 / 9; align-content: center; gap: 4px; } .cams.grid .tile.add span { display: block; font-weight: 700; }
+.camtag { position: absolute; left: 10px; bottom: 10px; z-index: 2; max-width: calc(100% - 20px); padding: 3px 12px; border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.camtag.web { left: auto; right: 10px; display: inline-flex; align-items: center; gap: 5px; background: var(--accent); color: var(--on-accent); } .camtag .ic { width: 14px; height: 14px; }
+.camtag.name:not(:has(~ .web.hidden)) { max-width: calc(100% - 130px); }
+.stage .camtag { left: 16px; bottom: 16px; } .stage .camtag.web { left: auto; right: 16px; }
+.tile:focus-visible { outline: 3px solid var(--info); outline-offset: 3px; }
+.cammenu { position: relative; min-width: 0; }
+.camname { gap: 6px; max-width: 200px; height: 48px; padding: 0 8px; background: transparent; } .camname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; width: max-content; min-width: 220px; padding: 8px; border-radius: var(--r18); background: var(--surface); box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
+.menu > button { display: block; width: 100%; padding: 10px 14px; border: 0; border-radius: var(--r14); background: transparent; text-align: left; font-weight: 700; cursor: pointer; }
+.menu > button:hover:not(:disabled) { background: var(--surface-2); } .menu > button:disabled { opacity: .4; cursor: not-allowed; }
+.menu form { display: flex; gap: 8px; padding: 4px; } .menu input { width: 180px; height: 44px; padding: 0 12px; border-radius: var(--r14); border: 2px solid var(--surface-3); background: var(--surface); }
+.menu .btn.primary { height: 44px; padding: 0 16px; font-size: 14px; }
+.btn.webcam { height: 48px; padding: 0 18px; gap: 8px; white-space: nowrap; } .btn.webcam.on { background: var(--accent); color: var(--on-accent); }
+.camrows .filerow { margin-top: 8px; } .camrows .filerow:first-child { margin-top: 14px; } .camrows:not(.hidden) ~ .btn { margin-top: 16px !important; } .camrows .lim { white-space: normal; color: var(--warn); }
+.sheet-box.addbox { height: auto; max-height: calc(100vh - 32px); overflow: auto; padding: 24px; } .addbox h3 { font: 700 19px/1.4 var(--font-head); }
+.addbox .founditem:first-child { margin-top: 16px; } .addbox .note.err { color: var(--danger); } .addbox .note:empty { display: none; } .addbox .err { min-height: 0; }
+
+@media (min-width: 1001px) {
+  /* 大きい映像・小さい列・操作バーが 1 画面に入る高さまで */
+  .cams.many:not(.grid) .stage { max-height: max(260px, calc(100vh - 410px)); }
+}
+@media (min-width: 1400px) {
+  .cams.many ~ .bar { gap: 8px; padding-inline: 12px; } .cams.many ~ .bar .zoom button { min-width: 40px; } .cams.many ~ .bar .zoom #zoomVal { width: 54px; }
+  .cams.many ~ .bar .recbtn { min-width: 0; padding: 0 20px; font-size: 16px; white-space: nowrap; }
+  :lang(ja) .cams.many ~ .bar { flex-wrap: nowrap; }
+}
+
 /* 操作バー */
 .bar { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 14px 16px; background: var(--surface); border-radius: var(--r28); flex-wrap: wrap; }
 .seg { position: relative; display: inline-flex; padding: 4px; border-radius: 999px; background: var(--surface-2); gap: 0; }
@@ -146,6 +194,8 @@ a { color: inherit; }
 .left:has(.player.fs) { z-index: 50; }
 .player.fs { position: fixed; inset: 0; z-index: 50; background: #000; }
 .player.fs .stage { position: absolute; inset: 0; border-radius: 0; aspect-ratio: auto; background: #000; }
+.player.fs .cams { position: static; padding: 0; } .player.fs .tile { display: none; }
+.player.fs .cams.many .stage { max-height: none; outline: 0; }
 .player.fs .bar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); margin: 0; max-width: calc(100% - 32px); flex-wrap: nowrap; z-index: 3;
   background: color-mix(in srgb, var(--surface) 90%, transparent); transition: opacity .25s; }
 .player.fs.idle .bar { opacity: 0; pointer-events: none; }
@@ -216,6 +266,12 @@ a { color: inherit; }
 @media (max-width: 700px) {
   .stage.waiting { aspect-ratio: auto; padding: 24px 0; }
 }
+@media (max-width: 700px) {
+  /* 狭い窓: 小さい映像は横に流す */
+  .cams.many:not(.grid) { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: calc((100vw - 32px) * 9 / 16 + 14px) 6px 6px; position: relative; }
+  .cams.many:not(.grid) .stage { position: absolute; left: 0; top: 0; width: 100%; }
+  .cams.many:not(.grid) .tile { flex: 0 0 42%; } .cams.many:not(.grid) .tile.add { flex-basis: 56px; }
+}
 @media (max-width: 560px) {
   .player.fs .bar { flex-wrap: wrap; justify-content: center; }
   .recbtn { min-width: 0; flex: 1 1 100%; }
@@ -232,7 +288,7 @@ a { color: inherit; }
 
 /* OBS 用の画面 (?clean=1): 映像だけを全面に */
 body.clean { background: #000; overflow: hidden; }
-body.clean .confirm, body.clean .zoomtip,
+body.clean .tile, body.clean .camtag, body.clean .confirm, body.clean .zoomtip,
 body.clean .top, body.clean .right, body.clean .bar, body.clean .foot, body.clean .ov, body.clean .wait, body.clean .msg, body.clean .toast, body.clean .lostchip, body.clean .sheet { display: none !important; }
 body.clean .layout { display: block; padding: 0; }
 body.clean .stage { position: fixed; inset: 0; aspect-ratio: auto; border-radius: 0; background: #000; }

@@ -27,6 +27,8 @@ struct SettingsSheet: View {
                     ForEach(model.savedPCs, id: \.pcId) { pc in pcRow(pc) }
                 }
                 Section("この iPhone") {
+                    // 向きは iPhone ごと (SPEC 14.5)
+                    if model.group.count > 1 { orientation.pickerStyle(.menu).disabled(model.isRecording) }
                     LabeledContent("名前") {
                         TextField(text: $model.deviceName, prompt: Text(verbatim: DeviceInfo.modelName)) { Text("名前") }
                             .multilineTextAlignment(.trailing)
@@ -63,6 +65,20 @@ struct SettingsSheet: View {
         .sheet(item: $safariURL) { SafariView(url: $0.url).ignoresSafeArea() }
     }
 
+    private var orientation: some View {
+        Picker("向き", selection: Binding(get: { model.settings.orientation }, set: { v in model.update { $0.orientation = v } })) {
+            Text("横向き").tag("landscape"); Text("縦向き").tag("portrait")
+        }
+    }
+    /// 全台共通の項目の見出し。2 台以上なら右に「3台共通」
+    private func sharedHeader(_ title: Text) -> some View {
+        HStack {
+            title
+            Spacer()
+            if model.group.count > 1 { Text("\(model.group.count)台共通") }
+        }
+    }
+
     /// 録画 (PC と共有。録画中は変更不可)
     private var recording: some View {
         Section {
@@ -86,14 +102,12 @@ struct SettingsSheet: View {
                     Text("手ぶれ補正")
                     Text("オフで画角が広く")
                 }
-                Picker("向き", selection: Binding(get: { model.settings.orientation }, set: { v in model.update { $0.orientation = v } })) {
-                    Text("横向き").tag("landscape"); Text("縦向き").tag("portrait")
-                }
+                if model.group.count < 2 { orientation }
             }
             .pickerStyle(.menu)
             .disabled(model.isRecording)
         } header: {
-            Text("録画")
+            sharedHeader(Text("録画"))
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if model.isRecording { Text("録画中は変更できません") }
@@ -121,7 +135,7 @@ struct SettingsSheet: View {
                 Text("なめらか").tag("smooth"); Text("すぐ").tag("instant")
             }
         } header: {
-            Text("ライブ映像")
+            sharedHeader(Text("ライブ映像"))
         } footer: {
             // 自動で下げているときは、いつ元に戻るか (選択は選んでいた画質のまま)
             if let note = model.liveNote { Text(note).foregroundStyle(.primary) }

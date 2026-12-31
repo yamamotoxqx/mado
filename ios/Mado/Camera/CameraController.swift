@@ -655,7 +655,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     /// 1080p60 → 1080p30 のように寸法が同じで fps だけ戻ることもあるので、fps はフレームの間隔で確かめる
     /// (currentFps は configure が先に書き換えるので、古い形式のフレームが残っていても新しい値になっている)。
     /// 最初のフレームが入った時刻を onRecordingStarted で返す
-    func startRecording(recId: String, settings s: RecSettings) {
+    func startRecording(recId: String, settings s: RecSettings, take: [String: Any]? = nil) {
         sessionQueue.async {
             self.configure(s)
             // configure のあとの実際の寸法 (向きを反映済み)。fps は configure が outputQueue に先に送っている
@@ -664,6 +664,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             self.outputQueue.async {
                 self.recSettings = s
                 self.recId = recId
+                self.take = take
                 self.part = 0
                 self.writer = nil
                 self.waitDims = want
@@ -673,6 +674,8 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             }
         }
     }
+
+    private var take: [String: Any]?
 
     func stopRecording() {
         outputQueue.async {
@@ -716,7 +719,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             if writer == nil {
                 part += 1
                 writer = SegmentWriter(recId: recId, part: part, width: w, height: h, fps: currentFps, settings: recSettings,
-                                       audio: audioAvailable, info: fileInfo(width: w, height: h), outbox: outbox)
+                                       audio: audioAvailable, info: fileInfo(width: w, height: h, first: CMSampleBufferGetPresentationTimeStamp(sb)), outbox: outbox)
                 if writer == nil { report(String(localized: "録画を始められません")) }
                 if part == 1, writer != nil {
                     let at = Date()
@@ -734,7 +737,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     }
 
     /// mp4 に入れるファイル単位の情報 (SPEC 3.2)。位置情報は入れない
-    private func fileInfo(width: Int, height: Int) -> [String: Any] {
+    /// `first`: 最初の映像の時刻。届くまでの遅れを引いて、撮った時刻にする
+    private func fileInfo(width: Int, height: Int, first: CMTime) -> [String: Any] {
+        let late = min(max((CMClockGetTime(CMClockGetHostTimeClock()) - first).seconds, 0), 1)
+        let extra: [String: Any] = take.map { ["take": $0] } ?? [:]
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
         iso.timeZone = .current
@@ -743,11 +749,11 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             "app": "Mado", "version": DeviceInfo.appVersion, "os": "iOS \(UIDevice.current.systemVersion)",
             "createdAt": iso.string(from: Date()),
             // この part の撮り始め (ミリ秒)。前の part とのあいだの撮れていない時間をサーバーが出すのに使う (SPEC 4・5)
-            "startedAt": Int64(Date().timeIntervalSince1970 * 1000),
+            "startedAt": Int64((Date().timeIntervalSince1970 - (late.isFinite ? late : 0)) * 1000),
             "camera": snapshot.cameraId, "lens": snapshot.lens, "zoom": Double(snapshot.zoom), "focal35": snapshot.focal35,
             "width": width, "height": height, "fps": currentFps, "codec": recSettings.codec.rawValue,
             "bitrate": recSettings.bitrate, "stabilization": snapshot.stabilization, "rotation": snapshot.rotation,
-        ]
+        ].merging(extra) { a, _ in a }
     }
 
     /// part の最初に今の状態をまとめて記録する

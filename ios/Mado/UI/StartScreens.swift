@@ -113,6 +113,19 @@ struct DimView: View {
     }
 }
 
+/// どの iPhone か見分けるための、大きな名前 (SPEC 14.6)。触れても下に届く
+struct NameView: View {
+    let name: String
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.7).ignoresSafeArea()
+            Text(verbatim: name).font(.system(size: 72, weight: .bold)).foregroundStyle(.white)
+                .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.3).padding(24)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// 録画中の画面のフチ: 外周に 3pt の赤い線だけ (にじみ・点滅なし)。触れても下に届く
 struct RecBorder: View {
     var body: some View {

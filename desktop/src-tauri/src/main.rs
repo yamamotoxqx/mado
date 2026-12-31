@@ -1025,10 +1025,18 @@ fn set_tray_title(tray: &tauri::tray::TrayIcon, title: &str) {
     }
 }
 
+/// つながっている iPhone が 2 台以上なら、その数 (SPEC 14.6)
+fn phone_count(v: &serde_json::Value) -> Option<usize> {
+    let n = v["phones"].as_array()?.iter().filter(|p| p["connected"].as_bool() == Some(true)).count();
+    (n > 1).then_some(n)
+}
+
 fn status_lines(app: &AppHandle, v: Option<&serde_json::Value>) -> (String, String) {
     let Some(v) = v else { return (t(app, "starting").into(), String::new()) };
     let connected = v["connected"].as_bool().unwrap_or(false);
-    let device = if connected {
+    let device = if let Some(n) = phone_count(v) {
+        t(app, "phones").replace("{n}", &n.to_string())
+    } else if connected {
         let name = v["device"].as_str().unwrap_or("iPhone");
         let via = if v["transport"].as_str() == Some("usb") { "USB" } else { "Wi-Fi" };
         format!("{name} · {via}")
@@ -1244,6 +1252,8 @@ mod tests {
         assert_eq!(title, "1:02:03");
         assert!(t(json!({"connected": false, "recording": true, "startedAt": null})) == (TrayLook::Recording, "切断中".into()), "録画中に切断");
         assert!(tray_look_in("en", Some(&json!({"connected": false, "recording": true}))).1 == "Disconnected", "英語");
+        let ph = |a: bool, b: bool| json!({"phones": [{"connected": a}, {"connected": b}]});
+        assert!(phone_count(&ph(true, true)) == Some(2) && phone_count(&ph(true, false)).is_none() && phone_count(&json!({})).is_none(), "iPhone の数");
         assert!(TrayLook::Waiting.is_template() && TrayLook::Connected.is_template() && !TrayLook::Recording.is_template());
         for l in [TrayLook::Waiting, TrayLook::Connected, TrayLook::Recording] {
             assert!(l.image().is_ok());
@@ -1322,6 +1332,7 @@ mod i18n {
         ("recording", "録画中", "REC"),
         ("idle", "待機中", "Ready"),
         ("lost", "切断中", "Disconnected"),
+        ("phones", "iPhone {n}台", "{n} iPhones"),
         ("open", "Mado を開く", "Open Mado"),
         ("browser", "ブラウザーで開く", "Open in Browser"),
         ("login", "ログイン時に起動", "Open at Login"),
