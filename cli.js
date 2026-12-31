@@ -33,6 +33,7 @@ const TEXT = {
   list               新しい録画 10 本
   help / --version   使い方・バージョン
 
+  --iphone 名前      status・zoom・camera・light の相手
   --json             結果を JSON で出す
 
 例:
@@ -49,6 +50,7 @@ const TEXT = {
     again: '録画を止めます。もう一度 Ctrl+C で、止めずに終わります', left: '録画は続いています', otherStopped: '録画が止められました', saved: '保存しました ({t})',
     zoomOld: 'この iPhone の Mado はズームに対応していません。更新してください', range: '使えるのは {a}〜{b} です', notApplied: 'iPhone に反映されませんでした',
     camera: { front: '前面', back: '背面' }, noCamera: 'このカメラは使えません', light: { true: 'ライト オン', false: 'ライト オフ' }, noLight: 'このカメラにライトはありません',
+    noPhoneNamed: '「{n}」という iPhone はつながっていません', sameName: '「{n}」という iPhone が 2 台以上あります', needName: '--iphone のあとに名前を書きます', noIphoneOpt: '{c} に --iphone は付けられません', offline: 'つながっていません', notAll: '録画が始まらなかった iPhone: {n}',
     none: '録画はまだありません', active: '録画中', error: '失敗しました: {e}',
     err: { 'err.recLocked': '録画中は変更できません' },
   },
@@ -66,6 +68,7 @@ const TEXT = {
   list               10 most recent recordings
   help / --version   Show this help or the version
 
+  --iphone NAME      Pick an iPhone for status, zoom, camera or light
   --json             Print the result as JSON
 
 Examples:
@@ -82,6 +85,7 @@ Examples:
     again: 'Stopping. Press Ctrl+C again to quit without stopping', left: 'Still recording', otherStopped: 'Recording was stopped', saved: 'Saved ({t})',
     zoomOld: "Mado on this iPhone doesn't support zoom. Please update it", range: 'Available range: {a} to {b}', notApplied: "The iPhone didn't apply the change",
     camera: { front: 'Front', back: 'Back' }, noCamera: "This camera isn't available", light: { true: 'Light on', false: 'Light off' }, noLight: 'This camera has no light',
+    noPhoneNamed: 'No connected iPhone is named "{n}"', sameName: 'More than one iPhone is named "{n}"', needName: 'Add a name after --iphone', noIphoneOpt: "{c} doesn't take --iphone", offline: 'Not connected', notAll: "iPhones that didn't start: {n}",
     none: 'No recordings yet', active: 'Recording', error: 'Failed: {e}',
     err: { 'err.recLocked': "Can't change while recording" },
   },
@@ -145,20 +149,24 @@ function parse(argv, t) {
   const bad = (msg, code = 'usage', extra) => { throw new Fail(2, code, msg, extra); };
   if (args[0] === '--version' || args[0] === '-v') return { cmd: 'version' };
   if (args[0] === '--help' || args[0] === '-h') return { cmd: 'help' };
+  let iphone = null;
+  const at = args.indexOf('--iphone');
+  if (at >= 0) { iphone = args[at + 1]; if (!iphone || iphone.startsWith('--')) bad(t.needName); args.splice(at, 2); }
   const cmd = args[0] || 'open';
   if (!COMMANDS.includes(cmd)) {
     const s = nearest(cmd);
     bad(`${fill(t.unknown, { c: cmd })}\n${s ? fill(t.suggest, { c: s }) : t.seeHelp}`, 'unknown_command', { suggestion: s });
   }
+  if (iphone && !['status', 'zoom', 'camera', 'light'].includes(cmd)) bad(fill(t.noIphoneOpt, { c: cmd }));
   const rest = args.slice(1);
   const max = ['record', 'zoom', 'camera', 'light'].includes(cmd) ? 1 : 0;
   if (rest.length > max) bad(fill(t.extra, { c: rest[max] }));
   const v = rest[0];
   if (cmd === 'record' && v !== undefined) { const seconds = parseDuration(v); if (!seconds) bad(t.badDuration); return { cmd, seconds }; }
-  if (cmd === 'zoom') { const f = /^\d*\.?\d+[x×]?$/i.test(v || '') ? parseFloat(v) : NaN; if (!(f >= 0.1 && f <= 20)) bad(t.badZoom); return { cmd, factor: f }; }
+  if (cmd === 'zoom') { const f = /^\d*\.?\d+[x×]?$/i.test(v || '') ? parseFloat(v) : NaN; if (!(f >= 0.1 && f <= 20)) bad(t.badZoom); return { cmd, factor: f, iphone }; }
   const choices = { camera: ['front', 'back'], light: ['on', 'off'] }[cmd];
   if (choices && !choices.includes(v)) bad(fill(t.badChoice, { list: choices.join(' / ') }));
-  return { cmd, value: v };
+  return { cmd, value: v, iphone };
 }
 
 // ---------------------------------------------------------------- 表示
@@ -181,23 +189,23 @@ const progress = {
 // ---------------------------------------------------------------- Mado とのやりとり
 class Mado {
   static async connect(t) {
-    const m = new Mado(); m.t = t; m.waiters = new Set(); m.server = null; m.status = null; m.files = null; m.error = null; m.closed = false; m.movedAt = Date.now();
+    const m = new Mado(); m.t = t; m.waiters = new Set(); m.server = null; m.stats = new Map(); m.recFiles = new Map(); m.chosen = null; m.error = null; m.closed = false; m.movedAt = Date.now();
     const ws = m.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { handshakeTimeout: 3000 });
     await new Promise((res, rej) => { ws.on('open', res); ws.on('error', () => rej(new Fail(3, 'not_running', t.notRunning))); });
     ws.on('error', () => {});
     ws.on('close', () => { m.closed = true; m.wake(); });
     ws.on('message', (d, bin) => { if (!bin) { try { m.take(JSON.parse(d)); } catch { return; } m.wake(); } });
-    ws.send(JSON.stringify({ type: 'hello', role: 'cli' }));
+    ws.send(JSON.stringify({ type: 'hello', role: 'cli', multi: true }));
     if (!await m.until(() => m.role && m.server, 3000).catch(() => false) || m.role !== 'cli') { ws.terminate(); throw new Fail(3, 'not_running', t.notRunning); }
     return m;
   }
   take(msg) {
     if (msg.type === 'welcome') { this.role = msg.role; this.config = msg.config; }
     else if (msg.type === 'config') this.config = msg.config;
-    else if (msg.type === 'server') { this.server = msg; if (!msg.cameraConnected) this.status = null; }
-    else if (msg.type === 'native-status') this.status = msg.status;
-    else if (msg.type === 'zoom-state' && this.status && this.status.zoom) { this.status.zoom.factor = msg.factor; this.status.zoom.moving = true; }
-    else if (msg.type === 'rec-files') { if (JSON.stringify(msg) !== JSON.stringify(this.files)) this.movedAt = Date.now(); this.files = msg; }
+    else if (msg.type === 'server') this.server = msg;
+    else if (msg.type === 'native-status') this.stats.set(msg.phone, msg.status);
+    else if (msg.type === 'zoom-state') { const s = this.stats.get(msg.phone); if (s && s.zoom) { s.zoom.factor = msg.factor; s.zoom.moving = true; } }
+    else if (msg.type === 'rec-files') { if (JSON.stringify(msg) !== JSON.stringify(this.recFiles.get(msg.phone))) this.movedAt = Date.now(); this.recFiles.set(msg.phone, msg); }
     else if (msg.type === 'error') this.error = msg;
   }
   wake() { for (const w of [...this.waiters]) w(); }
@@ -213,16 +221,42 @@ class Mado {
       check();
     });
   }
-  get phone() { return !!(this.server && this.server.cameraConnected); }
-  get rec() { return this.status && this.status.recording; }
-  elapsed() { return this.rec ? (Date.now() - this.rec.startedAt) / 1000 : 0; }
+  /** つながっている (または録画が残っている) iPhone の一覧 */
+  get all() { return (this.server && this.server.phones) || []; }
+  get on() { return this.all.filter(p => p.connected); }
+  entry(id) { return this.all.find(p => p.id === id); }
+  statusOf(id) { const p = this.entry(id); return (p && p.connected && this.stats.get(id)) || null; }
+  recOf(id) { const s = this.statusOf(id); return s && s.recording; }
+  /** 相手の 1 台: --iphone で選んだもの、なければ画面で操作している iPhone */
+  get native() { return this.entry(this.chosen) || this.on.find(p => p.id === this.server.selected) || this.on[0] || this.all[0] || {}; }
+  get phone() { return !!this.native.connected; }
+  get status() { return this.statusOf(this.native.id); }
+  /** 録画中の iPhone と、その録画 */
+  get recs() { return new Map(this.on.filter(p => this.recOf(p.id)).map(p => [p.id, this.recOf(p.id).recId])); }
+  startedAt() { return Math.min(...this.on.map(p => this.recOf(p.id)).filter(Boolean).map(r => r.startedAt)); }
+  elapsed() { return this.recs.size ? (Date.now() - this.startedAt()) / 1000 : 0; }
+  ready() { return this.until(() => this.on.every(p => this.statusOf(p.id)), 3000); }
+  choose(name) {
+    const hit = this.on.filter(p => p.device === name);
+    if (hit.length !== 1) throw new Fail(hit.length ? 1 : 4, hit.length ? 'same_name' : 'no_iphone', fill(hit.length ? this.t.sameName : this.t.noPhoneNamed, { n: name }));
+    this.chosen = hit[0].id;
+  }
+  /** その録画が止まったか (切れているなら、書きかけのファイルが閉じたか) */
+  ended(id, recId) {
+    const p = this.entry(id);
+    if (!p) return true;
+    if (!p.connected) return !p.recording && !p.writing;
+    const s = this.statusOf(id);
+    return !!s && !(s.recording && s.recording.recId === recId);
+  }
   async needPhone() {
     if (!this.phone || !await this.until(() => this.status, 3000)) throw new Fail(4, 'no_iphone', this.t.noPhone);
   }
   /** 命令を送り、iPhone の状態に出るまで待つ。サーバーが断ったらその理由 */
   async apply(msg, cond) {
     this.error = null;
-    this.send(msg);
+    this.chosen = this.native.id;   // 待っているあいだに相手が替わらないように
+    this.send({ ...msg, phone: this.chosen });
     const ok = await this.until(() => this.error || !this.phone || (this.status && cond()), APPLY_WAIT_MS);
     if (this.error) throw new Fail(1, 'refused', this.t.err[this.error.key] || this.error.message);
     if (!this.phone) throw new Fail(4, 'no_iphone', this.t.noPhone);
@@ -231,48 +265,59 @@ class Mado {
 }
 
 // ---------------------------------------------------------------- コマンド
-/** 録画のファイルが全部仕上がるまで待つ。戻り値は [{path, duration}] */
-async function waitFiles(m, recId) {
+/** 録画 (iPhone の ID → recId) のファイルが全部仕上がるまで待つ。戻り値は [{path, duration, phone}] */
+async function waitFiles(m, recs) {
   const t = m.t;
-  const mine = () => (m.files && m.files.recId === recId ? m.files.files : []);
-  const done = () => {
-    const f = mine();
-    if (!f.length || !f.every(x => x.done)) return false;
-    return m.phone ? !!m.status && !(m.rec && m.rec.recId === recId) && !(m.status.pendingBytes > 0) : !m.server.recording;
+  const mine = id => { const f = m.recFiles.get(id); return f && f.recId === recs.get(id) ? f.files : []; };
+  const all = () => [...recs.keys()].flatMap(id => mine(id).map(f => ({ path: f.path, duration: f.duration, phone: id })));
+  const one = id => {
+    const f = mine(id), s = m.statusOf(id);
+    return f.length > 0 && f.every(x => x.done) && m.ended(id, recs.get(id)) && !(s && s.pendingBytes > 0);
   };
+  const left = () => [...recs.keys()].filter(id => !one(id));
+  const sum = () => { const s = left().map(id => m.statusOf(id)).filter(Boolean); return s.length ? s.reduce((n, x) => n + (x.pendingBytes || 0), 0) : null; };
+  const offs = () => left().filter(id => !m.statusOf(id)).join();
   let pend = null;
-  while (!done()) {
-    const p0 = m.status, p = p0 ? p0.pendingBytes || 0 : pend;
+  while (left().length) {
+    const p = sum() === null ? pend : sum(), o = offs();
     if (p !== pend) { pend = p; m.movedAt = Date.now(); }
-    if (Date.now() - m.movedAt > STALL_MS) throw new Fail(1, 'stalled', t.stalled, { files: mine().map(x => x.path) });
-    if (!m.phone) progress.show(t.waitPhone);
+    if (Date.now() - m.movedAt > STALL_MS) throw new Fail(1, 'stalled', t.stalled, { files: all().map(x => x.path) });
+    if (left().some(id => !(m.entry(id) || {}).connected)) progress.show(t.waitPhone);
     else if (p > 0) progress.show(fill(t.pending, { n: size(p) }), 'pending');
     else progress.show(t.finishing);
-    await m.until(() => done() || !!m.status !== !!p0 || (m.status && (m.status.pendingBytes || 0) !== p), 500);
+    await m.until(() => !left().length || offs() !== o || (sum() !== null && sum() !== p), 500);
   }
   progress.end();
-  return mine().map(f => ({ path: f.path, duration: f.duration }));
+  return all();
 }
-const filesResult = (files, extra) => {
-  const total = files.reduce((n, f) => n + (f.duration || 0), 0);
-  return { json: { recording: false, files, duration: total || null, ...extra }, text: files.map(f => f.path).join('\n'), note: total };
+const filesResult = (m, files, extra) => {
+  // 長さは 1 台分 (何台もなら、いちばん長いもの)
+  const per = {};
+  for (const f of files) per[f.phone] = (per[f.phone] || 0) + (f.duration || 0);
+  const total = Math.max(0, ...Object.values(per)), many = Object.keys(per).length > 1;
+  const out = files.map(f => ({ path: f.path, duration: f.duration, ...(many ? { iphone: (m.entry(f.phone) || {}).device || null } : {}) }));
+  return { json: { recording: false, files: out, duration: total || null, ...extra }, text: files.map(f => f.path).join('\n'), note: total };
 };
 
 async function record(m, o) {
   const t = m.t;
   await m.needPhone();
-  if (m.rec) return { json: { recording: true, already: true, elapsed: Math.round(m.elapsed()) }, text: fill(t.already, { t: clock(m.elapsed()) }) };
+  await m.ready();
+  if (m.recs.size) return { json: { recording: true, already: true, elapsed: Math.round(m.elapsed()) }, text: fill(t.already, { t: clock(m.elapsed()) }) };
   m.error = null;
   m.send({ type: 'record', action: 'start' });
-  await m.until(() => m.rec || m.error || !m.phone, START_WAIT_MS);
-  if (!m.rec) {
+  await m.until(() => (m.on.length && m.on.every(p => m.recOf(p.id))) || m.error || !m.on.length, START_WAIT_MS);
+  const recs = m.recs;
+  if (!recs.size) {
     const s = m.status || {};
-    if (!m.phone) throw new Fail(4, 'no_iphone', t.noPhone);
+    if (!m.on.length) throw new Fail(4, 'no_iphone', t.noPhone);
     const why = (m.error && m.error.message) || s.error || (s.thermal === 'critical' || s.thermal === 'serious' ? t.hot : s.freeBytes < 1e9 ? t.full : '');
     throw new Fail(1, 'not_started', why ? fill(t.startFailWhy, { why }) : t.startFail);
   }
-  const recId = m.rec.recId, from = Date.now();
-  if (!o.seconds) return { json: { recording: true, already: false, startedAt: m.rec.startedAt }, text: t.started };
+  const missed = m.on.filter(p => !recs.has(p.id)).map(p => p.device);
+  if (missed.length) process.stderr.write(fill(t.notAll, { n: missed.join(', ') }) + '\n');
+  const from = Date.now(), notStarted = missed.length ? { notStarted: missed } : {};
+  if (!o.seconds) return { json: { recording: true, already: false, startedAt: m.startedAt(), ...notStarted }, text: t.started };
 
   // 決めた時間だけ録る。スリープしても、時計の時刻で見る
   const end = from + o.seconds * 1000;
@@ -282,7 +327,7 @@ async function record(m, o) {
   const names = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   for (const n of names) process.on(n, onSig);
   const leave = () => { progress.end(); throw new Fail(1, 'left_recording', t.left); };
-  const stopped = () => (m.phone ? !!m.status && !(m.rec && m.rec.recId === recId) : !m.server.recording);
+  const stopped = () => [...recs].every(([id, r]) => m.ended(id, r));
   try {
     while (!sig && !stopped() && Date.now() < end) {
       progress.show(`${fill(t.recording, { t: clock((Date.now() - from) / 1000) })} / ${clock(o.seconds)}`, 'rec');
@@ -296,43 +341,49 @@ async function record(m, o) {
     }
     if (other) { progress.end(); process.stderr.write(t.otherStopped + '\n'); } else { progress.show(t.stopping); m.send({ type: 'record', action: 'stop' }); }
     const at = sig;
-    const files = await Promise.race([waitFiles(m, recId), new Promise(r => { wakeSig = () => { if (sig > at) r(null); }; })]);
+    const files = await Promise.race([waitFiles(m, recs), new Promise(r => { wakeSig = () => { if (sig > at) r(null); }; })]);
     if (!files) leave();
-    return filesResult(files, { stoppedBy: other ? 'other' : sig ? 'signal' : 'timer' });
+    return filesResult(m, files, { stoppedBy: other ? 'other' : sig ? 'signal' : 'timer', ...notStarted });
   } finally { for (const n of names) process.off(n, onSig); }
 }
 
 const RUN = {
-  async status(m) {
-    const t = m.t, n = m.server.native || {};
-    if (m.phone) await m.until(() => m.status, 3000);
-    const base = { connected: m.phone, recording: !!m.rec || !!m.server.recording };
+  async status(m, o) {
+    const t = m.t;
+    await m.ready();
+    const base = { connected: m.on.length > 0, recording: m.recs.size > 0 || !!m.server.recording };
     if (!m.phone || !m.status) throw new Fail(4, 'no_iphone', t.noPhone, base);
-    const s = m.status, via = n.transport === 'usb' ? 'USB' : 'Wi-Fi';
-    const cam = s.camera === 'front' ? 'front' : 'back';
-    const lines = [`${n.device} (${via})`, m.rec ? fill(t.recording, { t: clock(m.elapsed()) }) : t.idle];
-    if (s.zoom) lines.push(fill(t.zoomLine, { z: zoomLabel(s.zoom.factor) }));
-    if (s.pendingBytes > 0) lines.push(fill(t.pending, { n: size(s.pendingBytes) }));
-    return { json: { ...base, device: n.device, model: n.model || null, transport: n.transport, elapsed: m.rec ? Math.round(m.elapsed()) : null,
-      startedAt: m.rec ? m.rec.startedAt : null, zoom: s.zoom ? s.zoom.factor : null, camera: cam, light: !!s.torch, pendingBytes: s.pendingBytes || 0 }, text: lines.join('\n') };
+    const about = p => {
+      const s = m.statusOf(p.id);
+      if (!s) return { json: { connected: false, device: p.device, model: p.model || null, recording: !!(p.recording || p.writing) }, lines: [`${p.device} (${t.offline})`] };
+      const lines = [`${p.device} (${p.transport === 'usb' ? 'USB' : 'Wi-Fi'})`], sec = s.recording ? (Date.now() - s.recording.startedAt) / 1000 : 0;
+      lines.push(s.recording ? fill(t.recording, { t: clock(sec) }) : t.idle);
+      if (s.zoom) lines.push(fill(t.zoomLine, { z: zoomLabel(s.zoom.factor) }));
+      if (s.pendingBytes > 0) lines.push(fill(t.pending, { n: size(s.pendingBytes) }));
+      return { lines, json: { connected: true, recording: !!s.recording, device: p.device, model: p.model || null, transport: p.transport, elapsed: s.recording ? Math.round(sec) : null,
+        startedAt: s.recording ? s.recording.startedAt : null, zoom: s.zoom ? s.zoom.factor : null, camera: s.camera === 'front' ? 'front' : 'back', light: !!s.torch, pendingBytes: s.pendingBytes || 0 } };
+    };
+    const main = about(m.native), rows = !o.iphone && m.all.length > 1 ? m.all.map(about) : [main];
+    return { json: { ...main.json, ...(o.iphone ? {} : base), ...(rows.length > 1 ? { iphones: rows.map(r => r.json) } : {}) }, text: rows.map(r => r.lines.join('\n')).join('\n\n') };
   },
   record,
   async stop(m) {
     const t = m.t;
-    if (m.phone) await m.until(() => m.status, 3000);
+    await m.ready();
     // 切れていても、書きかけの録画があれば止められる (SPEC 5「切れたまま止める」)
-    if (!m.phone && !m.server.recording) throw new Fail(4, 'no_iphone', t.noPhone);
-    if (m.phone && !m.rec && !m.server.recording) return { json: { recording: false, already: true, files: [] }, text: t.notRecording };
-    if (!await m.until(() => m.rec || (m.files && m.files.recId), 3000)) throw new Fail(1, 'not_applied', t.notApplied);
-    const recId = m.rec ? m.rec.recId : m.files.recId;
+    if (!m.on.length && !m.server.recording) throw new Fail(4, 'no_iphone', t.noPhone);
+    if (!m.recs.size && !m.server.recording) return { json: { recording: false, already: true, files: [] }, text: t.notRecording };
+    const busy = () => m.all.filter(p => m.recOf(p.id) || p.recording || p.writing);
+    if (!await m.until(() => busy().length && busy().every(p => m.recOf(p.id) || m.recFiles.has(p.id)), 3000)) throw new Fail(1, 'not_applied', t.notApplied);
+    const recs = new Map(busy().map(p => [p.id, m.recOf(p.id) ? m.recOf(p.id).recId : m.recFiles.get(p.id).recId]));
     progress.show(t.stopping);
-    if (m.rec || !m.phone) m.send({ type: 'record', action: 'stop' });
-    return filesResult(await waitFiles(m, recId));
+    if (m.recs.size || busy().some(p => !p.connected)) m.send({ type: 'record', action: 'stop' });
+    return filesResult(m, await waitFiles(m, recs));
   },
   async zoom(m, o) {
     const t = m.t;
     await m.needPhone();
-    if (!((m.server.native || {}).features || []).includes('zoom') || !m.status.zoom) throw new Fail(1, 'unsupported', t.zoomOld);
+    if (!(m.native.features || []).includes('zoom') || !m.status.zoom) throw new Fail(1, 'unsupported', t.zoomOld);
     const z = m.status.zoom;
     if (o.factor < z.min - 0.001 || o.factor > z.max + 0.001) throw new Fail(1, 'out_of_range', fill(t.range, { a: zoomLabel(z.min), b: zoomLabel(z.max) }), { min: z.min, max: z.max });
     await m.apply({ type: 'zoom', to: o.factor }, () => !m.status.zoom.moving && Math.abs(m.status.zoom.factor - o.factor) < 0.05);
@@ -342,14 +393,14 @@ const RUN = {
     await m.needPhone();
     const front = o.value === 'front', is = () => (m.status.camera === 'front') === front;
     const id = front ? 'front' : 'back-wide';
-    if (!((m.server.native || {}).cameras || []).some(c => c.id === id)) throw new Fail(1, 'unsupported', m.t.noCamera);
+    if (!(m.native.cameras || []).some(c => c.id === id)) throw new Fail(1, 'unsupported', m.t.noCamera);
     if (!is()) await m.apply({ type: 'setConfig', patch: { nativeDeviceId: id } }, is);
     return { json: { camera: o.value }, text: m.t.camera[o.value] };
   },
   async light(m, o) {
     await m.needPhone();
     const on = o.value === 'on';
-    const cam = ((m.server.native || {}).cameras || []).find(c => c.id === m.status.camera);
+    const cam = (m.native.cameras || []).find(c => c.id === m.status.camera);
     if (on && cam && !cam.hasTorch) throw new Fail(1, 'unsupported', m.t.noLight);
     if (!!m.status.torch !== on) {
       const hot = ['serious', 'critical'].includes(m.status.thermal);
@@ -395,6 +446,7 @@ async function main(argv) {
       m = await Mado.connect(t);
       const lang = m.server.lang;   // 開いている Mado の設定を優先
       if (lang === 'ja' || lang === 'en') m.t = TEXT[lang];
+      if (o.iphone) m.choose(o.iphone);
       out = await RUN[o.cmd](m, o);
       if (out.note && !json) process.stderr.write(fill(m.t.saved, { t: clock(out.note) }) + '\n');
     }

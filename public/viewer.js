@@ -15,22 +15,50 @@ $('revealBtn').textContent = T(/Mac/.test(navigator.platform) ? 'rec.revealMac' 
 const HAS_WEBCODECS = typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function';
 const LOST_HELP_MS = 30000;   // 切れてからこの時間つながらなければ、ぼかした映像の上に接続待ちの案内を出す
 
-const pv = $('pv');
 // OBS 用の画面は、不透明・非同期描画にして表示までの遅れを減らす (対応していないブラウザーでは無視される)
-const pvCtx = pv.getContext('2d', CLEAN ? { alpha: false, desynchronized: true } : undefined);
+const CTX = CLEAN ? { alpha: false, desynchronized: true } : undefined;
+
+// iPhone 1 台ごと: 映像の復号・canvas・状態・設定 (SPEC 14)。CAMS の '' は、番号の無い映像 (?clean=1) か、まだ 1 台もつながっていないとき
+const CAMS = new Map();
+let cur;                // 操作する iPhone
+let V, pv;              // cur の復号の状態と canvas
+function makeCam(id, canvas) {
+  const cv = canvas || document.createElement('canvas');
+  cv.className = 'media';
+  return { id, cv, ctx: cv.getContext('2d', CTX), brief: null, V: { dec: null, codec: '', w: 0, h: 0, needKey: true, pending: new Map(), frames: 0, fps: 0, lat: null, lastAt: 0, err: '', parts: {} },
+    config: null, native: null, nativeRec: null, rot: 0, everLive: false, frameSinceConn: false, wasConnected: false, lostAt: 0, lastNative: null, lastNativeErr: null, tile: null };
+}
+function camOf(id) {
+  id = id || '';
+  if (!CAMS.has(id)) {
+    // 最初の iPhone は、今の画面をそのまま使う
+    if (CAMS.size === 1 && cur.id === '') { CAMS.delete(''); cur.id = id; CAMS.set(id, cur); } else CAMS.set(id, makeCam(id));
+  }
+  return CAMS.get(id);
+}
+function useCam(c) { cur = c; V = c.V; pv = c.cv; }
+useCam(makeCam('', $('pv')));
+CAMS.set('', cur);
+const multi = () => (S.server.phones || []).length > 1;
+const isOn = c => (c.brief ? c.brief.connected : !!(S.server.native && S.server.native.connected)) && !!S.ws && S.ws.readyState === 1;
+const isRec = c => !!((c.native || {}).recording || (!isOn(c) && c.brief && c.brief.writing));
 
 const S = {
-  ws: null, ready: false, config: null, server: {}, native: null, nativeRec: null,
-  offset: 0, offsetRtt: Infinity, info: {}, rot: 0, iphoneParamSent: false, files: [],
-  // 切断したときに最後のフレームをぼかして残すための状態 (SPEC 9)
-  everLive: false,      // このページで一度でも映像が出た
-  frameSinceConn: false, // 今の接続になってから映像が届いた
-  wasConnected: false,
-  lostAt: 0,            // iPhone と切れた時刻
-  lastNative: null,     // 切れる前の iPhone の状態 (録画中の経過時間・未送信を出し続ける)
+  ws: null, ready: false, server: {},
+  offset: 0, offsetRtt: Infinity, info: {}, iphoneParamSent: false, files: [],
 };
 
-function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
+// 今の画面の項目は、操作する iPhone のもの (切断したときに最後のフレームをぼかして残すための状態も。SPEC 9)
+for (const k of ['config', 'native', 'nativeRec', 'rot', 'everLive', 'frameSinceConn', 'wasConnected', 'lostAt', 'lastNative']) {
+  Object.defineProperty(S, k, { get: () => cur[k], set: v => { cur[k] = v; } });
+}
+
+// 1 台に送る命令には、操作する iPhone の番号を付ける
+const TO_CAM = ['zoom', 'dim', 'keyframe', 'setConfig'];
+function send(obj) {
+  if (!S.ws || S.ws.readyState !== 1) return;
+  S.ws.send(JSON.stringify(cur.id && !obj.phone && TO_CAM.includes(obj.type) ? { ...obj, phone: cur.id } : obj));
+}
 function setConfig(patch) {
   if ('nativeDeviceId' in patch) lensChange(patch.nativeDeviceId !== ((S.native || {}).camera || (S.config || {}).nativeDeviceId));
   send({ type: 'setConfig', patch });
@@ -57,28 +85,62 @@ function isBlurred() { return S.everLive && (!source() || !S.frameSinceConn); }
 
 // つながった・切れたの変わり目
 function syncConnection() {
-  const now = !!source();
-  if (now === S.wasConnected) return;
-  S.wasConnected = now;
-  S.frameSinceConn = false;
-  if (!now) { S.lostAt = Date.now(); if (zoom) zoom.stop(); }
+  for (const c of CAMS.values()) {
+    const now = isOn(c);
+    if (now === c.wasConnected) continue;
+    c.wasConnected = now;
+    c.frameSinceConn = false;
+    if (!now) { c.lostAt = Date.now(); if (c.native) c.lastNative = c.native; c.native = null; if (zoom && c === cur) zoom.stop(); }
+  }
+}
+
+// サーバーの phones に合わせて iPhone を増やす・減らす。操作する 1 台を S.server.native に重ねる
+function syncCams(m) {
+  if (!m.phones || !m.phones.length) return;
+  for (const p of m.phones) { const c = camOf(p.id); c.brief = p; c.config = p.config || c.config; }
+  for (const [id, c] of [...CAMS]) {
+    if (m.phones.some(p => p.id === id)) continue;
+    if (c === cur) { const next = CAMS.get((m.phones.find(p => p.connected) || m.phones[0]).id); if (zoom) zoom.stop(); useCam(next); }
+    resetDecoder(c); c.cv.remove(); if (c.tile) c.tile.remove();
+    CAMS.delete(id);
+  }
+  const want = params.get('cam');
+  if (want && CAMS.has(want) && !S.camParamUsed) { S.camParamUsed = true; useCam(CAMS.get(want)); }
+  overlayNative();
+}
+function overlayNative() {
+  const b = cur.brief;
+  if (!b || !S.server.native) return;
+  S.server = { ...S.server, recording: b.recording || b.writing,
+    native: { ...S.server.native, connected: b.connected, device: b.device, model: b.model, version: b.version, build: b.build, cameras: b.cameras, features: b.features, transport: b.transport } };
+}
+/** 操作する iPhone を選ぶ */
+function selectCam(c) {
+  if (!c || c === cur) return;
+  if (zoom) zoom.stop();
+  closeCamMenu();
+  useCam(c);
+  overlayNative();
+  if (zoom && c.native && c.native.zoom) zoom.setState(c.native.zoom);
+  sendView();
+  layoutKey = '';
+  for (const b of document.querySelectorAll('.seg')) b._placed = false;
+  render();
 }
 
 // ------------------------------------------------------------------ 接続
 function connect() {
   const ws = new WebSocket(C.wsUrl('/ws'));
   S.ws = ws; ws.binaryType = 'arraybuffer';
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', role: 'viewer', ...(CLEAN ? {} : { multi: true }) }));
   ws.onmessage = e => {
     if (typeof e.data !== 'string') return onBinary(e.data);
     handle(JSON.parse(e.data));
   };
   ws.onclose = () => {
-    S.ready = false; resetDecoder();
+    S.ready = false; S.sentView = null; for (const c of CAMS.values()) resetDecoder(c);
     // サーバーと切れたあいだも iPhone とは切れているものとして出す
     if (S.server.native) S.server = { ...S.server, native: { ...S.server.native, connected: false } };
-    if (S.native) S.lastNative = S.native;
-    S.native = null;
     syncConnection();
     setTimeout(connect, 1500);
     render();
@@ -91,11 +153,13 @@ function handle(m) {
       S.ready = true; S.config = m.config;
       if (!CLEAN) { loadRecordings(); ping(); }   // OBS 用の画面では使わない
       break;
-    case 'config': S.config = m.config; break;
+    case 'config': camOf(m.phone || cur.id).config = m.config; break;
     case 'server': {
       S.server = m;
+      syncCams(m);
       if (!CLEAN) T.watch(m.lang);   // 言語の設定が変わったら読み込み直す (OBS 用の画面は文字が無いのでそのまま)
       syncConnection();
+      sendView();
       // ?iphone=<IP> で開かれたら、その iPhone につなぐ (iPhone の「共有」から開いたとき。SPEC 5)
       const want = params.get('iphone');
       if (want && !S.iphoneParamSent) {
@@ -106,16 +170,18 @@ function handle(m) {
       }
       break;
     }
-    case 'native-status':
-      if (m.status) S.lastNative = m.status;
-      else if (S.native) S.lastNative = S.native;
-      S.native = m.status;
-      if (m.rec !== undefined) S.nativeRec = m.rec;
-      if (m.status && m.status.error && m.status.error !== S.lastNativeErr) toast(T('err.iphone', { err: m.status.error }), 'err');
-      S.lastNativeErr = m.status && m.status.error;
-      if (zoom && m.status && m.status.zoom) zoom.setState(m.status.zoom);
+    case 'native-status': {
+      const c = m.phone ? camOf(m.phone) : cur;
+      if (m.status) c.lastNative = m.status;
+      else if (c.native) c.lastNative = c.native;
+      c.native = m.status;
+      if (m.rec !== undefined) c.nativeRec = m.rec;
+      if (m.status && m.status.error && m.status.error !== c.lastNativeErr) toast(T('err.iphone', { err: m.status.error }), 'err');
+      c.lastNativeErr = m.status && m.status.error;
+      if (zoom && c === cur && m.status && m.status.zoom) zoom.setState(m.status.zoom);
       break;
-    case 'zoom-state': if (zoom) zoom.setState({ factor: m.factor }); return;
+    }
+    case 'zoom-state': if (zoom && (!m.phone || m.phone === cur.id)) zoom.setState({ factor: m.factor }); return;
     case 'recordings-changed': loadRecordings(); break;
     case 'error': toast(T.msg(m.key, m.vars, m.message), 'err'); break;
     case 'pong': onPong(m); break;
@@ -136,24 +202,26 @@ function onPong(m) {
 if (!CLEAN) setInterval(ping, 2000);   // 遅延の目安を出すだけなので、OBS 用の画面では動かさない
 
 // ------------------------------------------------------------------ プレビュー (H.264 → WebCodecs)
-const V = { dec: null, codec: '', w: 0, h: 0, needKey: true, pending: new Map(), frames: 0, fps: 0, lat: null, lastAt: 0, err: '' };
 const td = new TextDecoder();
 
 function onBinary(buf) {
   if (new Uint8Array(buf)[0] === 0x03) onH264(buf);
 }
+const askKey = c => send({ type: 'keyframe', ...(c.id ? { phone: c.id } : {}) });
 
-function resetDecoder() {
+function resetDecoder(c) {
+  const V = c.V;
   if (V.dec && V.dec.state !== 'closed') { try { V.dec.close(); } catch { /* noop */ } }
   V.dec = null; V.codec = ''; V.needKey = true; V.pending.clear();
 }
 
-function setupDecoder(h) {
-  resetDecoder();
+function setupDecoder(c, h) {
+  const V = c.V;
+  resetDecoder(c);
   try {
     const dec = new VideoDecoder({
-      output: onFrame,
-      error: e => { V.err = e.message; resetDecoder(); send({ type: 'keyframe' }); },
+      output: frame => onFrame(c, frame),
+      error: e => { V.err = e.message; resetDecoder(c); askKey(c); },
     });
     dec.configure({ codec: h.codec, codedWidth: h.width, codedHeight: h.height, optimizeForLatency: true });
     V.dec = dec; V.codec = h.codec; V.w = h.width; V.h = h.height; V.err = '';
@@ -161,15 +229,18 @@ function setupDecoder(h) {
 }
 
 function onH264(buf) {
-  if (!HAS_WEBCODECS) { V.err = 'webcodecs'; return; }
   const n = new DataView(buf).getUint32(1);
   let h; try { h = JSON.parse(td.decode(new Uint8Array(buf, 5, n))); } catch { return; }
+  const c = h.phone ? CAMS.get(h.phone) : cur;
+  if (!c) return;
+  const V = c.V;
+  if (!HAS_WEBCODECS) { V.err = 'webcodecs'; return; }
   const data = new Uint8Array(buf, 5 + n);
-  if (h.key && (!V.dec || V.dec.state === 'closed' || V.codec !== h.codec || V.w !== h.width || V.h !== h.height)) setupDecoder(h);
+  if (h.key && (!V.dec || V.dec.state === 'closed' || V.codec !== h.codec || V.w !== h.width || V.h !== h.height)) setupDecoder(c, h);
   if (!V.dec || V.dec.state !== 'configured') return;
   if (!h.key && V.needKey) return;
   // デコードが追いつかないときは捨てて次のキーフレームを待つ (遅延を貯めない)
-  if (V.dec.decodeQueueSize > 2) { V.needKey = true; send({ type: 'keyframe' }); return; }
+  if (V.dec.decodeQueueSize > 2) { V.needKey = true; askKey(c); return; }
   V.needKey = false;
   if (!CLEAN) {   // 遅延の目安の計測 (OBS 用の画面では不要)
     // サーバー→この画面は受け取った時点で測る (デコードの時間を二重に数えないように)
@@ -178,22 +249,28 @@ function onH264(buf) {
   }
   try {
     V.dec.decode(new EncodedVideoChunk({ type: h.key ? 'key' : 'delta', timestamp: h.pts, data }));
-  } catch (e) { V.err = e.message; V.needKey = true; send({ type: 'keyframe' }); }
+  } catch (e) { V.err = e.message; V.needKey = true; askKey(c); }
 }
 
-function onFrame(frame) {
+function onFrame(c, frame) {
+  const V = c.V, cv = c.cv;
   const p = V.pending.get(frame.timestamp);
   V.pending.delete(frame.timestamp);
-  if (pv.width !== frame.displayWidth || pv.height !== frame.displayHeight) {
-    pv.width = frame.displayWidth; pv.height = frame.displayHeight; applyRotation();
+  if (cv.width !== frame.displayWidth || cv.height !== frame.displayHeight) {
+    cv.width = frame.displayWidth; cv.height = frame.displayHeight; applyRotation();
   }
-  pvCtx.drawImage(frame, 0, 0);
+  c.ctx.drawImage(frame, 0, 0);
+  if (c.mirror) {   // 大きく出している 1 台は、下の列にも小さく
+    const m = c.mirror, w = 480, hh = Math.round(480 * cv.height / cv.width);
+    if (m.width !== w || m.height !== hh) { m.width = w; m.height = hh; }
+    m.getContext('2d').drawImage(frame, 0, 0, w, hh);
+  }
   frame.close();
   V.frames++;
   V.lastAt = performance.now();
   // つながり直して最初のフレームが来たら、ぼかしを外す (CSS で 0.3 秒)
-  const first = !S.frameSinceConn || !S.everLive;
-  S.everLive = true; S.frameSinceConn = true;
+  const first = !c.frameSinceConn || !c.everLive;
+  c.everLive = true; c.frameSinceConn = true;
   if (first) render();
   if (p) {
     // 遅れの目安 = iPhone の撮影→送信 (lat) + iPhone→サーバー (net = 往復の半分) + サーバー→この画面 + デコード + 描画 (約 1 フレーム)
@@ -206,7 +283,6 @@ function onFrame(frame) {
     for (const [k, v] of Object.entries(parts)) V.parts[k] = V.parts[k] === undefined ? v : V.parts[k] * 0.9 + v * 0.1;
   }
 }
-V.parts = {};
 // 5 秒ごとに遅れの内訳をサーバーへ (サーバーは MADO_LOG_LATENCY=1 のときだけログに書く)
 if (!CLEAN) setInterval(() => {
   if (V.lat === null || !V.lastAt || performance.now() - V.lastAt > 3000) return;
@@ -216,7 +292,7 @@ if (!CLEAN) setInterval(() => {
   send({ type: 'stats', latency: st });
   if (params.has('debug')) console.log('[Mado] 遅れの内訳', JSON.stringify(st));
 }, 5000);
-setInterval(() => { V.fps = V.frames; V.frames = 0; }, 1000);
+setInterval(() => { for (const { V } of CAMS.values()) { V.fps = V.frames; V.frames = 0; } }, 1000);
 
 // ------------------------------------------------------------------ 表示
 // 同じ録画の前のファイルとのあいだに撮れていない時間があれば「途中で 12 秒抜けています」(1 秒未満は出さない)
@@ -281,7 +357,11 @@ function render() {
 
   // ヘッダーの接続バッジ (SPEC 9)
   const cc = $('connChip');
-  if (src === 'native') chip(cc, 'ok', 'check', T('conn.via', { name: n.device || 'iPhone', via: n.transport === 'usb' ? 'USB' : 'Wi-Fi' }));
+  const many = multi(), onCount = [...CAMS.values()].filter(isOn).length;
+  cc.disabled = !onCount;
+  cc.title = onCount ? T('cam.add') : '';
+  if (many && onCount > 1) chip(cc, 'ok', 'check', T('conn.count', { n: onCount }));
+  else if (src === 'native') chip(cc, 'ok', 'check', T('conn.via', { name: n.device || 'iPhone', via: n.transport === 'usb' ? 'USB' : 'Wi-Fi' }));
   else if (lost && !lostLong) chip(cc, 'info', '', T('conn.reconnecting'));
   else chip(cc, 'info', 'info', T('conn.waiting'));
 
@@ -290,12 +370,12 @@ function render() {
   $('stage').classList.toggle('live', !!live || S.everLive);
   $('stage').classList.toggle('blur', blurred);
   $('stage').classList.toggle('waiting', !src && !S.everLive);
-  $('stage').classList.toggle('lostlong', lostLong);
-  $('lostChip').classList.toggle('hidden', !blurred || lostLong);
+  $('stage').classList.toggle('lostlong', lostLong && !many);
+  $('lostChip').classList.toggle('hidden', !(blurred || (many && !src)) || (lostLong && !many));
   $('lostText').textContent = src ? T('stage.waitingVideo') : T('conn.reconnecting');
   // つながったが映像がまだ来ないあいだも、つなぎ方カードで「つながっています」を見せる (一度映像が出たあとは、ぼかしの上のチップで出す)
   const connWait = src === 'native' && !live && HAS_WEBCODECS && !V.err && !S.everLive;
-  $('wait').classList.toggle('hidden', !((!src && (!S.everLive || lostLong)) || connWait));
+  $('wait').classList.toggle('hidden', many || !((!src && (!S.everLive || lostLong)) || connWait));
   const msg = $('msg');
   if (src === 'native' && !live && !connWait && !blurred) {
     // http の IP アドレスで開くと安全なコンテキストにならず、WebCodecs が無いのと同じになる
@@ -309,9 +389,14 @@ function render() {
 
   // 映像の上のバッジ
   const recNow = !!(st.recording && (src === 'native' || recLost));
-  S.recNow = recNow;
+  // 録画ボタンと録画カードは全台のもの。映像の上の表示は、その iPhone のもの
+  const recs = [...CAMS.values()].filter(isRec);
+  const anyRec = many ? recs.length > 0 : recNow;
+  S.recNow = anyRec; S.recCount = recs.length;
   const startedAt = recNow ? st.recording.startedAt : null;
   const elapsed = startedAt ? C.fmtDuration(Date.now() - startedAt) : '00:00:00';
+  const starts = recs.map(c => ((c.native || c.lastNative || {}).recording || {}).startedAt).filter(Boolean);
+  const allElapsed = many ? (starts.length ? C.fmtDuration(Date.now() - Math.min(...starts)) : '00:00:00') : elapsed;
   $('recChip').classList.toggle('hidden', !recNow);
   $('recChipText').textContent = T('stage.rec', { t: elapsed });
   // 録画の形式は録画中だけ出す (録画していないあいだはライブ映像のためにカメラが 4K30 のことがある。今の画質は下のライブ映像の表示。SPEC 9)
@@ -346,11 +431,11 @@ function render() {
   $('fsIcon').setAttribute('href', isImmersive() ? '#i-exitfull' : '#i-full');
   $('fsBtn').title = isImmersive() ? T('bar.exitFull') : T('bar.full');
   const rb = $('recBtn');
-  rb.disabled = !src && !recNow;
+  rb.disabled = !(many ? onCount : src) && !anyRec;
   rb.title = rb.disabled ? T('err.notConnected') : T('bar.recTitle');
-  rb.classList.toggle('on', recNow);
-  $('recIcon').setAttribute('href', recNow ? '#i-stop' : '#i-circle');
-  $('recLabel').textContent = recNow ? T('bar.recStop') : T('bar.recStart');
+  rb.classList.toggle('on', anyRec);
+  $('recIcon').setAttribute('href', anyRec ? '#i-stop' : '#i-circle');
+  $('recLabel').textContent = anyRec ? (recs.length > 1 ? T('bar.recStopN', { n: recs.length }) : T('bar.recStop')) : many && onCount > 1 ? T('bar.recStartN', { n: onCount }) : T('bar.recStart');
 
   // 映像の下: この画面の画質と遅れ (切断中は出さない)
   let info = '';
@@ -359,7 +444,8 @@ function render() {
   }
   $('pvInfo').textContent = info;
 
-  renderRecCard(recNow, elapsed, st);
+  renderCams(many);
+  renderRecCard(anyRec, allElapsed, st, many);
   renderQuality(src, cfg, st);
 }
 
@@ -368,9 +454,11 @@ function renderWait(src, n, connWait) {
   const ip = $('ip');
   const usb = n.usb || {};
   // ペアリング中 (SPEC 4.1): つなぎ方の代わりに 6 桁の入力を出す
-  const pair = !n.connected && n.pairing && (n.pairing.stage !== 'connecting' || n.pairing.error) ? n.pairing : null;
+  const adding = [...CAMS.values()].some(isOn);
+  renderAdd(n, adding);
+  const pair = n.pairing && (n.pairing.stage !== 'connecting' || n.pairing.error) ? n.pairing : null;
   $('pairBox').classList.toggle('hidden', !pair);
-  $('ways').classList.toggle('hidden', !!pair);
+  $('ways').classList.toggle('hidden', !!pair && !adding);
   if (pair) {
     const inp = $('pairCode');
     const fresh = S.pairStage !== 'code' && pair.stage === 'code';
@@ -386,7 +474,7 @@ function renderWait(src, n, connWait) {
   // 10 秒つながらなければ、サーバーが理由を付けてくる (n.error)。再試行は続く
   const nErr = !n.errorKey ? n.error : n.errorKey.full ? T(n.errorKey.key) : T('wifi.fail', { r: T(n.errorKey.key, n.errorKey.vars) });
   // 裏で自動で試しているあいだは出さない。人が「つなぐ」を押したときと、直し方のあるもの (更新・許可) だけ
-  if (n.connected || pair) S.asked = false;
+  if ((n.connected && !adding) || pair) S.asked = false;
   const err = nErr && (S.asked || (n.errorKey && (n.errorKey.full || n.errorKey.key === 'wifi.unreachableMac'))) ? nErr : '';
   $('ipState').textContent = src || viaUsb ? '' : err || (S.asked && n.trying ? T('wait.connecting', { ip: n.trying.replace(/:8765$/, '') }) : '');
   $('ipState').classList.toggle('err', !!err);
@@ -482,7 +570,7 @@ function lensKey(n) {
 }
 
 // 録画カード: 録画中は今書いているファイル、待機中は最後に保存したファイル (SPEC 9)
-function renderRecCard(recNow, elapsed, st) {
+function renderRecCard(recNow, elapsed, st, many) {
   const local = !!S.info.local;
   $('recTime').textContent = elapsed;
   $('recTime').classList.toggle('idle', !recNow);
@@ -497,8 +585,10 @@ function renderRecCard(recNow, elapsed, st) {
       sub = [last.duration ? fmtSec(last.duration) : null, C.fmtBytes(last.size), T('rec.saved'), gapText(last.gapSeconds)].filter(Boolean).join(' · ');
     }
   }
-  $('fileRow').classList.toggle('hidden', !file);
-  $('noFile').classList.toggle('hidden', !!file);
+  const rows = recNow ? many : takeFiles().length > 0;
+  renderCamRows(rows, recNow);
+  $('fileRow').classList.toggle('hidden', !file || rows);
+  $('noFile').classList.toggle('hidden', !!file || rows);
   $('fileName').textContent = file || '';
   $('fileName').title = file || '';   // 省略したときに全体を読めるように
   $('fileSub').textContent = sub;
@@ -509,7 +599,7 @@ function renderRecCard(recNow, elapsed, st) {
 
   const got = r ? r.totalBytes || 0 : 0;
   const pending = st.pendingBytes || 0;
-  $('amountBox').classList.toggle('hidden', !recNow);
+  $('amountBox').classList.toggle('hidden', !recNow || many);
   $('recAmount').textContent = T('rec.amount', { got: C.fmtBytes(got), pending: C.fmtBytes(pending) });
   const total = got + pending;
   $('recMeter').style.width = total > 0 ? `${Math.round(got / total * 100)}%` : '0%';
@@ -519,12 +609,18 @@ function renderRecCard(recNow, elapsed, st) {
 
 function renderQuality(src, cfg, st) {
   if (!S.config) return;
-  const locked = src === 'native' && nativeRecording() ? T('q.locked') : false;
-  const crit = src === 'native' && st.thermal === 'critical' ? T('s.hot') : false;   // 高温 (critical) のあいだは 4K・60fps に上げられない
-  C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit]], cfg.resolution, v => setConfig({ resolution: v }), locked);
-  C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit]], cfg.fps, v => setConfig({ fps: v }), locked);
+  const many = multi(), on = [...CAMS.values()].filter(isOn);
+  const locked = (many ? on.some(isRec) : src === 'native' && nativeRecording()) ? T('q.locked') : false;
+  $('qShared').classList.toggle('hidden', !many || on.length < 2);
+  $('qShared').textContent = T('q.shared', { n: on.length });
+  // どの iPhone でも使えない画質は押せない
+  const modes = many ? on.map(c => { const cam = (c.brief.cameras || []).find(x => x.id === (c.config || {}).nativeDeviceId); return (cam && cam.modes) || []; }) : [];
+  const none = re => (modes.length && modes.every(m => m.length && !m.some(x => re.test(x))) ? T('q.none') : false);
+  const crit = !many && src === 'native' && st.thermal === 'critical' ? T('s.hot') : false;   // 高温 (critical) のあいだは 4K・60fps に上げられない
+  C.segment($('resSeg'), [['720p', '720p'], ['1080p', '1080p'], ['4k', '4K', crit || none(/^4k/)]], cfg.resolution, v => setConfig({ resolution: v }), locked);
+  C.segment($('fpsSeg'), [[24, '24fps'], [30, '30fps'], [60, '60fps', crit || none(new RegExp(`^${cfg.resolution}60$`))]], cfg.fps, v => setConfig({ fps: v }), locked);
   // ライブ映像 (録画中も変えられる)。選択は選んでいた画質のまま、自動で下げているときは下に「いつ元に戻るか」(SPEC 3.4)
-  const wifi = src === 'native' && (S.server.native || {}).transport !== 'usb';
+  const wifi = many ? on.length > 0 && on.every(c => c.brief.transport !== 'usb') : src === 'native' && (S.server.native || {}).transport !== 'usb';
   const ls = { wifi, recording: !!locked, hot: src === 'native' && (st.thermal === 'serious' || st.thermal === 'critical') };
   const q = cfg.webcam || '1080p60';
   // 4K30 は有線で録画していないときだけ選べる。1080p60 は Wi-Fi で録画中は選べない
@@ -533,7 +629,7 @@ function renderQuality(src, cfg, st) {
   const other = !['1080p30', '1080p60', '4k30'].includes(q);
   $('liveNow').textContent = C.liveNote(q, ls) || (other ? T('q.liveNow', { q: C.webcamLabel(q) }) : '');
   $('liveNow').classList.toggle('hidden', !$('liveNow').textContent);
-  const warn = src === 'native' ? C.modeWarnings(cfg, st, (S.server.native || {}).cameras) : [];
+  const warn = src === 'native' && !many ? C.modeWarnings(cfg, st, (S.server.native || {}).cameras) : [];
   $('modeWarn').textContent = warn.join(' ');
   $('modeWarn').classList.toggle('hidden', !warn.length);
 }
@@ -542,10 +638,12 @@ window.addEventListener('resize', () => { for (const b of document.querySelector
 
 // 表示の回転 (表示だけ。録画には影響しない)
 function applyRotation() {
-  const stage = $('stage');
-  const k = S.rot % 180 ? Math.min(stage.clientHeight / stage.clientWidth, stage.clientWidth / stage.clientHeight) : 1;
-  const t = S.rot ? `rotate(${S.rot}deg) scale(${k})` : '';
-  pv.style.transform = t;
+  for (const c of CAMS.values()) {
+    const box = c.cv.parentElement;
+    const k = box && c.rot % 180 ? Math.min(box.clientHeight / box.clientWidth, box.clientWidth / box.clientHeight) : 1;
+    c.cv.style.transform = c.rot ? `rotate(${c.rot}deg) scale(${k})` : '';
+    if (c.mirror) c.mirror.style.transform = c.cv.style.transform;
+  }
 }
 window.addEventListener('resize', applyRotation);
 
@@ -588,6 +686,7 @@ function toggleFullscreen() {
 // ------------------------------------------------------------------ 録画の停止 (誤操作防止の確認)
 let confirmTimer = null;
 function askStop() {
+  $('stopText').textContent = S.recCount > 1 ? T('confirm.stopN', { n: S.recCount }) : T('confirm.stop');
   $('stopConfirm').classList.remove('hidden');
   $('stopYes').focus();
   clearTimeout(confirmTimer);
@@ -628,26 +727,34 @@ function typing(el) {
 }
 document.addEventListener('keydown', e => {
   if (CLEAN || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (canZoom() && !sheetOpen() && !typing(e.target) && !typing(document.activeElement) && zoom.key(e)) return e.preventDefault();
+  if (canZoom() && !sheetOpen() && !addOpen() && !typing(e.target) && !typing(document.activeElement) && zoom.key(e)) return e.preventDefault();
   if (e.repeat) return;
   const confirming = !$('stopConfirm').classList.contains('hidden');
   if (e.key === 'Escape') {
-    if (confirming) { closeConfirm(); e.preventDefault(); } else if (sheetOpen()) { closeSettings(); e.preventDefault(); }
+    if (addOpen()) { closeAdd(); e.preventDefault(); } else if (!$('camMenu').classList.contains('hidden')) { closeCamMenu(); $('camName').focus(); e.preventDefault(); }
+    else if (confirming) { closeConfirm(); e.preventDefault(); } else if (sheetOpen()) { closeSettings(); e.preventDefault(); }
     return;
   }
-  if (sheetOpen()) return;
+  if (sheetOpen() || addOpen()) return;
   if (typing(e.target) || typing(document.activeElement)) return;
   const src = source();
   const k = e.key.toLowerCase();
   if (confirming && (k === 'r' || e.key === 'Enter')) { e.preventDefault(); doStop(); return; }
+  // 2 台以上: Shift+1〜4 = iPhone を選ぶ、G = 並べ方、W = 通話・配信に映す (Shift+1 の文字は配列で違うので code で見る)
+  if (multi()) {
+    const d = e.shiftKey && /^Digit([1-4])$/.exec(e.code);
+    if (d) { e.preventDefault(); selectCam(camList()[+d[1] - 1]); return; }
+    if (e.code === 'KeyG') { e.preventDefault(); setLayout(layout() === 'grid' ? 'focus' : 'grid'); return; }
+    if (e.code === 'KeyW') { e.preventDefault(); if (!$('webcamBtn').disabled) $('webcamBtn').click(); return; }
+  }
   if (k === 'f') { if (src || isLost()) { e.preventDefault(); toggleFullscreen(); } }
   else if (k === 'r') {
-    if (!src && !S.recNow) return;   // 切れていても録画中なら止められる
+    if (!src && !S.recNow && $('recBtn').disabled) return;   // 切れていても録画中なら止められる
     e.preventDefault();
     if (S.recNow) askStop(); else send({ type: 'record', action: 'start' });
   } else if (k === 'l') {
     if (src === 'native' && !$('torchBtn').disabled) { e.preventDefault(); $('torchBtn').click(); }
-  } else if (/^[1-4]$/.test(e.key)) {
+  } else if (/^[1-4]$/.test(e.key) && !e.shiftKey) {
     if (src === 'native') { e.preventDefault(); lensKey(Number(e.key)); }
   }
 });
@@ -688,6 +795,7 @@ setInterval(() => { if (!CLEAN && (S.recNow || S.files.some(f => f.active))) loa
 
 // ------------------------------------------------------------------ 操作
 $('recBtn').onclick = () => {
+  if (S.recNow && S.recCount > 1) return askStop();
   send({ type: 'record', action: S.recNow ? 'stop' : 'start' });
 };
 $('torchBtn').onclick = () => setConfig({ torch: !(S.native && S.native.torch) });
@@ -700,21 +808,199 @@ $('ipForm').onsubmit = e => {
   if (v) { S.asked = true; send({ type: 'native-connect', target: v }); }
 };
 $('openDir').onclick = async () => {
-  const r = await fetch('/api/open-folder', { method: 'POST' }).catch(() => null);
+  // 2 台以上で録画したものは、その 1 回のフォルダ
+  const name = S.recNow && S.nativeRec ? S.nativeRec.fileName : $('fileRow').dataset.name;
+  const r = await fetch('/api/open-folder', { method: 'POST', body: JSON.stringify(name && name.includes('/') ? { name } : {}) }).catch(() => null);
   if (!r || !r.ok) toast(T('rec.onlyHere'));
 };
-$('revealBtn').onclick = async () => {
-  const name = $('fileRow').dataset.name;
+async function reveal(name) {
   if (!name) return;
   const r = await fetch('/api/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }).catch(() => null);
   if (!r || !r.ok) toast(T('rec.revealFail'), 'err');
-};
+}
+$('revealBtn').onclick = () => reveal($('fileRow').dataset.name);
 // 表示が止まったまま (キーフレームを取りこぼした) ならもう一度頼む
-setInterval(() => { if (source() === 'native' && V.needKey) send({ type: 'keyframe' }); }, 2000);
+setInterval(() => { for (const c of CAMS.values()) if (isOn(c) && c.V.needKey) askKey(c); }, 2000);
 
 if (!CLEAN) {
   fetch('/api/info').then(r => r.json()).then(info => { S.info = info; render(); }).catch(() => {});
 }
+
+// ------------------------------------------------------------------ 複数の iPhone (SPEC 14.6)
+const camList = () => (S.server.phones || []).map(p => CAMS.get(p.id)).filter(Boolean);
+const layout = () => (localStorage.getItem('mado.layout') === 'grid' ? 'grid' : 'focus');
+function setLayout(v) { localStorage.setItem('mado.layout', v); layoutKey = ''; sendView(); render(); setTimeout(applyRotation, 50); }
+// 大きく出している iPhone を伝える (ほかは小さい映像で届く)
+function sendView() {
+  if (CLEAN) return;
+  const big = multi() && layout() === 'grid' ? null : cur.id || null;
+  const key = `${big} ${cur.id}`;
+  if (S.sentView === key || !S.ready) return;
+  S.sentView = key;
+  send({ type: 'view', big, phone: cur.id });
+}
+const camVia = c => (c.brief.transport === 'usb' ? 'USB' : 'Wi-Fi');
+let layoutKey = '';
+function makeTile(c) {
+  const t = c.tile = document.createElement('button');
+  t.type = 'button'; t.className = 'tile';
+  t.innerHTML = '<span class="chip danger hidden"><svg class="ic"><use href="#i-rec"/></svg><span></span></span><span class="chip fmt hidden"></span><span class="lostchip"><i class="spin" aria-hidden="true"></i><span></span></span><span class="camtag name"></span><span class="camtag web"><svg class="ic"><use href="#i-webcam"/></svg><span></span></span>';
+  t.querySelector('.lostchip span').textContent = T('conn.reconnecting');
+  t.querySelector('.web span').textContent = T('cam.webcam');
+  t.onclick = () => selectCam(c);
+}
+function renderCams(many) {
+  const list = camList(), grid = many && layout() === 'grid', box = $('cams');
+  box.classList.toggle('many', many); box.classList.toggle('grid', grid);
+  // canvas を、選んでいる 1 台は大きい枠へ、ほかは小さい枠へ移す
+  const key = JSON.stringify([many, grid, cur.id, list.map(c => c.id)]);
+  if (key !== layoutKey) {
+    layoutKey = key;
+    if (cur.cv.parentElement !== $('stage')) $('stage').prepend(cur.cv);
+    for (const c of list) {
+      const mine = c === cur;
+      if (c.mirror) { c.mirror.remove(); c.mirror = null; }
+      if (!many || (mine && grid)) { if (c.tile) { c.tile.remove(); c.tile = null; } continue; }
+      if (!c.tile) makeTile(c);
+      if (mine) {
+        c.mirror = document.createElement('canvas'); c.mirror.className = 'media';
+        if (c.cv.width && c.everLive) { c.mirror.width = 480; c.mirror.height = Math.round(480 * c.cv.height / c.cv.width); c.mirror.getContext('2d').drawImage(c.cv, 0, 0, c.mirror.width, c.mirror.height); }
+        c.tile.prepend(c.mirror);
+      } else if (c.cv.parentElement !== c.tile) c.tile.prepend(c.cv);
+      c.tile.classList.toggle('sel', mine); c.tile.setAttribute('aria-pressed', mine);
+      if (c.tile.parentElement !== box) box.insertBefore(c.tile, $('addTile'));
+    }
+    list.forEach((c, i) => { if (c.tile) c.tile.style.order = i; if (c === cur) $('stage').style.order = grid ? i : -1; });
+    setTimeout(applyRotation, 0);
+  }
+  for (const c of list) {
+    if (!c.tile) continue;
+    const on = isOn(c), t = c.tile, q = s => t.querySelector(s), st = c.native || c.lastNative || {}, a = st.actual || {}, rec = isRec(c);
+    if (c !== cur) c.cv.classList.toggle('hidden', !c.everLive);
+    t.classList.toggle('blur', !on || !c.frameSinceConn);
+    q('.lostchip').classList.toggle('hidden', on);
+    q('.chip').classList.toggle('hidden', !rec);
+    q('.chip span').textContent = grid && rec && st.recording ? T('stage.rec', { t: C.fmtDuration(Date.now() - st.recording.startedAt) }) : T('cam.rec');
+    q('.fmt').classList.toggle('hidden', !(grid && rec && a.width));
+    q('.fmt').textContent = a.width ? `${C.resLabel(a.width, a.height)} · ${Math.round(a.frameRate || 0)}fps` : '';
+    q('.name').textContent = `${c.brief.device} · ${camVia(c)}`;
+    q('.web').classList.toggle('hidden', !c.brief.webcam);
+    t.setAttribute('aria-label', [c.brief.device, on ? camVia(c) : T('conn.reconnecting'), isRec(c) && T('cam.rec'), c.brief.webcam && T('cam.webcam')].filter(Boolean).join(' · '));
+  }
+  const b = cur.brief || {}, max = S.server.maxPhones || 4;
+  $('stageName').classList.toggle('hidden', !many);
+  $('stageName').textContent = many ? `${b.device} · ${camVia(cur)}` : '';
+  $('stageWeb').classList.toggle('hidden', !grid || !b.webcam);   // 「1台を大きく」では下の列に出る
+  box.style.setProperty('--n', list.length >= max ? 4 : 3);
+  $('addTile').classList.toggle('hidden', !many || list.length >= max);
+  $('layoutSeg').classList.toggle('hidden', !many);
+  if (many) C.segment($('layoutSeg'), [['focus', T('cam.focus')], ['grid', T('cam.grid')]], layout(), setLayout, false);
+  $('camMenuBox').classList.toggle('hidden', !many);
+  $('camNameText').textContent = b.device || '';
+  $('cmOff').disabled = $('cmIdentify').disabled = !isOn(cur);
+  if (b.busy) $('cmOff').disabled = true;
+  $('cmOff').title = b.busy ? T('err.phoneBusy') : '';
+  if (!many) closeCamMenu();
+  // 通話・配信に映す。1 台だけでも、その 1 台が映っていなければ出す
+  const w = $('webcamBtn');
+  w.classList.toggle('hidden', !(many || (cur.brief && cur.brief.connected && !b.webcam)));
+  w.classList.toggle('on', !!b.webcam);
+  w.disabled = !!b.webcam || !isOn(cur);
+  $('webcamText').textContent = b.webcam ? T('cam.webcamOn') : T('cam.webcamSet');
+}
+
+// 録画カード: iPhone ごとに 1 行
+/** 最後の録画が 2 台以上のものなら、同じフォルダのファイル */
+function takeFiles() {
+  const last = S.files.find(f => !f.active);
+  if (!last || !last.name.includes('/')) return [];
+  const dir = last.name.split('/')[0] + '/';
+  return S.files.filter(f => f.name.startsWith(dir)).sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+function renderCamRows(show, recNow) {
+  const box = $('camRows');
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  // 止めたあとは、最後の 1 回のフォルダのファイル
+  const rows = !recNow ? takeFiles().map(f => ({ id: f.name, name: f.name.split('/')[1], sub: [f.duration ? fmtSec(f.duration) : null, C.fmtBytes(f.size), T('rec.saved'), gapText(f.gapSeconds)].filter(Boolean).join(' · '), lim: '', file: f.name })) : camList().map(c => {
+    const st = c.native || c.lastNative || {}, r = c.nativeRec, on = isOn(c), rec = isRec(c), lim = c.brief.limited;
+    const sub = rec && !on ? [T('conn.reconnecting').replace('…', ''), T('cam.recOnPhone')]
+      : rec ? [r ? C.fmtBytes(r.totalBytes) : null, st.pendingBytes > 5e6 ? T('stage.pending', { n: C.fmtBytes(st.pendingBytes) }) : T('rec.writing'), r && gapText(r.gapSeconds)]
+      : [on ? camVia(c) : T('conn.reconnecting'), st.pendingBytes > 0 ? T('stage.pending', { n: C.fmtBytes(st.pendingBytes) }) : null];
+    return { id: c.id, name: c.brief.device, sub: sub.filter(Boolean).join(' · '), lim: lim ? T('cam.limited', { q: `${C.RES_LABEL[lim.resolution] || lim.resolution} · ${lim.fps}fps` }) : '', join: on && !rec, file: rec && r ? r.fileName : null };
+  });
+  const local = !!S.info.local;
+  const key = JSON.stringify([local, rows.map(r => [r.id, r.join, r.file])]);
+  if (box._key !== key) {
+    box._key = key; box.innerHTML = '';
+    for (const r of rows) {
+      const d = document.createElement('div');
+      d.className = 'filerow'; d.innerHTML = '<div class="grow"><b></b><span></span><span class="lim"></span></div>';
+      if (r.join || (r.file && local)) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn pill'; b.textContent = r.join ? T('cam.join') : $('revealBtn').textContent;
+        b.onclick = r.join ? () => send({ type: 'record', action: 'start', phone: r.id }) : () => reveal(r.file);
+        d.appendChild(b);
+      }
+      box.appendChild(d);
+    }
+  }
+  rows.forEach((r, i) => {
+    const [name, sub, lim] = box.children[i].querySelectorAll('b, span');
+    name.textContent = name.title = r.name; sub.textContent = r.sub; lim.textContent = r.lim; lim.classList.toggle('hidden', !r.lim);
+  });
+}
+
+// iPhone を追加
+function addOpen() { return !$('addSheet').classList.contains('hidden'); }
+function openAdd() { if (!$('connChip').disabled) { $('addSheet').classList.remove('hidden'); render(); $('addClose').focus(); } }
+function closeAdd() {
+  $('addSheet').classList.add('hidden');
+  if ((S.server.native || {}).pairing) send({ type: 'pair-cancel' });
+}
+function renderAdd(n, adding) {
+  // 数字の入力欄は、1 台でもつながっていれば「iPhone を追加」の中に出す
+  const home = adding ? $('addPair') : $('wait');
+  if ($('pairBox').parentElement !== home) home.prepend($('pairBox'));
+  if (!adding && addOpen()) $('addSheet').classList.add('hidden');
+  const full = camList().filter(isOn).length >= (S.server.maxPhones || 4);
+  const list = n.pairing ? [] : n.addable || [], box = $('addList');
+  const key = JSON.stringify([list, full, !!n.pairing]);
+  if (box._key !== key) {
+    box._key = key; box.innerHTML = '';
+    for (const d of list) {
+      const row = document.createElement('div');
+      row.className = 'founditem';
+      row.innerHTML = '<div class="grow"><b></b><span class="small muted"></span></div><button class="btn pill" type="button"></button>';
+      row.querySelector('b').textContent = d.name;
+      row.querySelector('span').textContent = d.via === 'usb' ? 'USB' : 'Wi-Fi';
+      const b = row.querySelector('button');
+      b.textContent = T('wait.connect'); b.disabled = full;
+      b.onclick = () => { S.asked = true; send({ type: 'native-connect', ...(d.via === 'usb' ? { usb: d.usb } : { target: d.target }) }); };
+      box.appendChild(row);
+    }
+    if (!list.length && !n.pairing && !full) { const p = document.createElement('p'); p.className = 'note'; p.textContent = T('cam.addNone'); box.appendChild(p); }
+  }
+  const e = n.addError;
+  $('addErr').textContent = full ? T('err.maxPhones') : e ? (e.full ? T(e.key) : T('wifi.fail', { r: T(e.key, e.vars) })) : '';
+}
+$('connChip').onclick = openAdd;
+$('addTile').onclick = openAdd;
+$('addClose').onclick = closeAdd;
+$('addSheet').addEventListener('click', e => { if (e.target === $('addSheet')) closeAdd(); });
+
+// 名前のメニュー
+function closeCamMenu() { $('camMenu').classList.add('hidden'); $('cmForm').classList.add('hidden'); $('cmRename').classList.remove('hidden'); $('camName').setAttribute('aria-expanded', 'false'); }
+$('camName').onclick = () => {
+  if (!$('camMenu').classList.contains('hidden')) return closeCamMenu();
+  $('camMenu').classList.remove('hidden'); $('camName').setAttribute('aria-expanded', 'true');
+};
+document.addEventListener('pointerdown', e => { if (!$('camMenuBox').contains(e.target)) closeCamMenu(); });
+$('cmRename').onclick = () => { $('cmRename').classList.add('hidden'); $('cmForm').classList.remove('hidden'); $('cmInput').value = (cur.brief || {}).device || ''; $('cmInput').focus(); $('cmInput').select(); };
+$('cmForm').onsubmit = e => { e.preventDefault(); send({ type: 'set-name', phone: cur.id, name: $('cmInput').value }); closeCamMenu(); };
+$('cmIdentify').onclick = () => { send({ type: 'identify', phone: cur.id }); closeCamMenu(); };
+$('cmOff').onclick = () => { send({ type: 'native-disconnect', phone: cur.id }); closeCamMenu(); };
+$('webcamBtn').onclick = () => send({ type: 'webcam', phone: cur.id });
 
 connect();
 render();

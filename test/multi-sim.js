@@ -13,7 +13,7 @@ const { accept, savedEntry, fakeMux } = require('./fake-phone');
 
 const ROOT = path.join(__dirname, '..');
 const PART = process.argv[2];
-const HTTP_PORT = PART === 'record' ? 18087 : 18086;
+const HTTP_PORT = PART === 'record' ? 18106 : 18105;
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-multi-'));
 const DATA = path.join(WORK, 'data');
 const TYPE = '_mado._tcp.local';
@@ -239,6 +239,20 @@ async function connectPart() {
     ok(C.got.some(m => m.type === 'group' && m.count === 4), '台数が iPhone に届く');
   }
 
+  console.log('\n[9] 小さく出している iPhone は 720p30、名前を変える・名前を表示');
+  {
+    const size = p => (p.got.filter(m => m.type === 'preview').pop() || {});
+    for (const p of [A, C, D, B2]) p.got = [];
+    v.send({ type: 'webcam', phone: 'id-c' }); v.send({ type: 'view', big: 'id-a', phone: 'id-a' });
+    ok(await until(() => size(A).size === 'full' && size(C).size === 'full' && size(D).size === 'small' && size(B2).size === 'small'), '大きい 1 台と通話・配信の 1 台だけ下げない');
+    v.send({ type: 'view', big: null, phone: 'id-a' });
+    ok(await until(() => size(A).size === 'small' && size(C).size === 'full'), '「並べる」では、通話・配信の 1 台のほかは小さく');
+    v.send({ type: 'set-name', phone: 'id-d', name: '  横\n2  ' }); v.send({ type: 'identify', phone: 'id-d' });
+    ok(await until(() => D.got.some(m => m.type === 'set-name' && m.name === '横 2') && D.got.some(m => m.type === 'identify')) && !A.got.some(m => m.type === 'identify'), 'その 1 台だけに届く');
+    v.ws.close();
+    ok(await until(() => size(A).enabled === false && size(C).enabled === true), '画面を閉じると、通話・配信の 1 台のほかは止める');
+  }
+
   v.ws.close(); cam.ws.close();
   await stopServer();
   mux.close(); net.sock.close(); for (const p of [...all, B2]) p.wss.close();
@@ -256,7 +270,7 @@ function addRecorder(p) {
   const sendInit = r => p.main && p.main.send(frame(1, { recId: r.recId, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30, info: { startedAt: r.startedAt + p.skew, model: p.name, ...(r.take && !p.old ? { take: r.take } : {}) } }, INIT));
   const end = r => p.send({ type: 'rec-end', recId: r.recId, part: 1, lastSeq: SEGS.length - 1 });
   p.skew = 0;
-  p.state = () => p.status({ recording: p.rec && !p.rec.stopped ? { recId: p.rec.recId, startedAt: p.rec.startedAt } : null, pendingBytes: p.recs.some(r => !r.ended) ? 1000 : 0 });
+  p.state = () => p.status({ recording: p.rec && !p.rec.stopped ? { recId: p.rec.recId, startedAt: p.rec.startedAt } : null, pendingBytes: p.recs.some(r => !r.ended) ? 1000 : 0, zoom: { factor: p.zoomed || 1, min: 1, max: 5 } });
   p.start = take => {
     if (p.rec && !p.rec.stopped) return;
     const r = p.rec = { recId: `rec-${p.id}-${p.recs.length}`, startedAt: Date.now(), take, sent: 3, acked: new Set(), stopped: false, ended: false };
@@ -272,6 +286,7 @@ function addRecorder(p) {
   p.resend = () => { p.state(); for (const r of p.recs) if (!r.ended) { sendInit(r); for (let i = 0; i < r.sent; i++) if (!r.acked.has(i)) sendSeg(r, i); if (r.stopped) end(r); } };
   p.recorder = m => {
     if (m.type === 'record') { if (m.action === 'stop') p.stop(); else if (p.full) p.send({ type: 'record-failed', reason: 'storage' }); else p.start(m.take); }
+    if (m.type === 'zoom' && m.to) { p.zoomed = m.to; p.state(); }
     if (m.type === 'clock') p.send({ type: 'clock', t: m.t, at: Date.now() + p.skew });
     if (m.type === 'ack') { const r = p.recs.find(x => x.recId === m.recId); if (r) { if (m.seq !== undefined) r.acked.add(m.seq); if (m.end) { r.ended = true; p.state(); } } }
   };
@@ -378,6 +393,23 @@ async function recordPart() {
   ok(await until(() => v.errs('err.recStartFull') === 1) && await recording(B, C), '理由を出し、残りは始まる');
   v.send({ type: 'record', action: 'stop' });
   await finished(B, C); mark(); A.full = false;
+
+  console.log('\n[7b] コマンド mado: 録画は全台、ズームは 1 台');
+  const mado = (...a) => new Promise(r => {
+    const c = spawn(process.execPath, [path.join(ROOT, 'cli.js'), ...a], { env: { ...process.env, HTTP_PORT: String(HTTP_PORT), DATA_DIR: DATA }, stdio: ['ignore', 'pipe', 'pipe'] }), o = { out: '', err: '' };
+    c.stdout.on('data', d => { o.out += d; }); c.stderr.on('data', d => { o.err += d; }); c.on('close', code => r({ ...o, code }));
+  });
+  const [st, sj, dup, bad1] = await Promise.all([mado('status'), mado('status', '--json'), mado('zoom', '2', '--iphone', '机の上'), mado('record', '--iphone', 'CON')]);
+  ok(st.code === 0 && st.out.trim().split('\n\n').length === 3 && JSON.parse(sj.out).iphones.length === 3, 'status は全部を並べる');
+  ok(dup.code === 1 && bad1.code === 2, '同じ名前が 2 台なら選べない・record に --iphone は付けられない');
+  v.send({ type: 'view', big: 'id-b', phone: 'id-b' }); await sleep(100);
+  const z1 = await mado('zoom', '3'), z2 = await mado('zoom', '2', '--iphone', 'CON');
+  ok(z1.code === 0 && z2.code === 0 && B.zoomed === 3 && C.zoomed === 2 && !A.zoomed, `操作する iPhone か、名前の 1 台だけ (${z1.err}${z2.err})`);
+  const r1 = await mado('record');
+  ok(r1.code === 0 && await recording(A, B, C), 'record で全台');
+  const r2 = await mado('stop', '--json'), r2j = JSON.parse(r2.out);
+  ok(r2.code === 0 && r2j.files.length === 3 && r2j.files.every(x => fs.existsSync(x.path) && x.iphone) && r2j.duration < 7, `stop は全台のファイルを待つ (${r2.err})`);
+  mark(); await sleep(1100);
 
   console.log('\n[8] 1 台で始めた録画は今までと同じ場所。加わった分は同じ時刻 + 名前');
   net.phones = [B];

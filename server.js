@@ -653,7 +653,7 @@ function serverState(c) {
     type: 'server', cameraConnected: v.connected, viewers: viewerIds().length, recDir: REC_DIR,
     recording: appStatus().recording,
     native: v.info(),
-    phones: hub.listed().map(p => p.brief()), maxPhones: MAX_PHONES,
+    phones: hub.listed().map(p => p.brief()), maxPhones: MAX_PHONES, selected: hub.selected || null,
     vcam: { active: vcamActive() },
     lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
     lan: lanOpen(), lanEnv: LAN_ENV || undefined,
@@ -798,6 +798,19 @@ wssMain.on('connection', (ws, req) => {
         if (!p) break;
         if (p.busy()) return sendTo(ws, { type: 'error', key: 'err.phoneBusy', message: '録画中か、送っている途中です' });
         hub.turnOff(p);
+        break;
+      }
+      case 'view': // 大きく出している iPhone (「並べる」なら null)。それ以外は小さい映像でよい
+        if (me.role !== 'viewer') return;
+        me.big = typeof msg.big === 'string' ? msg.big : null;
+        if (hub.byId(msg.phone)) hub.selected = msg.phone;   // 操作する iPhone (コマンド mado が使う)
+        for (const p of hub.phones) p.sendPreviewEnabled();
+        break;
+      case 'set-name': case 'identify': { // 名前を変える・iPhone に名前を表示
+        const p = hub.byId(msg.phone);
+        if (!p) break;
+        if (msg.type === 'identify') p.send({ type: 'identify' });
+        else if (typeof msg.name === 'string') p.send({ type: 'set-name', name: msg.name.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 40) });
         break;
       }
       case 'webcam': // 「通話・配信に映す」
@@ -1329,7 +1342,7 @@ class Phone {
     const h = this.hello || {};
     return {
       id: this.id, connected: this.connected, device: this.name(), model: h.model, version: h.version, build: h.build, cameras: h.cameras || [], features: Array.isArray(h.features) ? h.features : [],
-      transport: this.route || this.lastRoute || 'wifi', webcam: this.id === hub.webcamId, busy: this.busy(), config: configOf(this), limited: this.limited(),
+      transport: this.route || this.lastRoute || 'wifi', webcam: this.id === hub.webcamId, busy: this.busy(), recording: this.isRecording(), writing: this.writing(), config: configOf(this), limited: this.limited(),
     };
   }
   /** この iPhone の USB の端末 (挿さっていれば) */
@@ -1611,7 +1624,12 @@ class Phone {
     this.send(m);
   }
   // ビューアーが 1 つも無いときはプレビューを止めてもらう (電池・発熱)
-  sendPreviewEnabled() { this.send({ type: 'preview', enabled: streamCount() > 0 }); }
+  // 2 台以上のとき、どの画面でも小さくしか出していない iPhone は「小」(720p30)。通話・配信に使っている 1 台は下げない (SPEC 14.7)
+  sendPreviewEnabled() {
+    const stream = webcamInUse() && hub.streamPhone() === this, screens = [...clients.values()].filter(c => c.multi && c.role === 'viewer');
+    const big = stream || hub.phones.filter(p => p.connected).length < 2 || screens.some(c => c.big === undefined || c.big === this.id);
+    this.send({ type: 'preview', enabled: stream || screens.length > 0, ...(this.isMulti() ? { size: big ? 'full' : 'small' } : {}) });
+  }
   requestKeyframe() {
     const now = Date.now();
     if (now - this.lastKeyReq < 500) return;
@@ -1644,7 +1662,7 @@ class Phone {
     if (!rec) return;
     const files = [...this.parts.values()].filter(r => r.native.recId === rec.recId).sort((a, b) => a.native.part - b.native.part || a.order - b.order)
       .map(r => ({ path: r.filePath, done: !!r.done, duration: r.log && Number.isFinite(r.log.duration) ? r.log.duration : null }));
-    for (const c of to) sendTo(c.ws, { type: 'rec-files', recId: rec.recId, files });
+    for (const c of to) sendTo(c.ws, { type: 'rec-files', recId: rec.recId, files, ...(c.multi ? { phone: this.id } : {}) });
   }
 
   // 同じ録画の、この part より前でいちばん新しいファイル
@@ -1727,7 +1745,7 @@ class Phone {
         initPhoneConfig(this);
         this.syncClock();
         this.sendConfig();
-        this.sendPreviewEnabled();
+        for (const p of hub.phones) p.sendPreviewEnabled();   // 台数が変わると、ほかの iPhone の大きさも変わる
         broadcastState();
         break;
       }
@@ -2184,6 +2202,7 @@ const hub = {
       c.live.clear();   // 新しい相手のキーフレームから
       sendTo(c.ws, { type: 'native-status', status: p.status, rec: p.recInfo() });
     }
+    for (const q of this.phones) q.sendPreviewEnabled();
     p.lastKeyReq = 0; p.requestKeyframe();
     broadcastState();
   },
