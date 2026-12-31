@@ -4,6 +4,11 @@ import SwiftUI
 struct CameraView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(GuideLines.key) private var guide = GuideLines.off
+    @AppStorage(GuideLines.levelKey) private var showLevel = false
+    /// 水平のセンサーを動かすのは、撮影画面が見えているあいだだけ
+    private var visible: Bool { scenePhase == .active && !model.dimmed && !model.showSettings && !model.showGuide }
     /// 画質のパネルを開いているか
     @State private var qualityOpen = Self.debugQuality
     #if DEBUG
@@ -28,6 +33,9 @@ struct CameraView: View {
                 .gesture(MagnifyGesture(minimumScaleDelta: 0.01)
                     .onChanged { setQuality(open: false); model.pinch($0.magnification) }
                     .onEnded { _ in model.pinchEnded() })
+
+            if guide != .off { GuideLinesView(lines: guide) }
+            if showLevel { LevelView(active: visible) }
 
             VStack(spacing: 12) {
                 // パネルはカードの上に重ねる

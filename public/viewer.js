@@ -185,7 +185,7 @@ function onFrame(frame) {
   const p = V.pending.get(frame.timestamp);
   V.pending.delete(frame.timestamp);
   if (pv.width !== frame.displayWidth || pv.height !== frame.displayHeight) {
-    pv.width = frame.displayWidth; pv.height = frame.displayHeight; applyRotation();
+    pv.width = frame.displayWidth; pv.height = frame.displayHeight; applyRotation(); if (!CLEAN) render();
   }
   pvCtx.drawImage(frame, 0, 0);
   frame.close();
@@ -265,6 +265,19 @@ function loadStandby(rev) {
   im.src = src;
 }
 
+// ガイド線 (SPEC 9): 映像の幅と高さに対する位置に引く。映像が出ているときだけ
+const GUIDE_AT = { center: [1 / 2], thirds: [1 / 3, 2 / 3], golden: [0.382, 0.618] };
+function renderGuide(on) {
+  const g = $('guide'), at = GUIDE_AT[S.server.guide];
+  g.classList.toggle('hidden', !(on && at));
+  const key = `${S.server.guide} ${pv.width}x${pv.height}`;
+  if (!at || g._key === key) return;
+  g._key = key;
+  g.setAttribute('viewBox', `0 0 ${pv.width} ${pv.height}`);
+  const d = at.map(p => `M${p * pv.width} 0V${pv.height}M0 ${p * pv.height}H${pv.width}`).join('');
+  for (const p of g.children) p.setAttribute('d', d);
+}
+
 function render() {
   if (CLEAN) return renderClean();
   const src = source();
@@ -294,6 +307,7 @@ function render() {
   $('lostChip').classList.toggle('hidden', !blurred || lostLong);
   $('lostText').textContent = src ? T('stage.waitingVideo') : T('conn.reconnecting');
   // つながったが映像がまだ来ないあいだも、つなぎ方カードで「つながっています」を見せる (一度映像が出たあとは、ぼかしの上のチップで出す)
+  renderGuide(!!live && !blurred);
   const connWait = src === 'native' && !live && HAS_WEBCODECS && !V.err && !S.everLive;
   $('wait').classList.toggle('hidden', !((!src && (!S.everLive || lostLong)) || connWait));
   const msg = $('msg');
@@ -546,6 +560,8 @@ function applyRotation() {
   const k = S.rot % 180 ? Math.min(stage.clientHeight / stage.clientWidth, stage.clientWidth / stage.clientHeight) : 1;
   const t = S.rot ? `rotate(${S.rot}deg) scale(${k})` : '';
   pv.style.transform = t;
+  $('guide').style.transform = t;
+  $('guide').style.setProperty('--k', k);   // 縮めても線の太さは同じ
 }
 window.addEventListener('resize', applyRotation);
 
