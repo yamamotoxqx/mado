@@ -69,6 +69,7 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | ファイル | 画面 | フェーズ |
 | --- | --- | --- |
 | MadoZoomPhone.png | iPhone の撮影画面 (いつもの・2 本指・ズームしたあと) と設定 | 6.6 |
+| MadoQualityPhone.png | iPhone の撮影画面の画質ボタン (いつもの・押したとき・録画中) | SPEC 8.1 |
 | MadoZoomPc.png | PC の操作バーとズーム中 | 6.6 |
 
 ## アイコン

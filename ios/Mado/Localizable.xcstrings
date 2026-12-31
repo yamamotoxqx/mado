@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@、%lldfps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lldfps"
+          }
+        }
+      }
+    },
     "%@倍" : {
       "localizations" : {
         "en" : {
@@ -1273,6 +1283,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back to %@ after recording"
+          }
+        }
+      }
+    },
+    "録画の画質" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording quality"
           }
         }
       }
