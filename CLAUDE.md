@@ -25,6 +25,7 @@ public/              ブラウザ側
 ios/                 iPhone アプリ Mado (Swift / SwiftUI)。XcodeGen の project.yml で管理
 desktop/             PC アプリ (Tauri)。src-tauri/ (Rust。sysext/ は Mac のカメラを入れる・外す Swift)、scripts/build-server.mjs (サーバーの単体実行化)、ui/ (起動中の画面)
   camera-extension/  Mac のカメラ「Mado」(CoreMediaIO Camera Extension、Swift)。XcodeGen の project.yml。SPEC 6.3
+  msix/              Windows のストア版 (MSIX) のマニフェストのひな形とアイコン。包むのは scripts/pack-msix.ps1。SPEC 6.1
   dmg/               .dmg の背景 (background.png・@2x。ライトだけ) と作り直す用の元 background-source.html。SPEC 6.2
 docs/SPEC.md         設計書 (仕様の正)
 docs/strings-en.md   英語の訳の一覧 (node tools/strings-en.js で作り直す)
@@ -61,6 +62,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac、開発用): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)
 - PC アプリの配る版 (Mac、Developer ID + 公証 + staple): `cd desktop && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run release` → 同じ場所に `Mado-mac.dmg` と `.sha256`。`desktop/Local.env` の `APPLE_RELEASE_IDENTITY` と `APPLE_NOTARY_PROFILE` が要る。出し方は `docs/RELEASING.md` (SPEC 6.2)
+- Windows のストア版 (MSIX): CI の Windows のジョブで作る (`desktop/scripts/pack-msix.ps1`。artifact `mado-windows-msix`。SPEC 6.1)
 - Mac のカメラ (拡張) だけビルド: `cd desktop && node scripts/build-camera.mjs` (XcodeGen → `xcodebuild -allowProvisioningUpdates`。`npm run build` の中でも作って Mado.app に入れる。チーム ID と証明書が無ければ作らない。SPEC 6.3)
 - Mac のカメラのログ: `log stream --predicate 'subsystem == "im.yam.mado.desktop.camera"'` / 状態: `systemextensionsctl list`
 - 実機インストール: `xcrun devicectl list devices` → `xcrun devicectl device install app --device <ID> <path>.app`

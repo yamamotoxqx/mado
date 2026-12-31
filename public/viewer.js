@@ -358,8 +358,12 @@ function renderWait(src, n, connWait) {
   $('usbWay').classList.toggle('quiet', viaWifi);
   $('usbWay').classList.toggle('off', !!usb.disabled);
   $('usbIc').setAttribute('href', viaUsb ? '#i-check' : '#i-cable');
-  $('usbSub').textContent = viaUsb ? T('wait.usbOn') : usb.disabled ? T('wait.usbDisabled') : usb.missing ? T('wait.usbMissing') : T('wait.usbIdle');
-  $('usbHelp').textContent = usb.missing && !usb.disabled ? (usb.helpKey ? T(usb.helpKey) : usb.help || '') : '';
+  // Windows で Apple Devices が無いとき (SPEC 6.1): 行を注意の色にして、ストアのボタンを出す
+  const noDriver = !viaUsb && !usb.disabled && usb.missing && usb.helpKey === 'usb.noAppleDevices';
+  $('usbWay').classList.toggle('attn', !!noDriver);
+  $('usbStore').classList.toggle('hidden', !noDriver);
+  $('usbSub').textContent = noDriver ? T('usb.noAppleDevices') : viaUsb ? T('wait.usbOn') : usb.disabled ? T('wait.usbDisabled') : usb.missing ? T('wait.usbMissing') : T('wait.usbIdle');
+  $('usbHelp').textContent = usb.missing && !usb.disabled && !noDriver ? (usb.helpKey ? T(usb.helpKey) : usb.help || '') : '';
   $('wifiWay').classList.toggle('quiet', viaUsb);
   $('wifiWay').classList.toggle('on', viaWifi);
   $('wifiSub').textContent = viaWifi ? T('wait.wifiOn') : T('wait.wifiIdle');
@@ -391,6 +395,8 @@ function renderWait(src, n, connWait) {
   }
   $('foundBox').classList.toggle('hidden', !found.length || viaWifi || viaUsb);
 }
+
+C.appleDevicesLink($('usbStore'), IN_APP);
 
 // 6 桁の入力。1 つの入力欄に受けて、6 つのマスに 1 桁ずつ見せる (貼り付け・読み上げはふつうの入力欄として動く)
 function drawDigits() {

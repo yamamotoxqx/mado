@@ -48,6 +48,12 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoPairingPc.png | 6 桁の入力・設定の「保存した iPhone」 | 6.5 |
 | MadoPairingPcWrongDark.png | 6 桁が違ったとき (ダーク) | 6.5 |
 
+## Windows の USB (SPEC 6.1)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoUsbDriverNotice.png | Apple Devices が無いとき (接続待ちの USB の行・設定の「USB で使う」) | 6.8 |
+
 ## Liquid Glass (iPhone。SPEC 7.1・8)
 
 レンズの並びと「使うカメラ」は `MadoZoomPhone.png` が新しい (0.5×・1×、背面・前面だけ)。

@@ -75,6 +75,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
           <div class="grow">
             <b data-t="wait.usb">USBケーブルでつなぐ</b><span id="usbSub"></span>
             <p class="small muted" id="usbHelp"></p>
+            <a class="btn dark hidden" id="usbStore" data-t="usb.openStore">Microsoft Store で開く</a>
           </div>
         </div>
         <div class="way" id="wifiWay">
@@ -160,6 +161,7 @@ if (!new URLSearchParams(location.search).has('clean')) {
 </div>
 
 <script src="/strings.js"></script>
+<script src="/links.js"></script>
 <script src="/common.js"></script>
 <script src="/zoom.js"></script>
 <script src="/viewer.js"></script>

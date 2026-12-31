@@ -6,6 +6,7 @@
 //   &mac=1      Mac のアプリで、Mac のカメラ (Camera Extension) が入っているビルド。「Mac のカメラ」の行を出す
 //   &vcam=…     Mac のカメラの最後に分かった状態。変わったらアプリが window.MadoApp.set({vcam: {state, busy, error, errorSeq}}) を呼ぶ
 //               入れる・外す・システム設定を開く・確かめ直すは /app/vcam-* へのリンク (アプリが横取り)
+//   &win=1      Windows のアプリ。「USB で使う」の行を出す (SPEC 6.1)
 //   ?overlay=1  ブラウザーでメイン画面の上に重ねて出すとき (閉じるボタンと Esc)
 (() => {
 const C = window.CamCommon;
@@ -14,6 +15,7 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const IN_APP = params.get('app') === '1';
 const MAC_CAMERA = IN_APP && params.get('mac') === '1';
+const WINDOWS_APP = IN_APP && params.get('win') === '1';
 const OVERLAY = params.get('overlay') === '1';
 T.apply();
 document.title = T("settings");
@@ -135,6 +137,13 @@ function render() {
     // 言語 (SPEC 9.1)。変えるとサーバーが覚え、開いている画面はすべて読み込み直す。アプリのメニューも作り直す
     const langNow = S.server.lang || T.setting;
     C.segment($('langSeg'), [['auto', T('lang.auto')], ['ja', T('lang.ja')], ['en', T('lang.en')]], langNow, v => send({ type: 'setLang', lang: v }), false);
+    if (WINDOWS_APP) {
+      const usb = n.usb || {};
+      $('usbRow').classList.toggle('hidden', !!usb.disabled || !(usb.missing || usb.ready));
+      $('usbState').textContent = T(usb.missing ? 'usb.noAppleDevices' : 's.usbReady');
+      $('usbState').classList.toggle('attn', !!usb.missing);
+      $('usbStore').classList.toggle('hidden', !usb.missing);
+    }
     if (MAC_CAMERA) renderVcam();
   }
 }
@@ -252,6 +261,7 @@ function renderSaved(busy) {
     box.appendChild(row);
   }
 }
+C.appleDevicesLink($('usbStore'), IN_APP);
 $('lanSw').onclick = () => send({ type: 'setLan', on: !S.server.lan });
 $('copyBtn').onclick = () => C.copyText($('obsUrl'), toast);
 // アプリが横取りするリンク (ブラウザーではサーバーが 204 を返すだけで何も起きない)

@@ -414,27 +414,35 @@ JSON メッセージ:
   - 二重起動はしない（`tauri-plugin-single-instance`）。2 つ目を開いたら 1 つ目の Mado の画面を前に出して、2 つ目は終わる。
   - アプリの識別子は `im.yam.mado.desktop`（iPhone アプリは `im.yam.mado`）。サーバーのログは `~/Library/Logs/im.yam.mado.desktop/server.log`。
   - 終了（メニューバー・⌘Q）は `/api/app/status` が録画中なら確認（「終了」/「続ける」）を出し、`/api/app/shutdown` でサーバーを止めてから終わる。ログアウトなど確認を出せない終わり方でも、サーバーに終了を頼んで録画を確定させる。
-  - ログイン時に起動は LaunchAgent（`tauri-plugin-autostart`）。ログイン時の起動では画面を出さずメニューバーにだけ置く。
+  - ログイン時に起動は LaunchAgent（`tauri-plugin-autostart`）。ログイン時の起動では画面を出さずメニューバーにだけ置く。Windows のストア版（MSIX）は StartupTask（`MadoStartup`）を使う。Run キーは MSIX の中では効かないため（`main.rs` の `login_item`）。
 
 ### 6.1 配布物
 
 | OS | 形式 | USB 直結に要るもの |
 | --- | --- | --- |
 | Mac（Apple シリコン。Intel の Mac 向けは今は作らない） | `.dmg`（Developer ID で署名・公証済み。6.2） | なし（usbmuxd は OS に入っている） |
-| Windows（**ベータ**） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内 |
+| Windows（**ベータ**） | 署名なしの `.exe` インストーラー（NSIS。ユーザーごとに入れる。日本語・英語） | **Apple Devices アプリ**（Microsoft Store、無料）。無ければアプリ内で案内（下） |
+| Windows（ストア。**ベータ**） | MSIX（Microsoft Store が署名。名前は `Mado - Recorder & Webcam`、Store ID `9NVX9RV28CTG`） | 上と同じ |
 | Linux（**ベータ**） | `.AppImage` と `.deb` | `usbmuxd` パッケージ（無ければ案内） |
 
 - **Mac が正式、Windows・Linux はベータ**（2026-12-02 から下ごしらえ。実機の Windows・Linux では動かしていない）。Mac のカメラ（6.3）は Mac だけ。
 - Wi-Fi・有線 LAN だけで使うなら、どの OS でも追加のソフトは要らない。
 - ビルド: `desktop/` の `npm run build`（`scripts/build-app.mjs`）が OS を見て作り分ける。Mac は `.app`・`.dmg`、Windows は `--bundles nsis`、Linux は `--bundles appimage,deb`。サーバーの単体実行化（`scripts/build-server.mjs`）は Windows では公式の Node の `.zip` を取ってきて（Windows 標準の `System32\tar.exe` で開く）`mado-server-x86_64-pc-windows-msvc.exe` を作る。Mac のカメラ（`scripts/build-camera.mjs`）は Mac 以外では何もしない。`build.rs` の Mac のカメラの部分は、作る先の OS（`CARGO_CFG_TARGET_OS`）が Mac のときだけ。
-- GitHub Actions（`.github/workflows/desktop.yml`）: `ci/win-linux` への push と手動（workflow_dispatch）で、`windows-latest` と `ubuntu-22.04` でビルドし、配布物を artifact（`mado-windows` / `mado-linux`）に上げる。`v*` のタグのときは、下書き（prerelease）のリリースに置く（公開は手で）。Mac は署名と Mac のカメラが要るので、手元の Mac で作る。
+- GitHub Actions（`.github/workflows/desktop.yml`）: `ci/**`・`release/**` への push と手動（workflow_dispatch）で、`windows-latest` と `ubuntu-22.04` でビルドし、配布物を artifact（`mado-windows` / `mado-linux`）に上げる。`v*` のタグのときは、下書き（prerelease）のリリースに置く（公開は手で）。Mac は署名と Mac のカメラが要るので、手元の Mac で作る。
+- **MSIX**（Windows のジョブで `.exe` のあとに作る）: `desktop/scripts/pack-msix.ps1` が、本体・サーバー・`public/`・`desktop/msix/`（マニフェストのひな形とアイコン。アイコンは `make-msix-assets.sh` で作り直す）を集め、Windows SDK の MakePri・MakeAppx で包む。版は `tauri.conf.json` の版 + `.0`。
+  - 名前・発行元は Partner Center で予約した値が既定。GitHub の Variables（`MSIX_IDENTITY_NAME`・`MSIX_PUBLISHER`・`MSIX_PUBLISHER_DISPLAY_NAME`）があればそちら。
+  - 署名はストアがするので、出すのは未署名のもの（artifact `mado-windows-msix`）。GitHub の Releases には入れない。
+  - 同じジョブで、使い捨ての証明書で署名した写しをランナーに入れて起動し、8080 が応答するかを見る（`test-msix.ps1`）。
+  - 設定とログはパッケージ専用の場所に置かれ、アンインストールで消える。録画（`ビデオ\Mado`）は残る。
+  - ファイアウォールの許可（`mado-server.exe` の TCP 8080 と UDP。プライベートとドメインだけ）はマニフェストに書く。
+- **Apple Devices が無いとき**（Windows だけ。`MadoUsbDriverNotice`）: usbmuxd の 27015 につながらなければ（`usb.helpKey` = `usb.noAppleDevices`）、接続待ちの USB の行と、設定 →「この PC」の「USB で使う」に「Apple Devices が入っていません」と「Microsoft Store で開く」を出す。トレイの状態の行とツールチップにも出す。3 秒ごとに試し直すので、入れたあとの再起動は要らない。値は `links.js` と `main.rs` の `mod links`。
 - OS ごとの違い（コードは共通。`#[cfg(target_os = "macos")]` で分ける）:
   - アプリのメニュー（Mado・編集・ウインドウ）は Mac だけ。Windows・Linux は窓にメニューの帯を付けず、操作はトレイのメニューから。
   - メニューバーの経過時間の等幅数字（`NSStatusItem`）と Mac のカメラは Mac だけ。Windows・Linux のトレイの横の文字は `set_title`（出ない環境もある）。
   - 録画ファイルの「表示」: Mac は `open -R`（「Finder で表示」）、Windows は `explorer /select,`（"Show in Explorer"）、Linux はフォルダーを `xdg-open` で開く（"Show"）。サーバーの `/api/reveal`（5 章）。
-  - ログイン時に起動: Mac は LaunchAgent、Windows はレジストリの Run、Linux は `~/.config/autostart/` の `.desktop`（`tauri-plugin-autostart`。AppImage から動いているときは `APPIMAGE` の場所を登録する。プラグインがそうする）。
+  - ログイン時に起動: Mac は LaunchAgent、Windows は `.exe` ならレジストリの Run・ストア版なら StartupTask、Linux は `~/.config/autostart/` の `.desktop`（`tauri-plugin-autostart`。AppImage から動いているときは `APPIMAGE` の場所を登録する。プラグインがそうする）。
 - 初回の警告（署名していないため）: Windows は SmartScreen の「Windows によって PC が保護されました」→「詳細情報」→「実行」。Linux の AppImage は実行権限を付ける（`chmod +x Mado_*.AppImage`）。`.deb` は `sudo apt install ./Mado_*.deb`。
-- 未確認（実機が無い）: Windows・Linux での起動・トレイ・Wi-Fi の自動検出（Windows はファイアウォールの許可のダイアログ）・USB（Apple Devices / usbmuxd）・映像の表示・ログイン時に起動・アンインストール。
+- 未確認（実機が無い）: Windows・Linux での起動・トレイ・Wi-Fi の自動検出（Windows はファイアウォールの許可のダイアログ）・USB（Apple Devices / usbmuxd）・映像の表示・ログイン時に起動・アンインストール。ストア版の StartupTask・ファイアウォールの規則・設定の置き場所・Apple Devices の検出。
 
 ### 6.2 署名と公証
 - Mac アプリの作り方は 2 つ（`desktop/scripts/build-app.mjs`。2026-12-03 から）:
@@ -709,6 +717,7 @@ JSON メッセージ:
 | 6.5 | ペアリングと暗号化 (4.1) | Wi-Fi の初回は 6 桁、2 回目から自動。有線で一度つないだ PC は 6 桁なしで Wi-Fi でもつながる。鍵の無い PC には何も送らない。削除するとつながらない。暗号化ありの Wi-Fi 録画で欠け・発熱の悪化がない。フェーズ 7 (複数の iPhone) より先 |
 | 6.6 | ズーム（3.1・4・9 章） | 1080p60・4K30・4K60 で録画しながらズームしても、ファイルが 1 つで欠けない。4K60 で 2 本指を縮めても 1× で止まる。長押し中にケーブルを抜くと止まる |
 | 6.7 | iPhone の Liquid Glass（7.1・8 章） | iOS 26 以降はガラス、17・18 は同じ並びの塗り。4K60 を 10 分録画しても、発熱の段階が 1.0.2 より早く上がらない。明るい映像の上で文字が読める |
+| 6.8 | Windows のストア版（6.1） | Actions で MSIX ができ、ランナーに入って 8080 が応答する。実機の Windows で、ストアから入れて起動・ログイン時に起動・Wi-Fi・USB が動く |
 
 ## 11. やらないこと（今は）
 

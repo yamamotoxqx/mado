@@ -133,6 +133,13 @@ window.CamCommon = (() => {
     return warn;
   }
 
+  // Apple Devices を入れるボタン (SPEC 6.1)。アプリの中では OS のストアを、ブラウザーではストアのページを開く
+  function appleDevicesLink(a, inApp) {
+    const url = window.MadoLinks.appleDevices;
+    a.href = inApp ? `/app/open-url?u=${encodeURIComponent(url)}` : url;
+    if (!inApp) { a.target = '_blank'; a.rel = 'noopener'; }
+  }
+
   async function copyText(input, toast) {
     try { await navigator.clipboard.writeText(input.value); toast(T('s.copied'), 'ok'); }
     catch {
@@ -143,5 +150,5 @@ window.CamCommon = (() => {
     }
   }
 
-  return { zoomLabel, zoomNext, camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText };
+  return { zoomLabel, zoomNext, camLabel, fmtBytes, fmtDuration, wsUrl, fillSelect, segment, resLabel, RES_LABEL, webcamLabel, autoRecMbps, autoLiveMbps, liveAllowed, liveState, liveNote, captureMode, liveCaptureMode, modeWarnings, copyText, appleDevicesLink };
 })();

@@ -21,7 +21,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
@@ -108,7 +108,7 @@ fn main() {
             app.set_menu(app_menu(&handle)?)?;
 
             // ログイン時の自動起動では窓を出さず、メニューバーにだけ置く
-            let autostarted = std::env::args().any(|a| a == AUTOSTART_ARG);
+            let autostarted = login_item::launched_at_login();
             create_window(&handle, !autostarted)?;
             if autostarted {
                 set_dock_visible(&handle, false);
@@ -370,7 +370,12 @@ fn handle_app_link(app: &AppHandle, url: &tauri::Url) -> bool {
         "/app/feedback" => open_feedback(&app),
         "/app/open-url" => {
             if let Some((_, u)) = url.query_pairs().find(|(k, _)| k == "u") {
-                if links::allowed(&u) {
+                if u == links::APPLE_DEVICES {
+                    // ストアのアプリで開く。開けなければストアのページをブラウザーで
+                    if app.opener().open_url(links::APPLE_DEVICES_STORE, None::<&str>).is_err() {
+                        let _ = app.opener().open_url(links::APPLE_DEVICES, None::<&str>);
+                    }
+                } else if links::allowed(&u) {
                     let _ = app.opener().open_url(u.to_string(), None::<&str>);
                 }
             }
@@ -404,7 +409,7 @@ fn open_settings(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let login = app.autolaunch().is_enabled().unwrap_or(false);
+    let login = login_item::enabled(app);
     #[allow(unused_mut)]
     let mut query = format!("&login={}", if login { 1 } else { 0 });
     // Mac のアプリで拡張が入っているときだけ「Mac のカメラ」の行を出す (&mac=1)。最後に分かった状態も渡しておく
@@ -412,6 +417,9 @@ fn open_settings(app: &AppHandle) {
     if vcam::bundled(app) {
         query.push_str(&format!("&mac=1&vcam={}", vcam::last_state()));
     }
+    // Windows のアプリだけ「USB で使う」の行を出す (SPEC 6.1)
+    #[cfg(target_os = "windows")]
+    query.push_str("&win=1");
     let Ok(url) = format!("{SETTINGS_URL}{query}").parse() else { return };
     let app_for_nav = app.clone();
     let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::External(url))
@@ -463,12 +471,10 @@ fn pick_rec_dir(app: &AppHandle) {
 
 /// ログイン時に起動 (メニューバーの項目と設定の窓で同じ設定)
 fn set_login(app: &AppHandle, on: bool) {
-    let al = app.autolaunch();
-    let r = if on { al.enable() } else { al.disable() };
-    if let Err(e) = r {
+    if let Err(e) = login_item::set(app, on) {
         app.state::<AppState>().log(&format!("[app] ログイン時に起動の切り替えに失敗: {e}"));
     }
-    let now = al.is_enabled().unwrap_or(false);
+    let now = login_item::enabled(app);
     // ロックを持ったまま set_checked (メインスレッドを待つ) を呼ばない
     let item = app.state::<AppState>().login_item.lock().unwrap().clone();
     if let Some(item) = item {
@@ -476,6 +482,95 @@ fn set_login(app: &AppHandle, on: bool) {
     }
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.eval(format!("window.MadoApp && window.MadoApp.set({{login: {now}}})"));
+    }
+}
+
+/// ログイン時に起動の実体。Mac は LaunchAgent、Linux は .desktop、Windows の .exe は Run キー (tauri-plugin-autostart)。
+/// Windows のストア版 (MSIX) では Run キーへの書き込みがパッケージの中に移されて効かないので、
+/// マニフェストの StartupTask (desktop/msix/AppxManifest.xml) を使う (SPEC 6.1)
+mod login_item {
+    use tauri::AppHandle;
+    use tauri_plugin_autostart::ManagerExt;
+
+    pub fn enabled(app: &AppHandle) -> bool {
+        #[cfg(target_os = "windows")]
+        if msix::packaged() {
+            return msix::enabled();
+        }
+        app.autolaunch().is_enabled().unwrap_or(false)
+    }
+
+    pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        if msix::packaged() {
+            return msix::set(on);
+        }
+        let al = app.autolaunch();
+        if on { al.enable() } else { al.disable() }.map_err(|e| e.to_string())
+    }
+
+    /// ログイン時の自動起動か (画面を出さない)
+    pub fn launched_at_login() -> bool {
+        #[cfg(target_os = "windows")]
+        if msix::packaged() {
+            return msix::launched_at_login();
+        }
+        std::env::args().any(|a| a == super::AUTOSTART_ARG)
+    }
+
+    #[cfg(target_os = "windows")]
+    mod msix {
+        use std::sync::OnceLock;
+        use windows::core::{Result, HSTRING};
+        use windows::ApplicationModel::Activation::ActivationKind;
+        use windows::ApplicationModel::{AppInstance, StartupTask, StartupTaskState};
+        use windows::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+        use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+
+        const TASK_ID: &str = "MadoStartup";
+
+        /// パッケージ (MSIX) の中で動いているか
+        pub fn packaged() -> bool {
+            static P: OnceLock<bool> = OnceLock::new();
+            *P.get_or_init(|| {
+                let mut len = 0u32;
+                unsafe { GetCurrentPackageFullName(&mut len, None) != APPMODEL_ERROR_NO_PACKAGE }
+            })
+        }
+
+        /// WinRT の結果を待つので、窓のスレッドの外で動かす
+        fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> std::result::Result<T, String> {
+            std::thread::spawn(f).join().map_err(|_| "スレッドが止まりました".to_string())?.map_err(|e| e.to_string())
+        }
+
+        fn is_on(s: StartupTaskState) -> bool {
+            s == StartupTaskState::Enabled || s == StartupTaskState::EnabledByPolicy
+        }
+
+        pub fn enabled() -> bool {
+            off_main(|| StartupTask::GetAsync(&HSTRING::from(TASK_ID))?.join()?.State()).map(is_on).unwrap_or(false)
+        }
+
+        pub fn set(on: bool) -> std::result::Result<(), String> {
+            let state = off_main(move || {
+                let task = StartupTask::GetAsync(&HSTRING::from(TASK_ID))?.join()?;
+                if on {
+                    task.RequestEnableAsync()?.join()
+                } else {
+                    task.Disable()?;
+                    task.State()
+                }
+            })?;
+            // Windows の設定で切ってあると、アプリからはオンにできない
+            if on && !is_on(state) {
+                return Err(format!("Windows の「スタートアップ」の設定で切られています ({state:?})"));
+            }
+            Ok(())
+        }
+
+        pub fn launched_at_login() -> bool {
+            off_main(|| AppInstance::GetActivatedEventArgs()?.Kind()).map(|k| k == ActivationKind::StartupTask).unwrap_or(false)
+        }
     }
 }
 
@@ -639,7 +734,7 @@ impl TrayMenu {
         let open = MenuItem::with_id(app, "open", tr("open"), true, None::<&str>)?;
         let settings = MenuItem::with_id(app, "settings", tr("settings"), true, None::<&str>)?;
         let browser = MenuItem::with_id(app, "browser", tr("browser"), true, None::<&str>)?;
-        let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+        let autostart_on = login_item::enabled(app);
         let login = CheckMenuItem::with_id(app, "login", tr("login"), true, autostart_on, None::<&str>)?;
         let quit = MenuItem::with_id(app, "quit", tr("quit"), true, None::<&str>)?;
         let sep1 = PredefinedMenuItem::separator(app)?;
@@ -686,7 +781,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = app.opener().open_url(VIEWER_URL, None::<&str>);
             }
             "login" => {
-                let want = !app.autolaunch().is_enabled().unwrap_or(false);
+                let want = !login_item::enabled(app);
                 set_login(app, want);
             }
             "quit" => request_quit(app),
@@ -702,6 +797,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         let mut title = String::new();
         let mut focus_seq: Option<u64> = None;
         let mut shown = TrayShown::default();
+        let mut tip = String::from("Mado");
         loop {
             let v = api(&app, "GET", "/api/app/status");
             // 言語 (設定の窓で変えたら、メニューを作り直す)
@@ -724,6 +820,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             let (new_look, new_title) = tray_look(&app, v.as_ref());
             if let Some(tray) = app.tray_by_id("mado") {
+                // Apple Devices が無いことは、窓を出さずに起動したときもツールチップで分かるようにする (Windows)
+                let warn = t(&app, "no_apple_devices");
+                let new_tip = if s == warn { format!("Mado: {warn}") } else { "Mado".to_string() };
+                if new_tip != tip {
+                    let _ = tray.set_tooltip(Some(&new_tip));
+                    tip = new_tip;
+                }
                 if new_look != look {
                     let name = match new_look {
                         TrayLook::Waiting => "未接続 (薄いマーク)",
@@ -863,6 +966,8 @@ fn status_lines(app: &AppHandle, v: Option<&serde_json::Value>) -> (String, Stri
         }
     } else if connected {
         t(app, "idle").into()
+    } else if v["usbHelpKey"].as_str() == Some("usb.noAppleDevices") {
+        t(app, "no_apple_devices").into()
     } else {
         t(app, "waiting").into()
     };
@@ -1136,6 +1241,7 @@ mod i18n {
         ("fullscreen", "フルスクリーン", "Enter Full Screen"),
         ("close", "閉じる", "Close"),
         ("waiting", "iPhone を待っています", "Waiting for iPhone"),
+        ("no_apple_devices", "Apple Devices が入っていません", "Apple Devices isn't installed"),
         ("starting", "サーバーを起動しています", "Starting server…"),
         ("recording", "録画中", "REC"),
         ("idle", "待機中", "Ready"),
@@ -1242,6 +1348,9 @@ mod links {
     pub const PRIVACY: &str = "https://mado.yam.im/#privacy";
     pub const GITHUB: &str = "https://github.com/yamamotoxqx/mado";
     pub const LICENSE: &str = "https://github.com/yamamotoxqx/mado/blob/main/LICENSE";
+    /// Windows で USB に要る Apple Devices (SPEC 6.1)
+    pub const APPLE_DEVICES: &str = "https://apps.microsoft.com/detail/9np83lwlpz9k";
+    pub const APPLE_DEVICES_STORE: &str = "ms-windows-store://pdp/?ProductId=9NP83LWLPZ9K";
     /// リポジトリを公開するまでは false (GitHub のリンクを出さない)
     pub const REPO_PUBLIC: bool = true;
     /// Google フォームの「事前入力した URL」の ID。空のあいだは「フィードバックを送る」を出さない

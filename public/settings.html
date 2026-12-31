@@ -79,6 +79,11 @@
     <b class="small" data-t="s.login">ログイン時に起動</b>
     <button class="switch" id="loginSw" role="switch" aria-checked="false" data-t-aria="s.login"><i></i></button>
   </div>
+  <!-- Windows のアプリだけ (SPEC 6.1) -->
+  <div class="row toggle-row hidden" id="usbRow">
+    <div><b class="small" data-t="s.usb">USB で使う</b><p class="note tight" id="usbState"></p></div>
+    <a class="btn hidden" id="usbStore" data-t="usb.openStore">Microsoft Store で開く</a>
+  </div>
   <label class="lbl" data-t="s.lang">言語</label>
   <div class="seg wide" id="langSeg"></div>
   <!-- Mac のアプリだけ (&mac=1)。Mac のカメラ = Camera Extension (SPEC 6.3) -->

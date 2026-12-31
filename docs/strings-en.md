@@ -145,6 +145,8 @@
 | `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
 | `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
 | `pair.cancel` | キャンセル | Cancel |
+| `s.usb` | USB で使う | Use USB |
+| `s.usbReady` | 使えます | Ready |
 | `s.saved` | 保存した iPhone | Saved iPhones |
 | `s.savedNone` | まだありません | None yet |
 | `s.savedNow` | 接続中 · {via} | Connected · {via} |
@@ -164,7 +166,8 @@
 | `wifi.notMado` | Mado クライアント以外が応答しました | Something other than Mado Client responded |
 | `wifi.other` | {e} | {e} |
 | `usb.helpMac` | Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください | Can't connect to the Mac's USB service (usbmuxd). Restart your Mac. |
-| `usb.helpWin` | Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください | Install the "Apple Devices" app from the Microsoft Store (or iTunes). |
+| `usb.noAppleDevices` | Apple Devices が入っていません | Apple Devices isn't installed |
+| `usb.openStore` | Microsoft Store で開く | Open in Microsoft Store |
 | `usb.helpLinux` | sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください | Install usbmuxd, e.g. sudo apt install usbmuxd (Debian / Ubuntu) or sudo dnf install usbmuxd (Fedora). |
 | `err.iphone` | iPhone: {err} | iPhone: {err} |
 | `about.tagline` | iPhone を PC の録画機と Web カメラに | Turn your iPhone into a recorder and webcam for your computer |
@@ -198,6 +201,7 @@
 | `fullscreen` | フルスクリーン | Enter Full Screen |
 | `close` | 閉じる | Close |
 | `waiting` | iPhone を待っています | Waiting for iPhone |
+| `no_apple_devices` | Apple Devices が入っていません | Apple Devices isn't installed |
 | `starting` | サーバーを起動しています | Starting server… |
 | `recording` | 録画中 | REC |
 | `idle` | 待機中 | Ready |

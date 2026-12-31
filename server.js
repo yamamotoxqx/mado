@@ -503,6 +503,7 @@ function appStatus() {
     connected: native.connected, device: i.device, model: i.model || null, transport: i.transport,
     recording: !!rec || writing, startedAt: rec ? rec.startedAt || null : null, focusSeq: appFocusSeq,
     lang: appLang(), langSetting: LANG_SETTING,
+    usbHelpKey: i.usb.helpKey || null,
     vcam: { active: vcamActive() },
   };
 }
@@ -787,11 +788,13 @@ function parseNativeTarget(s) {
 }
 
 // usbmuxd が無いとき (つながらないとき) の案内 (OS ごと)。ビューアーは usb.helpKey で訳す
-function usbHelpKey() { return process.platform === 'darwin' ? 'usb.helpMac' : process.platform === 'win32' ? 'usb.helpWin' : 'usb.helpLinux'; }
+// Windows は画面が「Apple Devices が入っていません」とストアのボタンを出す (SPEC 6.1)
+const USB_PLATFORM = process.env.MADO_TEST_PLATFORM || process.platform;   // テストで Windows の案内を確かめるため
+function usbHelpKey() { return USB_PLATFORM === 'darwin' ? 'usb.helpMac' : USB_PLATFORM === 'win32' ? 'usb.noAppleDevices' : 'usb.helpLinux'; }
 function usbHelp() {
-  switch (process.platform) {
+  switch (USB_PLATFORM) {
     case 'darwin': return 'Mac の USB の仕組み (usbmuxd) に接続できません。Mac を再起動してください';
-    case 'win32': return 'Microsoft Store の「Apple Devices」アプリ (または iTunes) を入れてください';
+    case 'win32': return 'Apple Devices が入っていません (Microsoft Store から入れられます)';
     default: return 'sudo apt install usbmuxd (Debian / Ubuntu)、sudo dnf install usbmuxd (Fedora) などで入れてください';
   }
 }

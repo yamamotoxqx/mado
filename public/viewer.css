@@ -2,7 +2,7 @@
 :root {
   --bg: #eeecea; --surface: #fbfaf8; --surface-2: #e4e3e0; --surface-3: #d7d5d2;
   --ink: #201f1e; --muted: #646361; --accent: #2e2e2e; --on-accent: #ffffff;
-  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef;
+  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef; --warn: #855800; --warn-line: #dfae3b;
   --r14: 14px; --r18: 18px; --r28: 28px;
   --font: "LINE Seed JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif;
   --font-head: "Zen Maru Gothic", var(--font);
@@ -13,7 +13,7 @@
   :root {
     --bg: #171717; --surface: #222121; --surface-2: #2a2a29; --surface-3: #343433;
     --ink: #e8e8e7; --muted: #939290; --accent: #d7d7d7; --on-accent: #171717;
-    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34;
+    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34; --warn: #f0c56a; --warn-line: #a57d28;
     color-scheme: dark;
   }
 }
@@ -92,6 +92,10 @@ a { color: inherit; }
 #ipState.err { color: var(--danger); }
 /* 本当に使えないときだけグレーアウト */
 .way.off { opacity: .45; }
+.way.attn { box-shadow: inset 0 0 0 2px var(--warn-line); }
+.way.attn span { color: var(--warn); }
+.way p:empty { display: none; }
+.way .btn.dark { margin-top: 12px; background: var(--accent); color: var(--on-accent); font-size: 14px; text-decoration: none; }
 .way .grow { flex: 1; min-width: 0; }
 .ipform { display: flex; gap: 10px; margin-top: 14px; }
 .ipform input { flex: 1; min-width: 0; height: 58px; padding: 0 16px; border-radius: var(--r14); border: 2px solid var(--surface-3); background: var(--surface); font-family: var(--font-num); font-size: 17px; }

@@ -142,9 +142,9 @@ function detach(id) { for (const l of listeners) l.write(packet(0, { MessageType
 
 // ---------------------------------------------------------------- サーバーとビューアー
 let server = null;
-function startServer() {
+function startServer(extra = {}) {
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, MDNS: '0', NATIVE_CAMERA: '', NATIVE_USB: '', USBMUXD_SOCKET_ADDRESS: `UNIX:${SOCK}`, REC_DIR: path.join(WORK, 'rec'), DATA_DIR: path.join(WORK, 'data'), HTTP_PORT: String(HTTP_PORT) },
+    env: { ...process.env, MDNS: '0', NATIVE_CAMERA: '', NATIVE_USB: '', USBMUXD_SOCKET_ADDRESS: `UNIX:${SOCK}`, REC_DIR: path.join(WORK, 'rec'), DATA_DIR: path.join(WORK, 'data'), HTTP_PORT: String(HTTP_PORT), ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', d => process.env.VERBOSE && process.stdout.write('[server] ' + d));
@@ -203,7 +203,20 @@ async function until(pred, ms = 8000) {
   ok(await until(n => n.connected && n.transport === 'usb' && !n.usb.missing, 10000), 'usbmuxd が戻ると再検出して USB でつながる');
 
   v.close();
-  await new Promise(r => { server.once('exit', r); server.kill('SIGINT'); setTimeout(() => server.kill('SIGINT'), 100); });
+  const stopServer = () => new Promise(r => { server.once('exit', r); server.kill('SIGINT'); setTimeout(() => server.kill('SIGINT'), 100); });
+  await stopServer();
+
+  console.log('\n[5] Windows で Apple Devices が無い → 入れると再起動なしでつながる');
+  await stopMux();
+  try { fs.unlinkSync(SOCK); } catch { /* なし */ }
+  last = null;
+  startServer({ MADO_TEST_PLATFORM: 'win32' });
+  const w = await viewer();
+  ok(await until(n => n.usb.missing && n.usb.helpKey === 'usb.noAppleDevices', 8000), `画面が案内を選べる (helpKey=${last && last.usb.helpKey})`);
+  await startMux();
+  ok(await until(n => n.connected && n.transport === 'usb' && !n.usb.missing && !n.usb.helpKey, 10000), '入ると案内が消えて USB でつながる');
+  w.close();
+  await stopServer();
   await stopMux(); wss.close();
   fs.rmSync(WORK, { recursive: true, force: true });
   console.log(failures ? `\n✗ ${failures} 件失敗` : '\n✓ すべて成功');
