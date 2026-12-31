@@ -668,7 +668,7 @@ function renderFiles() {
   for (const r of S.files.slice(0, 30)) {
     const d = document.createElement('div');
     d.className = 'item';
-    const url = '/recordings/' + encodeURIComponent(r.name);
+    const url = '/recordings/' + r.name.split('/').map(encodeURIComponent).join('/');
     const when = new Date(r.mtime);
     const meta = [C.fmtBytes(r.size), when.toLocaleString(T.lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })];
     if (r.active) meta.push(T('rec.writing'));

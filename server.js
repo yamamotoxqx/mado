@@ -327,23 +327,43 @@ async function jsonMeta(file) {
   return meta;
 }
 
+const TAKE_DIR = /^\d{8}-\d{6}(_\d+)?$/;   // 2 台以上で録画した 1 回ごとのフォルダ (SPEC 14.3)
+/** 録画の名前 (「a.mp4」か「<フォルダ>/a.mp4」) → 保存先の中のパス。外へ出るもの・ほかのフォルダは null */
+function recPath(name) {
+  const seg = String(name || '').split('/');
+  if (seg.length > 2 || seg.some(x => !x || x.startsWith('.') || /[\\\0]/.test(x)) || (seg.length === 2 && !TAKE_DIR.test(seg[0]))) return null;
+  const file = path.resolve(REC_DIR, ...seg);
+  if (path.dirname(file) !== path.resolve(REC_DIR, ...seg.slice(0, -1))) return null;
+  try {   // リンクで外へ出るものも断る
+    const dir = fs.realpathSync(path.dirname(file)), root = fs.realpathSync(REC_DIR);
+    if (dir !== path.join(root, ...seg.slice(0, -1))) return null;
+    if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() && path.dirname(fs.realpathSync(file)) !== dir) return null;
+  } catch { return null; }
+  return file;
+}
+
 async function listRecordings() {
-  const names = await fsp.readdir(REC_DIR).catch(() => []);
-  const set = new Set(names);
   const items = [];
-  for (const name of names) {
-    if (name.startsWith('.') || name.includes('.remux-tmp') || name.endsWith('.json')) continue;
-    const file = path.join(REC_DIR, name);
-    const st = await fsp.stat(file).catch(() => null);
-    if (!st || !st.isFile()) continue;
-    const active = [...recordings.values()].some(r => r.fileName === name && !r.closed);
-    const base = name.replace(/\.[^.]+$/, '');
-    const json = set.has(base + '.json') ? base + '.json' : null;
-    const jm = json ? await jsonMeta(path.join(REC_DIR, json)) : {};
-    let duration = active ? null : await mp4Duration(file, st.mtimeMs);
-    if (duration === null && !active && jm.duration) duration = jm.duration;
-    items.push({ name, size: st.size, mtime: st.mtimeMs, active, json, duration, previousFile: jm.previousFile || null, gapSeconds: jm.gapSeconds ?? null });
-  }
+  const scan = async (dir, prefix) => {
+    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const set = new Set(entries.map(e => e.name));
+    for (const e of entries) {
+      if (e.isDirectory()) { if (!prefix && TAKE_DIR.test(e.name)) await scan(path.join(dir, e.name), e.name + '/'); continue; }
+      const n = e.name;
+      if (n.startsWith('.') || n.includes('.remux-tmp') || n.endsWith('.json')) continue;
+      const file = path.join(dir, n), name = prefix + n;
+      const st = await fsp.stat(file).catch(() => null);
+      if (!st || !st.isFile()) continue;
+      const active = [...recordings.values()].some(r => r.fileName === name && !r.closed);
+      const base = n.replace(/\.[^.]+$/, '');
+      const json = set.has(base + '.json') ? prefix + base + '.json' : null;
+      const jm = json ? await jsonMeta(path.join(dir, base + '.json')) : {};
+      let duration = active ? null : await mp4Duration(file, st.mtimeMs);
+      if (duration === null && !active && jm.duration) duration = jm.duration;
+      items.push({ name, size: st.size, mtime: st.mtimeMs, active, json, duration, previousFile: jm.previousFile ? prefix + jm.previousFile : null, gapSeconds: jm.gapSeconds ?? null });
+    }
+  };
+  await scan(REC_DIR, '');
   items.sort((a, b) => b.mtime - a.mtime);
   return items;
 }
@@ -537,15 +557,16 @@ async function handleHttp(req, res) {
   // 保存先をファイルマネージャーで開く (この PC から開いたビューアーだけ)
   if (p === '/api/open-folder' && req.method === 'POST') {
     if (!isLoopback(req)) return send(res, 403, 'この PC からだけ使えます');
-    openInFileManager(REC_DIR, false);
+    // body: {name} なら、その録画の入っているフォルダ
+    const body = await readBody(req), file = body && body.name ? recPath(body.name) : null;
+    openInFileManager(file && fs.existsSync(path.dirname(file)) ? path.dirname(file) : REC_DIR, false);
     return sendJson(res, { ok: true });
   }
   // 録画ファイルを選んだ状態でファイルマネージャーを開く (この PC から開いたビューアーだけ)。body: {name}
   if (p === '/api/reveal' && req.method === 'POST') {
     if (!isLoopback(req)) return send(res, 403, 'この PC からだけ使えます');
     const body = await readBody(req);
-    const name = body && typeof body.name === 'string' ? path.basename(body.name) : '';
-    const file = name && path.join(REC_DIR, name);
+    const file = body && typeof body.name === 'string' ? recPath(body.name) : null;
     if (!file || !fs.existsSync(file)) return send(res, 404, 'ファイルがありません');
     openInFileManager(file, true);
     return sendJson(res, { ok: true });
@@ -573,9 +594,11 @@ async function handleHttp(req, res) {
   }
   if (p === '/api/recordings') return sendJson(res, await listRecordings().catch(() => []));
   if (p.startsWith('/recordings/')) {
-    const name = path.basename(p.slice('/recordings/'.length));
+    const file = recPath(p.slice('/recordings/'.length));
+    if (!file) return send(res, 404, 'Not found');
+    const name = path.basename(file);
     const disp = url.searchParams.has('download') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` } : {};
-    return serveFile(req, res, path.join(REC_DIR, name), disp);
+    return serveFile(req, res, file, disp);
   }
 
   const rel = ROUTES[p] || p.replace(/^\/+/, '');
@@ -789,13 +812,10 @@ wssMain.on('connection', (ws, req) => {
         break;
       }
       case 'record': { // ビューアー → iPhone アプリ
-        const action = msg.action === 'stop' ? 'stop' : 'start';
-        // 録画中に切れた: PC に届いた分でファイルを閉じる (あとから届いた残りは前のファイルにつなぐ。SPEC 5「録画の保存」)
-        const lost = action === 'stop' && hub.phones.filter(p => !p.connected && p.stopWhileLost()).length;
-        const on = hub.phones.filter(p => p.connected);
-        if (!on.length && lost) break;
-        if (!on.length) return sendTo(ws, { type: 'error', key: 'err.notConnected', message: 'iPhone がつながっていません' });
-        for (const p of on) p.send({ type: 'record', action });
+        if (msg.action !== 'start' && msg.action !== 'stop') return;
+        const one = msg.phone !== undefined ? hub.byId(msg.phone) : undefined;   // 「録画に加える」
+        const err = one === null ? 'none' : hub.record(msg.action, one);
+        if (err === 'none') sendTo(ws, { type: 'error', key: 'err.notConnected', message: 'iPhone がつながっていません' });
         break;
       }
       case 'zoom': { // SPEC 4
@@ -851,16 +871,85 @@ function stamp(d = new Date()) {
   const z = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
 }
-function uniqueName(base, ext) {
+function uniqueName(base, ext, dir = '') {
   let name = `${base}.${ext}`; let i = 2;
-  while (fs.existsSync(path.join(REC_DIR, name))) name = `${base}_${i++}.${ext}`;
-  return name;
+  while (fs.existsSync(path.join(REC_DIR, dir, name))) name = `${base}_${i++}.${ext}`;
+  return dir ? `${dir}/${name}` : name;
 }
+/** iPhone の名前をファイル名に使える形にする (Windows でも)。40 文字まで */
+function fileSafe(name) {
+  const trim = v => v.replace(/^[\s.]+|[\s.]+$/g, '');
+  const n = trim([...trim(String(name || '').normalize('NFC').replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_'))].slice(0, 40).join('')) || 'iPhone';
+  return /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i.test(n) ? `_${n}` : n;
+}
+
+// ---------------------------------------------------------------- テイク (録画ボタン 1 回分。SPEC 14.2・14.3)
+const TAKES_FILE = path.join(DATA_DIR, 'takes.json');
+const TAKES_KEEP = 50;
+const START_ONCE_MS = 1000;       // ほぼ同時に押された開始は 1 回と数える
+const START_CHECK_MS = 5000;      // 始められなかった iPhone を知らせるまで
+const takes = {
+  map: null,   // id -> {id, startedAt, stamp, count, folder, names: {<iPhone の ID>: 名前}, recs: {<iPhone の ID>/<recId>: 1}}
+  load() {
+    if (this.map) return this.map;
+    this.map = new Map();
+    try { for (const t of JSON.parse(fs.readFileSync(TAKES_FILE, 'utf8'))) if (t && t.id && t.names && t.recs) this.map.set(t.id, t); } catch { /* まだ無い */ }
+    return this.map;
+  },
+  save() {
+    const list = [...this.load().values()].slice(-TAKES_KEEP);
+    this.map = new Map(list.map(t => [t.id, t]));
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(TAKES_FILE + '.tmp', JSON.stringify(list));
+      fs.renameSync(TAKES_FILE + '.tmp', TAKES_FILE);
+    } catch (e) { console.warn('録画のまとまりを保存できません', e.message); }
+  },
+  create(members, count, stampText) {
+    const now = Date.now();
+    const t = { id: crypto.randomUUID(), startedAt: now, stamp: stampText || stamp(new Date(now)), count, folder: null, names: {}, recs: {} };
+    this.load().set(t.id, t);
+    for (const p of members) this.nameOf(t, p);
+    this.save();
+    return t;
+  },
+  /** このテイクでの iPhone の名前。同じ名前は _2。録画中に変えてもそのまま */
+  nameOf(t, p) {
+    if (!t.names[p.id]) {
+      const base = fileSafe(p.name()), used = new Set(Object.values(t.names).map(n => n.toLowerCase()));
+      let n = base, i = 2;
+      while (used.has(n.toLowerCase())) n = `${base}_${i++}`;
+      t.names[p.id] = n;
+    }
+    return t.names[p.id];
+  },
+  /** この録画のテイク。iPhone が返してきた ID か、前に覚えたもの。無ければ、始めたばかりのテイクのメンバーなら同じと見る */
+  find(p, recId, info) {
+    const all = this.load(), key = `${p.id}/${recId}`;
+    const known = [...all.values()].find(t => t.recs[key]);
+    if (known) return known;
+    const id = info && info.take && info.take.id, cur = hub.take;
+    const t = (id && all.get(id)) || (cur && cur.names[p.id] && Date.now() - cur.startedAt < 15e3 && !Object.keys(cur.recs).some(k => k.startsWith(p.id + '/')) ? cur : null);
+    if (t) { t.recs[key] = 1; this.nameOf(t, p); this.save(); }
+    return t;
+  },
+  /** 保存するフォルダと名前。1 台で始めた録画の 1 台目は null (今までと同じ) */
+  place(t, p) {
+    if (t.count < 2) return Object.keys(t.names)[0] === p.id ? null : { dir: '', stamp: t.stamp, name: this.nameOf(t, p) };
+    if (!t.folder) {
+      let f = t.stamp, i = 2;
+      while (fs.existsSync(path.join(REC_DIR, f))) f = `${t.stamp}_${i++}`;
+      t.folder = f; this.save();
+    }
+    fs.mkdirSync(path.join(REC_DIR, t.folder), { recursive: true });
+    return { dir: t.folder, stamp: '', name: this.nameOf(t, p) };
+  },
+};
 
 // resume = {filePath, size} のときは、そのファイルを size に切り詰めて後ろに足す (サーバー再起動をまたいだ続き。下の resume)
 function createRecording(recId, meta = {}, resume = null) {
   if (resume) {
-    const fileName = path.basename(resume.filePath);
+    const fileName = path.relative(REC_DIR, resume.filePath).split(path.sep).join('/');
     cancelRemuxLater(resume.filePath);
     const rec = {
       recId, fileName, filePath: resume.filePath, meta, nextSeq: 0, bytes: resume.size, closed: false, orphanTimer: null,
@@ -873,12 +962,13 @@ function createRecording(recId, meta = {}, resume = null) {
   }
   const ext = ['mp4', 'mov'].includes(meta.ext) ? meta.ext : 'mp4';
   // 同じ録画の 2 つめ以降の part は、1 本目と同じ時刻で始めて末尾に -2, -3 … (前の録画の続きと分かるように。SPEC 5)
-  const parts = [meta.baseStamp || stamp(meta.startedAt ? new Date(meta.startedAt) : new Date())];
+  const at = meta.place;
+  const parts = at ? [at.stamp, at.name] : [meta.baseStamp || stamp(meta.startedAt ? new Date(meta.startedAt) : new Date())];
   if (meta.width && meta.height) parts.push(`${meta.width | 0}x${meta.height | 0}`);
   if (meta.fps) parts.push(`${Math.round(meta.fps)}fps`);
   if (meta.segment && meta.segment > 1) parts[parts.length - 1] += `-${meta.segment | 0}`;
   if (meta.label) parts.push(safePart(meta.label, 24));
-  const fileName = uniqueName(parts.filter(Boolean).join('_'), ext);
+  const fileName = uniqueName(parts.filter(Boolean).join('_'), ext, at ? at.dir : '');
   const filePath = path.join(REC_DIR, fileName);
   const rec = {
     recId, fileName, filePath, meta, nextSeq: 0, bytes: 0, closed: false, orphanTimer: null,
@@ -1058,7 +1148,7 @@ function scheduleLogWrite(rec) {
 function writeLog(rec, final = false) {
   if (!rec.log) return;
   clearTimeout(rec.logTimer); rec.logTimer = null;
-  rec.log.file = rec.fileName;
+  rec.log.file = path.basename(rec.fileName);
   rec.log.updatedAt = new Date().toISOString();
   if (final) { rec.log.complete = true; rec.log.closedAt = rec.log.updatedAt; }
   try { fs.writeFileSync(rec.jsonPath, JSON.stringify(rec.log, null, 1)); } catch (e) { console.warn('記録の保存に失敗', e.message); }
@@ -1118,7 +1208,7 @@ const resume = {
     const e = this.load()[key];
     if (!e || e.ended) return null;
     if (e.initHash !== initHash) return { reason: '初期化部分 (ftyp/moov) が前と違う (画質・向きなど)' };
-    if (path.dirname(e.file) !== REC_DIR) return { reason: '保存先が変わった' };
+    if (recPath(path.relative(REC_DIR, e.file).split(path.sep).join('/')) !== path.resolve(e.file)) return { reason: '保存先が変わった' };
     let st; try { st = fs.statSync(e.file); } catch { return { reason: '前のファイルが無い' }; }
     if (st.size < e.size) return { reason: `前のファイルが短い (${st.size} < ${e.size})` };
     if ([...recordings.values()].some(r => r.filePath === e.file && !r.done)) return { reason: '前のファイルをまだ書いている・整えている' };
@@ -1467,11 +1557,13 @@ class Phone {
     const was = this.connected;
     if (was) {
       this.owed = !!(this.status && (this.status.recording || this.status.pendingBytes > 0));
+      this.lostRec = this.status && this.status.recording ? this.status.recording.recId : null;
       this.lostAt = this.wifiSince = Date.now();
       if (!this.extra) hub.epoch++;
     }
     this.connected = false; this.route = null; this.extra = false;
     clearInterval(this.pingTimer); this.pingTimer = null;
+    clearInterval(this.clockTimer);
     this.closePreview();
     this.status = null;
     // つながり直した iPhone の映像は、ビューアー・Mac のカメラともキーフレームから渡す (前の映像の続きは使えない)
@@ -1570,7 +1662,8 @@ class Phone {
   // iPhone がまだ録画していたら、つながり直したときに止める (pendingStop)。閉じるものが無ければ false
   stopWhileLost() {
     const open = [...this.parts.values()].filter(r => !r.closed);
-    if (!open.length) return false;
+    if (this.owed && this.lostRec) this.pendingStop.add(this.lostRec);
+    if (!open.length) return !!(this.owed && this.lostRec);
     for (const rec of open) {
       this.pendingStop.add(rec.native.recId);
       if (rec.log) logEvents(rec, [{ type: 'stopped', by: 'pc', connected: false, at: Date.now() }]);
@@ -1615,6 +1708,7 @@ class Phone {
   /** 接続を別の Phone に渡したあとの片付け */
   onMerged() {
     clearInterval(this.pingTimer); this.pingTimer = null;
+    clearInterval(this.clockTimer);
     this.closePreview();
     this.connected = false; this.route = null; this.extra = false; this.udid = null; this.wifiTarget = null; this.joined = 0;
     for (const c of clients.values()) c.live.delete(this);
@@ -1631,6 +1725,7 @@ class Phone {
         const f = hub.found.find(d => d.id === msg.id);
         this.touch(msg.device || (f && f.name) || '');
         initPhoneConfig(this);
+        this.syncClock();
         this.sendConfig();
         this.sendPreviewEnabled();
         broadcastState();
@@ -1695,6 +1790,11 @@ class Phone {
         broadcastState();
         break;
       case 'rec-end': this.onRecEnd(msg); break;
+      case 'record-request': // iPhone の録画ボタン (2 台以上のとき)。全台へ配る
+        if (msg.by === 'user' && (msg.action === 'start' || msg.action === 'stop')) hub.record(msg.action);
+        break;
+      case 'record-failed': this.startFailed(typeof msg.reason === 'string' ? msg.reason : ''); break;
+      case 'clock': this.onClock(msg); break;
       case 'log': console.log('[iPhone]', String(msg.message).slice(0, 500)); break;
     }
   }
@@ -1723,6 +1823,32 @@ class Phone {
       c.live.add(this);
       c.ws.send(c.multi ? tagged || (tagged = pack({ ...h, phone: this.id })) : plain || (plain = pack(h)), { binary: true });
     }
+  }
+
+  /** 全台で始めたのに、この 1 台は始められなかった */
+  startFailed(reason) {
+    if (this.recFail || hub.phones.filter(p => p.connected).length < 2) return;
+    this.recFail = reason || 'unknown';
+    const why = reason === 'storage' ? 'err.recStartFull' : 'err.recStart';
+    broadcastViewers({ type: 'error', key: why, vars: { name: this.name() }, message: `「${this.name()}」は録画を始められませんでした${reason === 'storage' ? '。iPhone の空き容量が足りません' : ''}` });
+  }
+
+  /** 時計合わせ: 往復が一番速かった回を使う。つながった直後と、そのあと 30 秒ごと。offset = iPhone の時計 - PC の時計 (ミリ秒) */
+  syncClock() {
+    clearInterval(this.clockTimer);
+    if (!this.isMulti()) return;
+    const round = () => {
+      this.clockNew = null;
+      for (let i = 0; i < CLOCK_TRIES; i++) setTimeout(() => this.send({ type: 'clock', t: Date.now() }), i * 60);
+    };
+    round();
+    this.clockTimer = setInterval(round, CLOCK_EVERY_MS);
+  }
+  onClock(msg) {
+    const now = Date.now(), rtt = now - msg.t;
+    if (!Number.isFinite(msg.t) || !Number.isFinite(msg.at) || rtt < 0 || rtt > 5000) return;
+    if (this.clockNew && this.clockNew.rtt <= rtt) return;
+    this.clock = this.clockNew = { rtt, offset: Math.round(msg.at - (msg.t + now) / 2) };
   }
 
   onBinary(buf) {
@@ -1779,13 +1905,17 @@ class Phone {
     const startedAt = partStart(info);
     const prevEnd = prev ? partEnd(prev) : null;
     const gapSeconds = startedAt && prevEnd ? Math.max(0, Math.round((startedAt - prevEnd) / 100) / 10) : null;
+    const take = takes.find(this, h.recId, info);
     const meta = {
+      place: take && !join ? takes.place(take, this) : null,
       ext: 'mp4', width: h.width, height: h.height, fps: h.fps, segment: part,
       label: continued && !join ? 'cont' : '', mimeType: h.mime || 'video/mp4',
       baseStamp: part > 1 ? (prev && (/^\d{8}-\d{6}/.exec(prev.fileName) || [])[0]) || (/^(\d{8}-\d{6})/.exec(h.recId) || [])[1] : undefined,
     };
     rec = createRecording(`native-${++hub.counter}-${key}`, meta, join);
     rec.order = hub.counter;
+    // 1 台で始めた録画: あとから加わる iPhone のファイルを、同じ開始時刻の名前にする
+    if (take && take.count < 2 && !meta.place) { const m = /^\d{8}-\d{6}/.exec(rec.fileName); if (m && m[0] !== take.stamp) { take.stamp = m[0]; takes.save(); } }
     rec.native = { recId: h.recId, part };
     if (part > 1 && !join) console.log(`  前のファイル: ${prev ? prev.fileName : '(不明)'}  抜けた時間: ${gapSeconds === null ? '不明' : `${gapSeconds} 秒`}`);
     rec.nextSeq = join ? join.nextSeq : null; // 最初に来た seq から受け付ける (つなぐときは前のファイルの続きから。それより前は重複)
@@ -1810,11 +1940,16 @@ class Phone {
       rec.log.resumed = [...(Array.isArray(rec.log.resumed) ? rec.log.resumed : []), new Date().toISOString()];
       rec.log.events.push({ type: 'connection', state: 'resumed', by: 'pc', at: Date.now() });
     } else rec.log = {
-      app: 'Mado', format: 1, file: rec.fileName, recId: h.recId, part, continued, recovered: !!h.recovered,
+      app: 'Mado', format: 1, file: path.basename(rec.fileName), recId: h.recId, part, continued, recovered: !!h.recovered,
       device: info && info.model || hello.device || hello.model || null, version: info && info.version || hello.version || null,
       info: info || { width: h.width, height: h.height, fps: h.fps }, receivedAt: new Date().toISOString(),
       // 2 つめ以降の part: 前のファイルと、そのあいだの撮れていない時間 (秒。iPhone の時刻から。分からなければ null)
-      ...(part > 1 ? { previousFile: prev ? prev.fileName : null, gapSeconds } : {}),
+      ...(part > 1 ? { previousFile: prev ? path.basename(prev.fileName) : null, gapSeconds } : {}),
+      ...(take && (take.count > 1 || meta.place) ? { take: {
+        id: take.id, count: take.count, phone: this.id, clockOffsetMs: this.clock ? this.clock.offset : null, rttMs: this.clock ? this.clock.rtt : null,
+        // PC の時計にそろえた、最初の映像の時刻
+        startedAtPc: startedAt && this.clock ? Math.round(startedAt - this.clock.offset) : null,
+      } } : {}),
       note: 't はこのファイルの先頭からの秒数、at は iPhone の時刻 (ミリ秒)。by:"pc" の項目は PC 側で記録したもの (t なし)',
       events: [],
     };
@@ -1905,6 +2040,7 @@ class Phone {
   }
 }
 
+const CLOCK_TRIES = 5, CLOCK_EVERY_MS = 30e3;
 const MAX_PHONES = 4;             // 同時につなぐ iPhone (SPEC 14.1)
 const LOST_SHOW_MS = 60e3;        // 切れた iPhone (録画も未送信も無い) を画面に残す時間
 const WEBCAM_WAIT_MS = 5000;      // 起動してすぐは、前に映していた iPhone がつながるのを待つ
@@ -1964,6 +2100,37 @@ const hub = {
   anyRecording() { return this.phones.some(p => p.isRecording()); },
   /** この iPhone のほかに 4 台つながっているか (切れていても録画・未送信が残っている iPhone は数える) */
   full(p) { return this.phones.filter(q => q !== p && !q.extra && (q.connected || (q.joined && q.busy()))).length >= MAX_PHONES; },
+  take: null,         // 今 (最後) のテイク
+  /** 録画の開始・停止。one が無ければつながっている全台に、返事を待たずに同時に送る。相手がいなければ 'none' */
+  record(action, one) {
+    const on = this.phones.filter(p => p.connected && !p.extra && (!one || p === one));
+    if (action === 'stop') {
+      // 録画中に切れた: PC に届いた分でファイルを閉じる (あとから届いた残りは前のファイルにつなぐ。SPEC 5「録画の保存」)
+      const lost = this.phones.filter(p => !p.connected && (!one || p === one) && p.stopWhileLost()).length;
+      for (const p of on) p.send({ type: 'record', action });
+      if (!one) this.startedOnce = 0;
+      return on.length || lost ? null : 'none';
+    }
+    if (!on.length) return 'none';
+    const going = this.phones.filter(p => p.isRecording());
+    if (one) {
+      if (one.isRecording()) return null;
+      const t = this.take;
+      if (!going.length || !t || !going.some(p => t.names[p.id])) {
+        // iPhone のボタンで 1 台だけ始めた録画に加わる: その 1 台のテイクとして始める
+        const first = going[0] && [...going[0].parts.values()].find(r => r.native.recId === going[0].status.recording.recId);
+        this.take = takes.create(going.length ? [going[0], one] : [one], 1, first && (/^\d{8}-\d{6}/.exec(first.fileName) || [])[0]);
+      } else { takes.nameOf(t, one); takes.save(); }
+    } else {
+      if (going.length || Date.now() - (this.startedOnce || 0) < START_ONCE_MS) return null;   // もう始まっている・ほぼ同時に押された
+      this.startedOnce = Date.now();
+      this.take = takes.create(on.filter(p => p.id), on.length);
+    }
+    const t = this.take;
+    for (const p of on) { p.recFail = null; p.send({ type: 'record', action, take: { id: t.id, count: t.count } }); }
+    if (on.length > 1 || one) setTimeout(() => { for (const p of on) if (this.take === t && this.startedOnce !== 0 && p.connected && !p.isRecording() && !Object.keys(t.recs).some(k => k.startsWith(p.id + '/'))) p.startFailed(); }, START_CHECK_MS);
+    return null;
+  },
   /** 何台つながっているかを iPhone に知らせる (SPEC 14.8)。変わったときだけ */
   sendGroup() {
     const on = this.phones.filter(p => p.connected && p.helloed && !p.extra), recording = on.filter(p => p.isRecording()).length;

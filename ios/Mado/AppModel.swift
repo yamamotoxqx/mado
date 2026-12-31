@@ -324,13 +324,26 @@ final class AppModel: ObservableObject {
     // MARK: 録画
 
     func toggleRecording() {
-        isRecording ? stopRecording() : startRecording()
+        // 2 台以上: PC に頼んで全台を一緒に動かす。1 秒返事がなければ、この iPhone だけ (SPEC 14.2)
+        guard connected, group.count > 1 else { isRecording ? stopRecording() : startRecording(); return }
+        guard recRequest == nil else { return }
+        let start = !isRecording
+        server.sendJSON(["type": "record-request", "action": start ? "start" : "stop", "by": "user"])
+        recRequest = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            self.recRequest = nil
+            if start { self.startRecording() } else { self.stopRecording() }
+        }
     }
+    private var recRequest: Task<Void, Never>?
 
-    func startRecording() {
+    /// `take`: PC から届いた、この 1 回の録画の ID と台数。撮影情報に入れて返す
+    func startRecording(take: [String: Any]? = nil) {
         guard !isRecording else { return }
         if DeviceInfo.freeBytes < Self.minFreeBytes {
             showNotice(String(localized: "空き容量が2GB未満のため録画できません"), autoHide: false)
+            if connected { server.sendJSON(["type": "record-failed", "reason": "storage"]) }
             return
         }
         notice = nil
@@ -342,7 +355,7 @@ final class AppModel: ObservableObject {
         recStartedAt = Date()   // 最初のフレームが入ったら onRecordingStarted で合わせ直す
         // 先にカメラを録画の形式に戻してから録画する (ライブ映像のために上げていることがある。SPEC 3.4)
         appliedCapture = settings
-        camera.startRecording(recId: id, settings: settings)
+        camera.startRecording(recId: id, settings: settings, take: take)
         updatePreview()   // Wi-Fi で 1080p60 なら録画の開始と同時に 1080p30 に (録画の送信を優先)
         if connected { server.sendJSON(statusJSON()) }
     }
@@ -719,7 +732,14 @@ final class AppModel: ObservableObject {
             let g = Group(count: max(1, (m["count"] as? NSNumber)?.intValue ?? 1), recording: (m["recording"] as? NSNumber)?.intValue ?? 0, webcam: m["webcam"] as? Bool ?? false)
             if g != group { group = g }
         case "record":
-            (m["action"] as? String) == "stop" ? stopRecording() : startRecording()
+            recRequest?.cancel(); recRequest = nil
+            switch m["action"] as? String {
+            case "stop": stopRecording()
+            case "start": startRecording(take: m["take"] as? [String: Any])
+            default: break
+            }
+        case "clock":
+            if let t = m["t"] { server.sendJSON(["type": "clock", "t": t, "at": Date().timeIntervalSince1970 * 1000]) }
         case "zoom":
             if let d = (m["dir"] as? NSNumber)?.intValue { camera.zoomDrive(d) }
             else if let to = (m["to"] as? NSNumber)?.doubleValue, to >= 0.1, to <= 20 { camera.zoom(to: to, live: m["live"] as? Bool ?? false) }

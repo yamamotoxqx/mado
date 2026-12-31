@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // 複数の iPhone の同時接続のテスト (SPEC 14)。偽の iPhone・mDNS・usbmuxd で server.js を動かす。
-//   npm run test:multi
+//   npm run test:multi            (分けて動かすとき: -- connect / record)
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const dgram = require('dgram');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 const mdns = require('../mdns');
 const { accept, savedEntry, fakeMux } = require('./fake-phone');
 
 const ROOT = path.join(__dirname, '..');
-const HTTP_PORT = 18086;
+const PART = process.argv[2];
+const HTTP_PORT = PART === 'record' ? 18087 : 18086;
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'mado-multi-'));
 const DATA = path.join(WORK, 'data');
 const TYPE = '_mado._tcp.local';
@@ -48,10 +49,11 @@ function iphone(id, name) {
           const old = p.main; p.main = ws; p.mains++;
           if (old) old.close();
           p.send({ type: 'hello', app: 'mado-ios', version: 'test', model: 'iPhone12,1', id, device: name, cameras: [], features: p.old ? ['zoom'] : ['zoom', 'multi'], ...(p.modes ? { cameras: [{ id: 'back-wide', modes: p.modes }] } : {}) });
-          p.status();
+          if (p.rec) p.resend(); else p.status();
           return;
         }
         p.got.push(m);
+        if (p.recorder) p.recorder(m);
       });
     }));
     wss.on('listening', () => { p.port = wss.address().port; resolve(p); });
@@ -93,13 +95,14 @@ async function client(hello) {
     if (m.type === 'server') c.s = m;
   });
   c.send = o => c.ws.send(JSON.stringify(o));
+  c.rec = () => (c.s ? c.s.phones.filter(p => p.recording).map(p => p.id) : []);
   c.on = () => (c.s ? c.s.phones.filter(p => p.connected).map(p => p.id) : []);
   c.errs = k => c.msgs.filter(m => m.type === 'error' && m.key === k).length;
   c.send({ type: 'hello', ...hello });
   return c;
 }
 
-(async () => {
+async function connectPart() {
   const [A, B, C, D, E] = await Promise.all([['a', '机の上'], ['b', '正面'], ['c', '手もと'], ['d', '横'], ['e', '5台目']].map(([i, n]) => iphone(`id-${i}`, n)));
   const all = [A, B, C, D, E];
   const net = await responder();
@@ -242,4 +245,176 @@ async function client(hello) {
   fs.rmSync(WORK, { recursive: true, force: true });
   console.log(failures ? `\n✗ ${failures} 件失敗` : '\n✓ すべて成功');
   process.exit(failures ? 1 : 0);
-})().catch(async e => { console.error(e); await stopServer(); process.exit(1); });
+}
+
+// ---------------------------------------------------------------- 録画
+let INIT, SEGS;
+/** 偽の iPhone に、本物と同じ録画の動きを付ける: 3 つまで送り、止めたら残りと rec-end。ack が来るまで持っていて、つながり直したら送り直す */
+function addRecorder(p) {
+  p.recs = [];
+  const sendSeg = (r, i) => p.main && p.main.send(frame(2, { recId: r.recId, part: 1, seq: i }, Buffer.from(SEGS[i])));
+  const sendInit = r => p.main && p.main.send(frame(1, { recId: r.recId, part: 1, mime: 'video/mp4', width: 1280, height: 720, fps: 30, info: { startedAt: r.startedAt + p.skew, model: p.name, ...(r.take && !p.old ? { take: r.take } : {}) } }, INIT));
+  const end = r => p.send({ type: 'rec-end', recId: r.recId, part: 1, lastSeq: SEGS.length - 1 });
+  p.skew = 0;
+  p.state = () => p.status({ recording: p.rec && !p.rec.stopped ? { recId: p.rec.recId, startedAt: p.rec.startedAt } : null, pendingBytes: p.recs.some(r => !r.ended) ? 1000 : 0 });
+  p.start = take => {
+    if (p.rec && !p.rec.stopped) return;
+    const r = p.rec = { recId: `rec-${p.id}-${p.recs.length}`, startedAt: Date.now(), take, sent: 3, acked: new Set(), stopped: false, ended: false };
+    p.recs.push(r); p.state(); sendInit(r);
+    for (let i = 0; i < 3; i++) sendSeg(r, i);
+  };
+  p.stop = () => {
+    const r = p.rec; if (!r || r.stopped) return;
+    r.stopped = true; r.sent = SEGS.length; p.state();
+    for (let i = 3; i < SEGS.length; i++) sendSeg(r, i);
+    end(r);
+  };
+  p.resend = () => { p.state(); for (const r of p.recs) if (!r.ended) { sendInit(r); for (let i = 0; i < r.sent; i++) if (!r.acked.has(i)) sendSeg(r, i); if (r.stopped) end(r); } };
+  p.recorder = m => {
+    if (m.type === 'record') { if (m.action === 'stop') p.stop(); else if (p.full) p.send({ type: 'record-failed', reason: 'storage' }); else p.start(m.take); }
+    if (m.type === 'clock') p.send({ type: 'clock', t: m.t, at: Date.now() + p.skew });
+    if (m.type === 'ack') { const r = p.recs.find(x => x.recId === m.recId); if (r) { if (m.seq !== undefined) r.acked.add(m.seq); if (m.end) { r.ended = true; p.state(); } } }
+  };
+}
+async function recordPart() {
+  const REC = path.join(WORK, 'rec'), FX = path.join(WORK, 'fx');
+  const mk = spawnSync('swift', [path.join(__dirname, 'make-fmp4.swift'), FX, '6', '1280', '720', '30', 'hevc', '100'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  if (mk.status !== 0) throw new Error(mk.stderr.toString());
+  INIT = fs.readFileSync(path.join(FX, 'init.mp4'));
+  SEGS = fs.readdirSync(FX).filter(n => n.startsWith('seg-')).sort().map(n => fs.readFileSync(path.join(FX, n)));
+  const [A, B, C] = await Promise.all([['a', '机の上'], ['b', '机の上'], ['c', 'CON']].map(([i, n]) => iphone(`id-${i}`, n)));
+  for (const p of [A, B, C]) addRecorder(p);
+  A.skew = 5000;
+  const net = await responder();
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'native.json'), JSON.stringify({ target: '', known: [A, B, C].map(p => savedEntry(p)) }));
+  const env = { MDNS_ADDRESS: `127.0.0.1:${net.port}`, NATIVE_USB: '0', MADO_DRY_OPEN: '1' };
+  net.phones = [A, B];
+  startServer(env);
+  let v = await client({ role: 'viewer', multi: true });
+  await until(() => v.on().length === 2);
+  await until(() => A.got.some(m => m.type === 'clock') && B.got.some(m => m.type === 'clock'));
+  await sleep(500);
+  const all = () => fs.readdirSync(REC, { recursive: true }).map(f => f.split(path.sep).join('/')).filter(f => f.endsWith('.mp4') && !f.includes('remux-tmp'));
+  let seen = new Set();
+  const fresh = () => all().filter(f => !seen.has(f));
+  const mark = () => { seen = new Set(all()); };
+  const packets = f => Number(JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'json', path.join(REC, f)]).stdout || '{"streams":[{}]}').streams[0].nb_read_packets);
+  const whole = f => packets(f) === 180 && !fs.readFileSync(path.join(REC, f)).includes('moof');
+  const recording = (...ps) => until(() => ps.every(p => p.rec && !p.rec.stopped && p.rec.acked.size === 3));
+  const finished = (...ps) => until(async () => ps.every(p => p.recs.every(r => r.ended)) && fresh().length && fresh().every(f => !fs.readFileSync(path.join(REC, f)).includes('moof')), 10000);
+  const json = f => JSON.parse(fs.readFileSync(path.join(REC, f.replace(/mp4$/, 'json')), 'utf8'));
+
+  console.log('\n[1] PC から全台を録画する');
+  v.send({ type: 'record', action: 'start' });
+  ok(await recording(A, B), '2 台とも始まる');
+  v.send({ type: 'record', action: 'stop' });
+  await finished(A, B);
+  let f = fresh();
+  const dir = f[0].split('/')[0];
+  ok(f.length === 2 && f.every(x => /^\d{8}-\d{6}\//.test(x) && x.split('/')[0] === dir), `1 つのフォルダに 2 本 (${f.join(', ')})`);
+  ok(f.some(x => x.endsWith('/机の上_1280x720_30fps.mp4')) && f.some(x => x.endsWith('/机の上_2_1280x720_30fps.mp4')), '同じ名前は _2');
+  ok(f.every(whole), 'どちらも普通の mp4 で欠けなし');
+  const ja = json(f.find(x => json(x).take.phone === 'id-a')).take, jb = json(f.find(x => json(x).take.phone === 'id-b')).take;
+  ok(ja.id === jb.id && ja.count === 2 && Math.abs(ja.clockOffsetMs - 5000) < 200 && Math.abs(ja.startedAtPc - jb.startedAtPc) < 500, `時計のずれを直した時刻がそろう (ずれ ${ja.clockOffsetMs} ms、差 ${Math.abs(ja.startedAtPc - jb.startedAtPc)} ms)`);
+  const list = await (await fetch(`http://127.0.0.1:${HTTP_PORT}/api/recordings`)).json();
+  ok(f.every(x => list.some(r => r.name === x && r.duration > 5)), '一覧に出る');
+  const url = n => `http://127.0.0.1:${HTTP_PORT}/recordings/${n}`;
+  ok((await fetch(url(f[0].split('/').map(encodeURIComponent).join('/')))).status === 200, '取り出せる');
+  mark();
+
+  console.log('\n[2] iPhone のボタン。2 台でほぼ同時に押しても 1 回');
+  await sleep(1100);
+  A.send({ type: 'record-request', action: 'start', by: 'user' }); B.send({ type: 'record-request', action: 'start', by: 'user' });
+  await recording(A, B); await sleep(200);
+  ok(A.recs.length === 2 && B.recs.length === 2 && new Set(fresh().map(x => x.split('/')[0])).size === 1, '2 台で 1 回ずつ、フォルダは 1 つ');
+
+  console.log('\n[3] 録画中に 1 台が切れ、そのあいだに止める');
+  net.phones = [A];
+  const accepting = B.wss.listeners('connection'); B.wss.removeAllListeners('connection'); B.wss.on('connection', s => s.terminate());
+  B.main.terminate();
+  await until(() => v.on().length === 1);
+  ok(!A.rec.stopped, 'もう 1 台は続ける');
+  A.send({ type: 'record-request', action: 'stop', by: 'user' });
+  await until(() => A.rec.ended);
+  ok(!B.rec.stopped, '切れた 1 台はまだ撮っている');
+  B.wss.removeAllListeners('connection'); for (const l of accepting) B.wss.on('connection', l);
+  net.phones = [A, B];
+  ok(await until(() => B.rec.stopped, 10000), 'つながり直すと止まる');
+  await finished(A, B);
+  ok(fresh().length === 2 && fresh().every(whole), `残りが届いて、どちらも欠け・重複なし (${fresh().map(packets)})`);
+  mark();
+
+  console.log('\n[4] 1 台が自分で止まっても、ほかは続ける');
+  await until(() => v.on().length === 2);
+  v.send({ type: 'record', action: 'start' });
+  await recording(A, B);
+  A.stop(); await sleep(500);
+  ok(!B.rec.stopped, 'もう 1 台は続ける');
+
+  console.log('\n[5] あとから加わった 1 台');
+  net.phones = [A, B, C];
+  await until(() => v.on().length === 3); await sleep(300);
+  ok(!C.recs.length, '自動では録画しない');
+  v.send({ type: 'record', action: 'start', phone: 'id-c' });
+  ok(await recording(C), '「録画に加える」で始まる');
+  ok(A.rec.stopped, 'ほかの iPhone は始めない');
+
+  console.log('\n[6] 録画中にサーバーを開き直す');
+  v.ws.close(); await stopServer();
+  startServer(env);
+  v = await client({ role: 'viewer', multi: true });
+  await until(() => v.on().length === 3, 10000); await sleep(500);
+  v.send({ type: 'record', action: 'stop' });
+  await finished(A, B, C);
+  f = fresh();
+  ok(f.length === 3 && new Set(f.map(x => x.split('/')[0])).size === 1 && f.every(whole), `続きが同じファイルに入る (${f.join(', ')} / ${f.map(packets)})`);
+  ok(f.some(x => /\/_CON_/.test(x)), 'Windows で使えない名前は直す');
+  mark();
+
+  console.log('\n[7] 1 台が始められない');
+  A.full = true;
+  v.send({ type: 'record', action: 'start' });
+  ok(await until(() => v.errs('err.recStartFull') === 1) && await recording(B, C), '理由を出し、残りは始まる');
+  v.send({ type: 'record', action: 'stop' });
+  await finished(B, C); mark(); A.full = false;
+
+  console.log('\n[8] 1 台で始めた録画は今までと同じ場所。加わった分は同じ時刻 + 名前');
+  net.phones = [B];
+  for (const id of ['id-a', 'id-c']) v.send({ type: 'native-disconnect', phone: id });
+  await until(() => v.on().length === 1);
+  v.send({ type: 'record', action: 'start' });
+  await recording(B);
+  const first = fresh()[0];
+  ok(/^\d{8}-\d{6}_1280x720_30fps\.mp4$/.test(first) && !json(first).take, `1 台の名前は同じ (${first})`);
+  net.phones = [A, B];
+  const add = await until(() => (v.s.native.addable || []).find(d => d.id === 'id-a'));
+  v.send({ type: 'native-connect', target: add.target });
+  await until(() => v.on().length === 2);
+  v.send({ type: 'record', action: 'start', phone: 'id-a' });
+  await recording(A);
+  v.send({ type: 'record', action: 'stop' });
+  await finished(A, B);
+  ok(fresh().some(x => x === `${first.slice(0, 15)}_机の上_2_1280x720_30fps.mp4`) && fresh().every(whole), `加わった分 (${fresh().join(', ')})`);
+
+  console.log('\n[9] 保存先の外へ出るパスは断る');
+  fs.writeFileSync(path.join(WORK, 'secret.mp4'), 'x');
+  fs.symlinkSync(WORK, path.join(REC, '20990101-000000'));
+  fs.symlinkSync(path.join(WORK, 'secret.mp4'), path.join(REC, 'link.mp4'));
+  const bad = ['..%2Fsecret.mp4', '20990101-000000/secret.mp4', '20990101-000000%2F..%2F..%2Fsecret.mp4', '%2Fetc%2Fhosts', 'link.mp4', '..%5Csecret.mp4'];
+  const codes = await Promise.all(bad.map(async n => (await fetch(url(n))).status));
+  ok(codes.every(c => c === 404), `/recordings/ (${codes})`);
+  const rv = await Promise.all(['../secret.mp4', '20990101-000000/secret.mp4', '/etc/hosts'].map(async name => (await fetch(`http://127.0.0.1:${HTTP_PORT}/api/reveal`, { method: 'POST', body: JSON.stringify({ name }) })).status));
+  ok(rv.every(c => c === 404), `/api/reveal (${rv})`);
+
+  v.ws.close(); await stopServer();
+  net.sock.close(); for (const p of [A, B, C]) p.wss.close();
+  fs.rmSync(WORK, { recursive: true, force: true });
+  console.log(failures ? `\n✗ ${failures} 件失敗` : '\n✓ すべて成功');
+  process.exit(failures ? 1 : 0);
+}
+
+if (!PART) {   // 両方を同時に
+  fs.rmSync(WORK, { recursive: true, force: true });
+  Promise.all(['connect', 'record'].map(a => new Promise(r => spawn(process.execPath, [__filename, a], { stdio: 'inherit' }).on('exit', r)))).then(c => process.exit(c.some(Boolean) ? 1 : 0));
+} else (PART === 'record' ? recordPart : connectPart)().catch(async e => { console.error(e); await stopServer(); process.exit(1); });

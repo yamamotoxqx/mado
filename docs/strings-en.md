@@ -144,6 +144,8 @@
 | `err.notConnected` | iPhone がつながっていません | iPhone is not connected |
 | `err.maxPhones` | つなげるのは4台までです | You can connect up to 4 iPhones |
 | `err.phoneBusy` | 録画中か、送っている途中です | Still recording or sending |
+| `err.recStart` | 「{name}」は録画を始められませんでした | “{name}” couldn't start recording |
+| `err.recStartFull` | 「{name}」は録画を始められませんでした。iPhone の空き容量が足りません | “{name}” couldn't start recording. iPhone is low on storage |
 | `pair.title` | iPhone の数字を入力 | Enter the code on your iPhone |
 | `pair.wrong` | 数字が違います。iPhone の新しい数字を入力 | Wrong code. Enter the new one on your iPhone |
 | `pair.cancel` | キャンセル | Cancel |
