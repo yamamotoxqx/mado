@@ -45,3 +45,6 @@ body.settings { background: var(--surface); min-height: 100vh; }
 .about a:hover { color: var(--ink); }
 .about .sep { padding: 0 6px; }
 .about .aby { margin-top: 6px; font-size: 11px; }
+/* iPhone がつながっていないとき (SPEC 6.5) */
+.sbrow { display: flex; align-items: center; gap: 16px; background: var(--surface-2); border-radius: var(--r18); padding: 14px; margin-top: 12px; }
+.sbrow img { width: 192px; max-width: 50%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; background: #171717; }

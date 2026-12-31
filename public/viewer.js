@@ -232,7 +232,37 @@ function chip(el, cls, icon, text) {
 // OBS 用の画面は映像以外を表示しないので、映像を出すか・ぼかすかだけ決める (文字は出さない)
 function renderClean() {
   pv.classList.toggle('hidden', !source() && !S.everLive);
-  $('stage').classList.toggle('blur', isBlurred());
+  const sb = standbyNow();
+  $('stage').classList.toggle('blur', isBlurred() && !sb);
+  if (sb) pv.classList.add('hidden');
+  $('standby').classList.toggle('hidden', sb !== 'image');
+  // グリーンバックは、OBS の中なら透明にする (後ろの映像がそのまま見える)
+  document.documentElement.classList.toggle('sb-green', sb === 'green' && !window.obsstudio);
+  document.documentElement.classList.toggle('sb-clear', sb === 'green' && !!window.obsstudio);
+}
+
+// iPhone がつながっていないときに映すもの (SPEC 6.5)。null = いつもの画面 (黒・ぼかし)。
+// 途中で切れたときは 5 秒ぼかしてから。最初の映像が届いたら戻す。サーバーと切れても最後に受け取った設定のまま
+const STANDBY_AFTER_MS = 5000;
+const SB = { since: 0, timer: null, rev: null, ready: false };
+function standbyNow() {
+  const mode = (S.server.standby || {}).mode;
+  if (!isBlurred()) SB.since = 0; else if (!SB.since) SB.since = Date.now();
+  clearTimeout(SB.timer);
+  if (mode === 'image') loadStandby(S.server.standby.rev);
+  if ((mode !== 'image' && mode !== 'green') || (S.everLive && !SB.since)) return null;
+  const left = SB.since ? SB.since + STANDBY_AFTER_MS - Date.now() : 0;
+  if (left > 0) { SB.timer = setTimeout(render, left + 10); return null; }
+  return mode === 'image' && !SB.ready ? null : mode;
+}
+// 画像は先に読んでおく (サーバーと切れたあとでも出せるように)
+function loadStandby(rev) {
+  if (SB.rev === rev) return;
+  SB.rev = rev;
+  const src = `/standby.jpg?rev=${rev}`, im = new Image();
+  im.onload = () => { if (SB.rev !== rev) return; $('standby').src = src; SB.ready = true; render(); };
+  im.onerror = () => { if (SB.rev === rev) SB.rev = null; };
+  im.src = src;
 }
 
 function render() {

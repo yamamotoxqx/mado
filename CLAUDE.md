@@ -51,6 +51,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 暗号の部品のテスト: `npm run test:noise` (公開の試験データ・Node と Swift の通信)
 - ペアリングのテスト: `npm run test:pairing` (本物の CameraServer.swift を Mac で動かす。6 桁・暗号化した録画・使い回し・間に入る相手・有線で鍵を渡す)
 - ズームのテスト: `npm run test:zoom` (命令の中継・PC の操作をヘッドレスの Chrome で確認。Chrome が無ければ操作は飛ばす)
+- iPhone がつながっていないときの画面のテスト: `npm run test:standby` (設定の保存・画像の受け口・`?clean=1` をヘッドレスの Chrome で・Mac のカメラの Engine を Mac で動かす。`-- server` / `browser` / `camera` で分けて同時に動かせる)
 - コマンドのテスト: `npm run test:cli` (`MADO_CLI=<実行ファイル>` でアプリに入れる mado-server も同じに確かめられる)
 - 文言のテスト: `npm run test:strings` (strings.js の ja と en のキーが同じ・HTML と JS の使うキーが辞書にある・iPhone の String Catalog に英語の訳が全部ある)
 - Wi-Fi の iPhone を見つけるテスト: `npm run test:mdns` (偽の mDNS 応答で、見つける・覚えている端末への自動接続・鍵の無い端末は自動でつながない・消える)
