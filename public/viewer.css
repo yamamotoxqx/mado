@@ -49,6 +49,10 @@ a { color: inherit; }
 
 .stage { position: relative; aspect-ratio: 16 / 9; background: var(--surface-3); border-radius: var(--r28); overflow: hidden; display: grid; place-items: center; }
 .stage .media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 50%; }
+/* ガイド線 (SPEC 9)。canvas と同じ大きさ・同じ回転。録画と ?clean=1 には入らない */
+.guide { pointer-events: none; }
+.guide path { fill: none; stroke: #fff; stroke-opacity: .8; stroke-width: calc(1px / var(--k, 1)); vector-effect: non-scaling-stroke; }
+.guide .edge { stroke: #000; stroke-opacity: .28; stroke-width: calc(3px / var(--k, 1)); }
 .stage.live { background: #000; touch-action: pan-y; }
 /* ボタン以外でズームしているあいだの倍率 */
 .zoomtip { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 4; min-width: 92px; text-align: center; padding: 12px 20px; border-radius: 999px; background: rgba(28, 27, 25, .8); color: #fff; font: 700 22px/1.2 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -288,7 +292,7 @@ button.chip:disabled { cursor: default; }
 
 /* OBS 用の画面 (?clean=1): 映像だけを全面に */
 body.clean { background: #000; overflow: hidden; }
-body.clean .tile, body.clean .camtag, body.clean .confirm, body.clean .zoomtip,
+body.clean .tile, body.clean .camtag, body.clean .confirm, body.clean .zoomtip, body.clean .guide,
 body.clean .top, body.clean .right, body.clean .bar, body.clean .foot, body.clean .ov, body.clean .wait, body.clean .msg, body.clean .toast, body.clean .lostchip, body.clean .sheet { display: none !important; }
 body.clean .layout { display: block; padding: 0; }
 body.clean .stage { position: fixed; inset: 0; aspect-ratio: auto; border-radius: 0; background: #000; }

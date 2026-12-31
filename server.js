@@ -49,6 +49,9 @@ const APP_PREFS_FILE = path.join(DATA_DIR, 'app.json');
 let REC_DIR = path.resolve(arg('rec-dir', 'REC_DIR', path.join(ROOT, 'recordings')));
 // 言語 (SPEC 9.1): 'auto' (既定。PC アプリは OS、ブラウザーはブラウザーの言語) / 'ja' / 'en'。data/app.json の lang
 let LANG_SETTING = 'auto';
+// メイン画面のガイド線 (SPEC 9)。data/app.json の guide
+const GUIDES = ['off', 'center', 'thirds', 'golden'];
+let GUIDE_SETTING = 'off';
 // ほかの PC からも開く (SPEC 5)。既定はこの PC からだけ。data/app.json の lan。MADO_LAN=1 なら常にオン
 const LAN_ENV = process.env.MADO_LAN === '1';
 let LAN_SETTING = false;
@@ -63,6 +66,7 @@ try {
   if (saved && typeof saved === 'object') appPrefs = saved;
   if (saved && typeof saved.recDir === 'string' && path.isAbsolute(saved.recDir)) REC_DIR = saved.recDir;
   if (saved && ['auto', 'ja', 'en'].includes(saved.lang)) LANG_SETTING = saved.lang;
+  if (saved && GUIDES.includes(saved.guide)) GUIDE_SETTING = saved.guide;
   if (saved && saved.lan === true) LAN_SETTING = true;
   const sb = saved && saved.standby;
   if (sb && STANDBY_MODES.includes(sb.mode)) standby = { mode: sb.mode, rev: Number.isSafeInteger(sb.rev) && sb.rev >= 0 ? sb.rev : 0 };
@@ -656,7 +660,7 @@ function serverState(c) {
     phones: hub.listed().map(p => p.brief()), maxPhones: MAX_PHONES, selected: hub.selected || null,
     vcam: { active: vcamActive() },
     lang: LANG_SETTING, version: APP_VERSION, build: APP_BUILD,
-    lan: lanOpen(), lanEnv: LAN_ENV || undefined,
+    lan: lanOpen(), lanEnv: LAN_ENV || undefined, guide: GUIDE_SETTING,
     standby: standbyState(),
   };
 }
@@ -747,6 +751,13 @@ wssMain.on('connection', (ws, req) => {
       }
       case 'setStandby': { // 設定の「iPhone がつながっていないとき」(同じ PC からだけ)
         if (isLoopback(req)) setStandby(msg.mode);
+        break;
+      }
+      case 'setGuide': { // 設定の「ガイド線」。画面に重ねるだけで、iPhone には送らない
+        if (!GUIDES.includes(msg.guide) || msg.guide === GUIDE_SETTING) return;
+        GUIDE_SETTING = msg.guide;
+        saveAppPrefs({ guide: GUIDE_SETTING });
+        broadcastState();
         break;
       }
       case 'setConfig': {

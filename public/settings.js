@@ -130,6 +130,8 @@ function render() {
   const back = C.liveNote(q, lstate);
   $('liveNote').textContent = back;
   $('liveNote').classList.toggle('hidden', !back);
+  // ガイド線 (メイン画面に重ねるだけ。iPhone とは別の設定。SPEC 9)
+  C.segment($('guideSeg'), ['off', 'center', 'thirds', 'golden'].map(v => [v, T('guide.' + v)]), S.server.guide || 'off', v => send({ type: 'setGuide', guide: v }), false);
 
   // ---- iPhone がつながっていないとき (SPEC 6.5)。変えられるのはこの PC からだけ
   const sb = S.server.standby;

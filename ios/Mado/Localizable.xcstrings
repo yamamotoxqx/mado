@@ -84,6 +84,16 @@
         }
       }
     },
+    "3分割" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thirds"
+          }
+        }
+      }
+    },
     "AppImageは実行権限をつけて開く" : {
       "localizations" : {
         "en" : {
@@ -677,6 +687,16 @@
         }
       }
     },
+    "ガイド線" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guide lines"
+          }
+        }
+      }
+    },
     "キャンセル" : {
       "localizations" : {
         "en" : {
@@ -863,6 +883,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "unknown"
+          }
+        }
+      }
+    },
+    "中央" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Center"
           }
         }
       }
@@ -1157,6 +1187,16 @@
         }
       }
     },
+    "水平" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Level"
+          }
+        }
+      }
+    },
     "画質" : {
       "localizations" : {
         "en" : {
@@ -1173,6 +1213,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lowering the quality helps prevent stopping."
+          }
+        }
+      }
+    },
+    "画面" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display"
           }
         }
       }
@@ -1513,6 +1563,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Light turned off because it's too hot"
+          }
+        }
+      }
+    },
+    "黄金比" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Golden ratio"
           }
         }
       }

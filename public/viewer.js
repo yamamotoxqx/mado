@@ -257,7 +257,7 @@ function onFrame(c, frame) {
   const p = V.pending.get(frame.timestamp);
   V.pending.delete(frame.timestamp);
   if (cv.width !== frame.displayWidth || cv.height !== frame.displayHeight) {
-    cv.width = frame.displayWidth; cv.height = frame.displayHeight; applyRotation();
+    cv.width = frame.displayWidth; cv.height = frame.displayHeight; applyRotation(); if (!CLEAN && c === cur) render();
   }
   c.ctx.drawImage(frame, 0, 0);
   if (c.mirror) {   // 大きく出している 1 台は、下の列にも小さく
@@ -341,6 +341,19 @@ function loadStandby(rev) {
   im.src = src;
 }
 
+// ガイド線 (SPEC 9): 映像の幅と高さに対する位置に引く。映像が出ているときだけ
+const GUIDE_AT = { center: [1 / 2], thirds: [1 / 3, 2 / 3], golden: [0.382, 0.618] };
+function renderGuide(on) {
+  const g = $('guide'), at = GUIDE_AT[S.server.guide];
+  g.classList.toggle('hidden', !(on && at));
+  const key = `${S.server.guide} ${pv.width}x${pv.height}`;
+  if (!at || g._key === key) return;
+  g._key = key;
+  g.setAttribute('viewBox', `0 0 ${pv.width} ${pv.height}`);
+  const d = at.map(p => `M${p * pv.width} 0V${pv.height}M0 ${p * pv.height}H${pv.width}`).join('');
+  for (const p of g.children) p.setAttribute('d', d);
+}
+
 function render() {
   if (CLEAN) return renderClean();
   const src = source();
@@ -374,6 +387,8 @@ function render() {
   $('lostChip').classList.toggle('hidden', !(blurred || (many && !src)) || (lostLong && !many));
   $('lostText').textContent = src ? T('stage.waitingVideo') : T('conn.reconnecting');
   // つながったが映像がまだ来ないあいだも、つなぎ方カードで「つながっています」を見せる (一度映像が出たあとは、ぼかしの上のチップで出す)
+  // 大きい枠の 1 台だけ。「並べる」では出さない (全画面はその 1 台が大きく出る)
+  renderGuide(!!live && !blurred && !(many && layout() === 'grid' && !$('player').classList.contains('fs')));
   const connWait = src === 'native' && !live && HAS_WEBCODECS && !V.err && !S.everLive;
   $('wait').classList.toggle('hidden', many || !((!src && (!S.everLive || lostLong)) || connWait));
   const msg = $('msg');
@@ -642,6 +657,7 @@ function applyRotation() {
     const box = c.cv.parentElement;
     const k = box && c.rot % 180 ? Math.min(box.clientHeight / box.clientWidth, box.clientWidth / box.clientHeight) : 1;
     c.cv.style.transform = c.rot ? `rotate(${c.rot}deg) scale(${k})` : '';
+    if (c === cur) { $('guide').style.transform = c.cv.style.transform; $('guide').style.setProperty('--k', k); }   // 縮めても線の太さは同じ
     if (c.mirror) c.mirror.style.transform = c.cv.style.transform;
   }
 }

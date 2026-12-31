@@ -61,7 +61,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - 先頭が 0 秒でない・fMP4 のままの以前の録画を直す: `node tools/fix-recording.js <file.mp4>...` (普通の mp4 に仕上げる。ffmpeg 不要。`REMUX=off` で時刻だけ直す)
 - 構文チェック: `node --check server.js && node --check usbmux.js && node --check mdns.js && node --check access.js && node --check noise.js && node --check secure.js && node --check fmp4.js && node --check cli.js && node --check sea-main.js && for f in public/*.js; do node --check "$f"; done`
 - iOS プロジェクト生成: `cd ios && xcodegen generate`
-- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / connect-settings / pairing / guide / camera / quality / recording / settings / group / group-rec / group-settings / identify。`-madoScrollBottom` で設定の一番下)
+- iPhone の英語の画面を見る (DEBUG・シミュレーター): `xcrun simctl launch <SIM> <BundleID> -AppleLanguages "(en)" -madoScreen settings` (welcome / permission / denied / connect / connect-settings / pairing / guide / camera / quality / recording / settings / group / group-rec / group-settings / identify。`-madoScrollBottom` で設定の一番下。`-guideLines thirds`・`-showLevel 1 -madoTilt 4` (94・flat4 も) でガイド線と水平)
 - バージョン: Mac は `desktop/src-tauri/tauri.conf.json` の `version` と `bundle.macOS.bundleVersion`、iPhone は `ios/project.yml` の `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` (SPEC 9.2)
 - iOS ビルド: `xcodebuild -project ios/Mado.xcodeproj -scheme Mado -destination 'generic/platform=iOS' -allowProvisioningUpdates build`
 - PC アプリのビルド (Mac、開発用): `cd desktop && npm install && PATH="/opt/homebrew/opt/rustup/bin:$PATH" npm run build` → `desktop/src-tauri/target/release/bundle/dmg/`。サーバーだけ作り直すなら `npm run build:server`。署名は `desktop/Local.env` の証明書 (無ければ ad-hoc。SPEC 6.2)
@@ -79,7 +79,7 @@ recordings/ data/ cert/  実行時に生成。Git 管理しない
 - iPhone に録画ファイルを残さない設計を守る (送信待ちの一時バッファのみ。ack を受けたら即削除。アプリ再起動時も tmp を処理する)。
 - 録画データは必ず順序番号付きで送り、サーバーの ack を受けるまで iPhone 側で保持する (再送できること)。接続が切れても録画は止めない。
 - プロトコルを変えたら `docs/SPEC.md` の「4. プロトコル」も同じコミットで更新する。
-- 依存パッケージは最小限。サーバーは `ws` 以外を足す前に理由を書いて許可を取る。iOS は Apple 標準フレームワークのみ (AVFoundation / VideoToolbox / Network / SwiftUI / UIKit)。
+- 依存パッケージは最小限。サーバーは `ws` 以外を足す前に理由を書いて許可を取る。iOS は Apple 標準フレームワークのみ (AVFoundation / VideoToolbox / Network / SwiftUI / UIKit / CoreMotion)。
 - 署名は有料の Apple Developer Program のチームで行う (SPEC 12 章。実機のアプリは約 1 年有効で、7 日ごとの入れ直しは不要)。System Extension と App Groups は Mac アプリ (Mac のカメラ、4b) で使用中。公証は済み (6.2。配る版は `npm run release`)。それ以外の Capabilities・エンタイトルメント (Push、iCloud、Network Extension など) の追加は、着手前に止めて相談する。
 - 署名 (Team ID・Bundle ID) や証明書・鍵・プロビジョニングプロファイルはコミットしない。`ios/Local.xcconfig` / `desktop/Local.env` (gitignore 済み) に置き、例を `ios/Local.xcconfig.example` / `desktop/Local.env.example` に置く。
 - 動作確認できない部分 (実機・USB・Wi-Fi の実測) は「未確認」と明記して報告する。推測で「動く」と書かない。

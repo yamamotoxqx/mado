@@ -5,6 +5,9 @@ import SwiftUI
 struct SettingsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(GuideLines.key) private var guide = GuideLines.off
+    @AppStorage(GuideLines.levelKey) private var showLevel = false
     @State private var showGuide = false
     @State private var safariURL: IdentifiedURL?
     @FocusState private var nameFocused: Bool
@@ -20,6 +23,7 @@ struct SettingsSheet: View {
                 }
                 recording
                 live
+                display
 
                 // 保存した PC (SPEC 4.1)。録画中は消せない (録画の送り先がなくなるため)
                 Section("保存したPC") {
@@ -142,6 +146,18 @@ struct SettingsSheet: View {
             else if !PreviewQuality.iPhoneChoices.contains(model.settings.webcam) { Text("いまは \(model.settings.webcam.label)") }
         }
         .pickerStyle(.menu)
+    }
+
+    /// 画面 (この iPhone の撮影画面だけ。録画とライブ映像には入らない。録画中も変えられる)
+    private var display: some View {
+        Section("画面") {
+            Picker("ガイド線", selection: $guide) {
+                ForEach(GuideLines.allCases, id: \.self) { Text(verbatim: $0.label).tag($0) }
+            }
+            .pickerStyle(.menu)
+            // ダークの .primary は白で、つまみと見分けが付かない
+            Toggle(isOn: $showLevel) { Text("水平") }.tint(colorScheme == .dark ? Color(.systemGray) : Theme.ink)
+        }
     }
 
     /// 今は選べない項目は、薄くして押せなくする (押せても AppModel.update が断る)

@@ -72,6 +72,13 @@ claude.ai のキャンバス「Mado デザイン」から書き出した画像�
 | MadoQualityPhone.png | iPhone の撮影画面の画質ボタン (いつもの・押したとき・録画中) | SPEC 8.1 |
 | MadoZoomPc.png | PC の操作バーとズーム中 | 6.6 |
 
+## ガイド線と水平 (SPEC 8.1・9)
+
+| ファイル | 画面 | フェーズ |
+| --- | --- | --- |
+| MadoGuidesPhone.png | iPhone の撮影画面 (中央と水平・3分割・黄金比) | SPEC 8.1 |
+| MadoGuidesPc.png | PC の画面 (中央) と、PC・iPhone の設定 | SPEC 9 |
+
 ## 複数の iPhone・つながっていないときの画面 (2026-12-31)
 
 | ファイル | 中身 | SPEC |
