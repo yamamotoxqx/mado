@@ -95,11 +95,16 @@ function drawFrame(){
   seen.forEach(c=>{if(c.dataset.cam!=='pc')blit(c,src);else if(S.conn)blit(c,fi>3?ring[fi%4]:src)});
 }
 const ioLive=new IntersectionObserver(es=>{es.forEach(e=>e.isIntersecting?seen.add(e.target):seen.delete(e.target));if(calm)return;if(seen.size)play();else src.pause();if(src.readyState>1)drawFrame()},{rootMargin:'120px'});
-const video=document.body.dataset.media==='video';
-if(video&&!calm)src.src='media/loop.mp4';if(video)put('credit','映像: Adobe Stock');
-const poster=new Image;poster.onload=()=>{if(calm||src.readyState<2)lives.forEach(c=>blit(c,poster))};poster.src=video?'media/poster.webp':'img/photo.webp';
+// 映像は Pexels の CDN から読む (README「トップの動画」)。読めないときは手元の写真のまま
+const VIDEO='https://videos.pexels.com/video-files/37874094/16069086_1280_720_25fps.mp4';
+const POSTER='https://images.pexels.com/videos/37874094/4k-female-female-podcaster-interview-37874094.jpeg?auto=compress&w=1280';
+if(!calm)src.src=VIDEO;
+const poster=new Image;
+poster.onload=()=>{if(poster.src===POSTER)put('credit','映像: Mihaela Claudia Puscas / Pexels');if(calm||src.readyState<2)lives.forEach(c=>blit(c,poster))};
+poster.onerror=()=>{if(poster.src===POSTER)poster.src='img/photo.webp'};
+poster.src=POSTER;
 lives.forEach(c=>ioLive.observe(c));
-if(!calm&&video){
+if(!calm){
   if(src.requestVideoFrameCallback){const f=()=>{drawFrame();src.requestVideoFrameCallback(f)};src.requestVideoFrameCallback(f)}
   else setInterval(()=>{if(!src.paused&&src.readyState>1)drawFrame()},40);
   document.addEventListener('pointerdown',()=>{if(src.paused&&seen.size)play()});
@@ -121,7 +126,6 @@ function drawCable(){ // 置き場所を測り直す
   P=Array.from({length:N},(_,i)=>{const t=i/(N-1),x=mix(root.x,e.x,t),y=mix(root.y,e.y,t)+Math.sin(t*Math.PI)*60;return{x,y,px:x,py:y}});
   for(let i=0;i<240;i++)step();
   $('.cp').setAttribute('x',root.x-15);$('.cp').setAttribute('y',root.y-3);
-  const wv=$('.waves');wv.style.cssText=`left:${ph.x}px;top:${ph.y}px;width:${ph.w}px;height:${ph.h}px;--r:${getComputedStyle(phone).borderRadius};--far:${narrow?52:68}px`;
   const tight=port.x+112>w;
   phint.style.transform=`translate(${tight?port.x-40:port.x+34}px,${port.y+(tight&&!narrow?54:18)}px)${tight?' translateX(-100%)':''}`;
   render();wake();
