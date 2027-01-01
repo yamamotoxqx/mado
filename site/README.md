@@ -16,9 +16,9 @@ Mado の紹介ページ (静的ファイルのみ。ビルド不要。フォン�
 
 ## トップの動画
 
-- Adobe Stock 555412147 (ループに編集)。サイトで使うのはよいが、素材だけを配るのは禁止なので、**リポジトリに入れない** (MIT License の対象でもない)
-- 下書きの Release `site-media` に `mado-site-media.zip` (`loop.mp4`・`poster.webp`) を置くと、`pages.yml` が公開のときに足して `data-media="video"` にする。下書きは公開しない
-- 無いあいだは写真 (`img/photo.webp`、videodeck / Unsplash) で動く
+- [Pexels 37874094](https://www.pexels.com/video/engaging-female-podcaster-in-studio-setting-37874094/) (Mihaela Claudia Puscas)。無料で使え、クレジットは任意 ([Pexels のライセンス](https://www.pexels.com/license/))。足元に名前を出している
+- ファイルはリポジトリに入れず、Pexels の CDN (`videos.pexels.com`、1280×720・2.2 MB) から直接読む。URL は `site.js` の `VIDEO` と `POSTER`
+- CDN から読めないときは写真 (`img/photo.webp`、videodeck / Unsplash) で動く。動きを減らす設定の人には静止画 (`POSTER`) だけ出す
 
 ## ダウンロードページ
 

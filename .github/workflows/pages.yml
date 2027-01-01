@@ -6,7 +6,7 @@ on:
     paths: ['site/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
-  contents: write   # 下書きの Release (site-media) を読むのに要る。ほかには使わない
+  contents: read
   pages: write
   id-token: write
 concurrency:
@@ -20,18 +20,6 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      # トップの動画。素材だけを配れないライセンスなのでリポジトリに入れず、下書きの Release から足す (site/README.md)。無ければ写真のまま出す
-      - name: 動画を足す
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release download site-media --repo "$GITHUB_REPOSITORY" -p mado-site-media.zip -D /tmp; then
-            mkdir -p site/mado/media
-            unzip -j -o /tmp/mado-site-media.zip loop.mp4 poster.webp -d site/mado/media
-            sed -i 's/data-media="photo"/data-media="video"/' site/mado/index.html
-          else
-            echo "::notice::site-media の下書きが無いので、写真のまま出します"
-          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
