@@ -32,7 +32,7 @@ docs/SPEC.md         設計書 (仕様の正)
 docs/strings-en.md   英語の訳の一覧 (node tools/strings-en.js で作り直す)
 docs/PUBLISHING.md   リポジトリを公開する前に確かめること
 docs/RELEASING.md    Mac 版を出す手順 (バージョン・npm run release・GitHub の Release)
-site/mado/           紹介ページ (mado.yam.im)。download/ はダウンロードページ (OS ごと。Releases の最新の固定の名前を指す。site/README.md)
+site/mado/           紹介ページ (mado.yam.im)。index.html・site.js・site.css・en.js (英語)。download/ はダウンロードページ (OS ごと。Releases の最新の固定の名前を指す。site/README.md)
 LICENSE              MIT License
 docs/PROMPTS.md      フェーズごとの指示文
 docs/design/         UI デザインの書き出し画像 (claude.ai のキャンバスから)。一覧は docs/design/README.md

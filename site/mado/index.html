@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- サイト全体 (トップ・使い方・コマンド・更新履歴・ブログ・入手・プライバシー)。ページは #guide などで切り替える。作りは site/README.md -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -40,9 +41,11 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=LINE+Seed+JP:wght@400;700&family=Roboto+Mono:wght@400;600&family=Zen+Maru+Gothic:wght@700&display=swap">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="site.css">
+<noscript><style>main[data-view][hidden]{display:block!important}</style></noscript>
 <script>
   // ===== 出すかどうかの設定 (download/index.html の REPO_PUBLIC・VERSION と同じ値に) =====
   const REPO_PUBLIC = true;    // true で足元に GitHub (ソース) のリンク、MIT License を LICENSE へのリンクに
@@ -56,6 +59,8 @@
     var l = q === 'en' || q === 'ja' ? q : (bot || (navigator.language || 'ja').toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
     document.documentElement.lang = l;
     document.documentElement.dataset.l = l;
+    // 1.1.0 を出すまでは「まもなく」の印を出す。VERSION を '1.1.0' にすると消える
+    document.documentElement.dataset.pre = VERSION < '1.1.0' ? '1' : '';
     // ?lang=en の英語版は、それ自身を正規の URL にする (hreflang と合わせる)
     if (q === 'en') { var c = document.querySelector('link[rel="canonical"]'); if (c) c.href = 'https://mado.yam.im/?lang=en'; }
     if (l === 'en') {
@@ -65,287 +70,231 @@
     }
   })();
 </script>
-<style>
-/* Kasane「すみ」。ライト/ダークは OS の設定に従う。枠線・影は使わず面の色で区切る。フォントはアプリと同じ (Google Fonts) */
-:root {
-  --bg: #eeecea; --surface: #fbfaf8; --surface-2: #e4e3e0; --surface-3: #d7d5d2;
-  --ink: #201f1e; --muted: #646361; --accent: #2e2e2e; --on-accent: #ffffff;
-  --ok: #007131; --ok-soft: #d0f0d5; --danger: #9d3533; --danger-soft: #ffddd9; --info: #515f6e; --info-soft: #dfe7ef;
-  --r14: 14px; --r18: 18px; --r28: 28px;
-  --font: "LINE Seed JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
-  --font-head: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", var(--font);
-  --font-num: "Inter", var(--font);
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #171717; --surface: #222121; --surface-2: #2a2a29; --surface-3: #343433;
-    --ink: #e8e8e7; --muted: #939290; --accent: #d7d7d7; --on-accent: #171717;
-    --ok: #7cd591; --ok-soft: #1c3422; --danger: #ffa098; --danger-soft: #422522; --info: #b0c0d1; --info-soft: #292e34;
-    color-scheme: dark;
-  }
-}
-* { box-sizing: border-box; }
-/* ページ内リンク (#privacy など) はなめらかに。視差効果を減らす設定なら一気に飛ぶ */
-html { scroll-behavior: smooth; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-[id] { scroll-margin-top: 16px; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 var(--font); -webkit-text-size-adjust: 100%; }
-a { color: inherit; text-underline-offset: 3px; }
-img { display: block; max-width: 100%; height: auto; }
-h1, h2, h3 { font-family: var(--font-head); line-height: 1.35; margin: 0; }
-
-/* 言語の切り替え */
-html[data-l="ja"] [lang="en"]:not(html), html[data-l="en"] [lang="ja"]:not(html) { display: none !important; }
-html:not([data-l]) .both [lang="en"]::before { content: " / "; }
-
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
-header.top { display: flex; align-items: center; gap: 12px; padding: 20px 0; }
-.brand { display: flex; align-items: center; gap: 10px; font: 700 26px/1 var(--font-head); text-decoration: none; }
-.brand svg { width: 32px; height: 32px; }
-.grow { flex: 1; }
-.lang { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--surface-2); }
-.lang a { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--muted); text-decoration: none; line-height: 1.2; }
-html[data-l="ja"] .lang a[data-to="ja"], html[data-l="en"] .lang a[data-to="en"] { background: var(--surface); color: var(--ink); }
-
-.hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; padding: 40px 0 56px; }
-.hero h1 { font-size: clamp(32px, 5.4vw, 52px); letter-spacing: .01em; }
-.hero p.lead { font-size: 18px; color: var(--muted); margin: 18px 0 26px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
-.chip { font-family: var(--font-num), var(--font); display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--surface-3); white-space: nowrap; }
-.chip.ok { background: var(--ok-soft); color: var(--ok); }
-.chip.info { background: var(--info-soft); color: var(--info); }
-.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 17px; text-decoration: none; }
-.btn[aria-disabled="true"] { background: var(--surface-3); color: var(--muted); cursor: default; }
-.btn.sub { background: var(--surface-2); color: var(--ink); }
-.req { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
-/* App Store のバッジ (Apple の公式画像。変えない。高さ 40px 以上、周りに高さの 1/4 以上の余白 = .cta の gap 12px) */
-.store { display: inline-flex; text-decoration: none; }
-.store img { display: block; height: 48px; width: auto; }
-.phone .sb { position: absolute; z-index: 2; left: 9px; right: 9px; top: calc(9px + 2.1%); height: 3.6%; display: flex; align-items: center; justify-content: space-between; padding: 0 6.5% 0 11%; color: var(--ink); font: 600 5cqw/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; letter-spacing: .01em; pointer-events: none; }
-.phone .sb.on-photo { color: #fff; }
-.phone .sb-r { display: flex; align-items: center; gap: .28em; }
-.phone .sb-r svg { height: .66em; width: auto; fill: currentColor; }
-.phone .sb-r svg:last-child { height: .8em; }
-.phones { display: flex; gap: 16px; justify-content: center; align-items: flex-start; }
-/* iPhone のモック (CSS で描く汎用の端末枠) */
-.phone { container-type: inline-size; position: relative; width: min(46%, 240px); aspect-ratio: 660 / 1429; box-sizing: content-box; padding: 9px; border-radius: 44px; background: #1b1b1b; box-shadow: inset 0 0 0 2px #3a3a3a, 0 0 0 1px #0d0d0d, 0 24px 48px -20px rgba(0,0,0,.35); }
-.phone picture, .phone img { display: block; width: 100%; height: 100%; }
-.phone img { border-radius: 35px; object-fit: cover; }
-.phone::before { content: ""; position: absolute; top: calc(9px + 2.1%); left: 50%; transform: translateX(-50%); width: 28%; height: 3.6%; border-radius: 999px; background: #000; }
-.phone::after { content: ""; position: absolute; right: -3px; top: 27%; width: 3px; height: 11%; border-radius: 0 2px 2px 0; background: #2a2a2a; }
-.phone .btns { position: absolute; left: -3px; top: 17%; width: 3px; height: 27%; border-radius: 2px 0 0 2px; background: linear-gradient(#2a2a2a 0 14%, transparent 14% 28%, #2a2a2a 28% 60%, transparent 60% 68%, #2a2a2a 68%); }
-.phone:nth-child(2) { margin-top: 48px; }
-
-section { padding: 56px 0; }
-section > h2 { font-size: clamp(24px, 3.6vw, 32px); margin-bottom: 8px; }
-section > p.sub { color: var(--muted); margin: 0 0 28px; }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-.card { background: var(--surface); border-radius: var(--r28); padding: 26px 26px 24px; }
-.card h3 { font-size: 19px; margin-bottom: 8px; }
-.card p { margin: 0; color: var(--muted); font-size: 15px; }
-.card .ic { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; margin-bottom: 16px; }
-.card .ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-.shot { background: var(--surface); border-radius: var(--r28); padding: 12px; }
-.shot img { border-radius: 20px; width: 100%; }
-.shot figcaption { color: var(--muted); font-size: 14px; padding: 10px 8px 2px; }
-
-.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-.steps li { counter-increment: s; background: var(--surface); border-radius: var(--r18); padding: 16px 18px 16px 64px; position: relative; }
-.steps li::before { content: counter(s); position: absolute; left: 18px; top: 14px; width: 32px; height: 32px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; }
-.steps b { display: block; }
-.steps span { color: var(--muted); font-size: 15px; }
-
-.privacy { background: var(--surface); border-radius: var(--r28); padding: clamp(24px, 4vw, 44px); }
-.privacy h2 { font-size: clamp(24px, 3.6vw, 32px); margin-bottom: 6px; }
-.privacy .sum { background: var(--ok-soft); color: var(--ok); border-radius: var(--r18); padding: 14px 18px; font-weight: 700; margin: 18px 0 24px; }
-.privacy h3 { font-size: 17px; margin: 24px 0 6px; }
-.privacy p, .privacy li { color: var(--muted); font-size: 15px; }
-.privacy p { margin: 0; }
-.privacy ul { margin: 6px 0 0; padding-left: 1.2em; }
-.privacy ul + p { margin-top: 8px; }
-.privacy .date { margin-top: 28px; font-size: 13px; }
-.privacy .contact { margin-top: 24px; }
-.privacy .contact a, .support a { color: var(--ink); }
-
-/* サポート (できること のカードと同じ面) */
-.support .mail { background: var(--surface); border-radius: var(--r18); padding: 16px 18px; margin: 0 0 14px; }
-.support .card h3 { font-size: 17px; }
-.support .more { margin: 18px 0 0; color: var(--muted); font-size: 15px; }
-.support .more.next { margin-top: 6px; }
-
-/* 足元 (アプリの設定の足元と同じ並び。面の色で区切る) */
-footer.site { background: var(--surface); margin-top: 56px; }
-footer.site .wrap { padding-top: 32px; padding-bottom: 48px; color: var(--muted); font-size: 14px; line-height: 1.8; }
-footer.site p { margin: 0; }
-footer.site .fname { color: var(--ink); font: 700 16px/1.6 var(--font-head); }
-footer.site .num { font-family: var(--font-num), var(--font); }
-footer.site .links { margin-top: 8px; display: flex; flex-wrap: wrap; }
-footer.site .links > span:not(:first-child)::before { content: "·"; padding: 0 8px; text-decoration: none; }
-footer.site a { color: var(--muted); text-decoration: underline; }
-footer.site a:hover { color: var(--ink); }
-footer.site .by { margin-top: 8px; font-size: 13px; }
-footer.site .ga { margin-top: 8px; font-size: 13px; }
-
-@media (max-width: 820px) {
-  .hero { grid-template-columns: 1fr; gap: 32px; padding-top: 16px; }
-  .grid { grid-template-columns: 1fr; }
-}
-</style>
 </head>
-<body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="logo" viewBox="0 0 100 100"><rect x="18.5" y="18.5" width="63" height="63" rx="10" fill="none" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v63M18.5 50h63" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" style="fill:var(--bg)" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></symbol>
-</svg>
+<body data-media="photo">
+<video id="src" muted loop playsinline preload="auto" aria-hidden="true" tabindex="-1"></video>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo" viewBox="0 0 100 100"><rect x="18.5" y="18.5" width="63" height="63" rx="10" fill="none" stroke="currentColor" stroke-width="7"/><path d="M50 18.5v20M50 61.5v20M18.5 50h20M61.5 50h20" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="11" fill="none" stroke="currentColor" stroke-width="7"/><circle cx="50" cy="50" r="3.6" fill="currentColor"/><circle cx="71.5" cy="28.5" r="3.6" fill="currentColor"/></symbol></svg>
 
-<div class="wrap">
-  <header class="top">
-    <a class="brand" href="./"><svg aria-hidden="true"><use href="#logo"/></svg><span>Mado</span></a>
-    <span class="grow"></span>
-    <nav class="lang" aria-label="Language"><a href="?lang=ja" data-to="ja">日本語</a><a href="?lang=en" data-to="en">English</a></nav>
-  </header>
+<header class="top">
+  <a class="brand" href="#home"><svg aria-hidden="true"><use href="#logo"/></svg>Mado</a>
+  <nav id="nav" aria-label="ページ"><span id="pill" aria-hidden="true"></span>
+    <a href="#guide">使い方</a><a href="#cli">コマンド</a><a href="#updates">更新履歴</a><a href="#blog">ブログ</a></nav>
+  <span class="lang"><a href="?lang=ja" data-to="ja" lang="ja">日本語</a><a href="?lang=en" data-to="en" lang="en">English</a></span>
+  <a class="btn small" href="#get">入手</a>
+</header>
+<div class="wrap"><div id="issuesBanner" data-href="issues/" hidden></div></div>
 
-  <div id="issuesBanner" data-href="issues/" hidden></div>
-
-  <main>
-    <div class="hero">
+<!-- ============ トップ ============ -->
+<main data-view="home">
+  <section class="hero">
+    <div class="wrap headline">
+      <h1>iPhone を、<br>PC のカメラに。</h1>
       <div>
-        <h1><span lang="ja">iPhone を、<br>PC のカメラに。</span><span lang="en">Your iPhone,<br>as your computer’s camera.</span></h1>
-        <p class="lead" lang="ja">Mado は iPhone のカメラで、PC に高画質で録画したり、ライブ映像を Webカメラとして使ったりできるアプリです。無料で、透かし・広告・課金はありません。映像は自分の PC にだけ届きます。</p>
-        <p class="lead" lang="en">Mado turns your iPhone camera into a high‑quality recorder for your computer and a low‑latency live camera (webcam). It’s free, with no watermark, ads or in‑app purchases. Video goes only to your own computer.</p>
-        <div class="chips">
-          <span class="chip ok" lang="ja">無料 · 透かしなし</span>
-          <span class="chip ok" lang="en">Free · No watermark</span>
-          <span class="chip">4K · 60fps</span>
-          <span class="chip ok">USB</span>
-          <span class="chip info">Wi‑Fi</span>
-          <span class="chip">LAN</span>
-          <span class="chip">macOS</span>
-        </div>
+        <p>最大 4K・60fps で PC に録画。同時に、遅れの少ない Webカメラにも。無料で、透かしも広告もありません。</p>
         <div class="cta">
-          <a class="store" href="https://apps.apple.com/jp/app/id6842335041" lang="ja"><picture><source srcset="img/appstore-badge-ja-white.svg" media="(prefers-color-scheme: dark)"><img src="img/appstore-badge-ja-black.svg" height="48" alt="App Store からダウンロード"></picture></a>
-          <a class="store" href="https://apps.apple.com/app/id6842335041" lang="en"><picture><source srcset="img/appstore-badge-en-white.svg" media="(prefers-color-scheme: dark)"><img src="img/appstore-badge-en-black.svg" height="48" alt="Download on the App Store"></picture></a>
-          <a class="btn" href="download/" lang="ja">PC 用アプリ</a>
-          <a class="btn" href="download/?lang=en" lang="en">Computer app</a>
-          <a class="btn sub" href="#privacy" lang="ja">プライバシー</a>
-          <a class="btn sub" href="#privacy" lang="en">Privacy</a>
-        </div>
-        <p class="req" lang="ja">iPhone: iOS 17 以降 · PC: Mac · Windows・Linux はベータ</p>
-        <p class="req" lang="en">iPhone: iOS 17 or later · Computer: Mac · Windows and Linux in beta</p>
-      </div>
-      <div class="phones">
-        <div class="phone"><i class="btns" aria-hidden="true"></i>
-          <div class="sb on-photo" aria-hidden="true"><span>9:41</span><span class="sb-r" aria-hidden="true"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0L8 11.5ZM3.4 6.8a6.6 6.6 0 0 1 9.2 0l-1.4 1.4a4.6 4.6 0 0 0-6.4 0L3.4 6.8ZM1.2 4.6a9.7 9.7 0 0 1 13.6 0l-1.4 1.4a7.7 7.7 0 0 0-10.8 0L1.2 4.6Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="2"/><path d="M25 4v4a2 2 0 0 0 0-4Z" opacity=".4"/></svg></span></div>
-          <picture lang="ja"><source srcset="img/camera-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/camera.webp" width="660" height="1429" alt="iPhone の Mado の撮影画面。録画中で、USB でつながり 4K・60fps"></picture>
-          <picture lang="en"><source srcset="img/camera-dark-en.webp" media="(prefers-color-scheme: dark)"><img src="img/camera-en.webp" width="660" height="1429" alt="Mado camera screen on iPhone while recording, connected over USB at 4K 60fps"></picture>
-        </div>
-        <div class="phone"><i class="btns" aria-hidden="true"></i>
-          <div class="sb" aria-hidden="true"><span>9:41</span><span class="sb-r" aria-hidden="true"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0L8 11.5ZM3.4 6.8a6.6 6.6 0 0 1 9.2 0l-1.4 1.4a4.6 4.6 0 0 0-6.4 0L3.4 6.8ZM1.2 4.6a9.7 9.7 0 0 1 13.6 0l-1.4 1.4a7.7 7.7 0 0 0-10.8 0L1.2 4.6Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="17" height="8" rx="2"/><path d="M25 4v4a2 2 0 0 0 0-4Z" opacity=".4"/></svg></span></div>
-          <picture lang="ja"><source srcset="img/connect-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/connect.webp" width="660" height="1429" alt="iPhone の Mado の接続待ちの画面。USB か Wi-Fi でのつなぎ方を表示"></picture>
-          <picture lang="en"><source srcset="img/connect-dark-en.webp" media="(prefers-color-scheme: dark)"><img src="img/connect-en.webp" width="660" height="1429" alt="Mado on iPhone waiting for a computer, showing how to connect over USB or Wi-Fi"></picture>
+          <a class="store" href="https://apps.apple.com/jp/app/id6842335041"><img class="lt" src="img/appstore-badge-ja-black.svg" alt="App Store からダウンロード" height="52"><img class="dk" src="img/appstore-badge-ja-white.svg" alt="App Store からダウンロード" height="52"></a>
+          <a class="btn" href="#get">PC 用アプリ</a>
         </div>
       </div>
     </div>
 
-    <section>
-      <h2 lang="ja">できること</h2>
-      <h2 lang="en">What it does</h2>
-      <p class="sub" lang="ja">iPhone のアプリと、PC のアプリの組み合わせで動きます。</p>
-      <p class="sub" lang="en">Mado is an iPhone app that works together with a companion app on your computer.</p>
-      <div class="grid">
-        <div class="card">
-          <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg></div>
-          <h3 lang="ja">PC に録画</h3>
-          <h3 lang="en">Record to your computer</h3>
-          <p lang="ja">最大 4K · 60fps、HEVC / H.264。録画はそのまま PC に保存され、iPhone には残りません。接続が切れても録画は止まらず、つながり直すと続きが届きます。</p>
-          <p lang="en">Up to 4K at 60fps in HEVC or H.264. Recordings are saved straight to your computer and never kept on the iPhone. If the connection drops, recording continues and catches up when it reconnects.</p>
+    <div class="stagewrap">
+      <img class="glow" src="img/glow.webp" alt="">
+      <div class="stage wrap" id="stage">
+        <div class="pc">
+          <div class="pcin">
+            <div class="pcset"><div class="win" role="dialog" aria-label="設定"><div class="wh"><b>設定</b><button data-do="set" aria-label="閉じる">✕</button></div><span class="seg qs"><button data-set="tab:rec">録画</button><button data-set="tab:live">ライブ映像</button><button data-set="tab:pc">この PC</button></span>
+              <div data-tab="rec"><p>解像度</p><span class="seg qs"><button data-set="res:720p">720p</button><button data-set="res:1080p">1080p</button><button data-set="res:4K">4K</button></span><p>フレームレート</p><span class="seg qs"><button data-set="fps:24">24fps</button><button data-set="fps:30">30fps</button><button data-set="fps:60">60fps</button></span><p class="lock">録画中は変更できません</p></div>
+              <div data-tab="live"><p>ライブ映像</p><span class="seg qs"><button data-set="live:720p30">720p30</button><button data-set="live:1080p30">1080p30</button><button data-set="live:1080p60">1080p60</button></span><p>ガイド線</p><span class="seg qs"><button data-set="guide:off">オフ</button><button data-set="guide:center">中央</button><button data-set="guide:thirds">3分割</button><button data-set="guide:golden">黄金比</button></span></div>
+              <div data-tab="pc"><div class="rowl"><span><b>保存先</b><small>~/Movies/Mado</small></span></div><div class="rowl"><span><b>ログイン時に起動</b></span><button class="tg" data-do="login" role="switch" aria-label="ログイン時に起動"></button></div><div class="rowl"><span><b>ほかの PC からも開く</b></span><button class="tg" data-do="lan" role="switch" aria-label="ほかの PC からも開く"></button></div></div>
+            </div></div>
+            <div class="pchead"><svg><use href="#logo"/></svg><b>Mado</b><span class="chip ok" data-conn></span><button class="chip set" data-do="set"><i data-i="gear"></i>設定</button></div>
+            <div class="pcmain">
+              <div class="video"><canvas class="live" width="1280" height="720" data-cam="pc" role="img" aria-label="iPhone で撮っている映像"></canvas>
+                <div class="badges" data-recshow><span class="bd red"><i class="dot"></i>録画中 <span data-time></span></span><span class="bd" data-q></span></div>
+                <div class="torch"></div><div class="gl" data-gl="guide"></div><div class="lostmsg">再接続中…</div>
+                <i class="sash a"></i><i class="sash b"></i><i class="sash c"></i><i class="sash d"></i>
+              </div>
+              <div class="bar"><span class="stepper"><button data-do="out" aria-label="ズームアウト">−</button><button data-do="one" aria-label="1× に戻す" data-zoom></button><button data-do="in" aria-label="ズームイン">＋</button></span><button class="round" data-do="light" data-i="bolt" aria-label="ライト"></button><button class="round" data-do="dim" data-i="moon" aria-label="iPhone の画面を暗くする"></button><button class="recbtn" data-do="rec"><i></i><span data-reclabel></span></button></div>
+            </div>
+            <div class="pcside">
+              <div class="card1"><p><b>録画</b><strong data-time></strong></p>
+                <div class="file"><b data-file></b><span data-filestate></span></div>
+                <p class="sm"><b>PCに届いた分</b><span><span data-got></span> · 未送信 <span data-unsent></span></span></p>
+                <div class="meter"><i data-meter></i></div></div>
+              <div class="card1 q"><p><b>画質</b></p><span class="seg qs"><button data-set="res:720p">720p</button><button data-set="res:1080p">1080p</button><button data-set="res:4K">4K</button></span><span class="seg qs"><button data-set="fps:24">24fps</button><button data-set="fps:30">30fps</button><button data-set="fps:60">60fps</button></span><p class="lock">録画中は変更できません</p></div>
+            </div>
+          </div>
         </div>
-        <div class="card">
-          <div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div>
-          <h3 lang="ja">ライブ映像</h3>
-          <h3 lang="en">Live video</h3>
-          <p lang="ja">遅れの少ない映像を PC に送ります。OBS に読み込めば、Zoom などで Webカメラとして使えます。</p>
-          <p lang="en">Low‑latency live video on your computer. Add it to OBS and use your iPhone as a webcam in Zoom and other apps.</p>
+        <div class="phonecol">
+          <div class="ctl">
+            <button class="btn" data-do="rec"><i class="rdot"></i><span data-reclabel></span></button>
+            <span class="zoomrow"><button class="btn sub" data-do="out" aria-label="ズームアウト">−</button><b data-zoom></b><button class="btn sub" data-do="in" aria-label="ズームイン">＋</button></span>
+            <span class="two"><button class="btn sub" data-do="light" data-i="bolt" aria-label="ライト"></button><button class="btn sub" data-do="dim" data-i="moon" aria-label="iPhone の画面を暗くする"></button></span>
+          </div>
+          <div class="phone" id="phone"><div class="scr">
+            <canvas class="live" width="1280" height="720" data-cam="phone" aria-hidden="true"></canvas>
+            <div class="torch"></div><div class="gl" data-gl="pguide"></div><div class="isl"></div><div class="clock">9:41</div>
+            <div class="ptop"><span class="pb red" data-recshow><i></i>録画中 <span data-time></span></span><span class="pb g" data-pconn></span><button class="pb g qpill" data-do="pq"><span data-q></span><i data-i="down"></i></button></div>
+            <div class="ppan g"><span class="seg qs"><button data-set="res:720p">720p</button><button data-set="res:1080p">1080p</button><button data-set="res:4K">4K</button></span><span class="seg qs"><button data-set="fps:24">24fps</button><button data-set="fps:30">30fps</button><button data-set="fps:60">60fps</button></span></div>
+            <div class="pcard g"><b>接続が切れました</b><span>録画は続行中。つながったら残りを送ります。</span></div>
+            <div class="pbot"><span class="pf g"><span data-foot></span></span>
+              <span class="pz g"><button data-do="wide" data-z=".5">0.5×</button><button data-do="one" data-z="1">1×</button></span>
+              <div class="prow"><button class="g rb" data-do="light" data-i="bolt" aria-label="ライト"></button><button class="g rb" data-do="dim" data-i="moon" aria-label="画面を暗くする"></button><button class="prec" data-do="rec"><i></i><span data-reclabel></span></button><button class="g rb" data-do="pset" data-i="gear" aria-label="設定"></button></div></div>
+            <div class="edge" data-recshow></div>
+            <div class="psheet"><div><b>設定</b><button data-do="pset" aria-label="閉じる">✕</button></div><p>ガイド線</p><span class="seg qs"><button data-set="pguide:off">オフ</button><button data-set="pguide:center">中央</button><button data-set="pguide:thirds">3分割</button><button data-set="pguide:golden">黄金比</button></span><p>ライブ映像</p><span class="seg qs"><button data-set="live:720p30">720p30</button><button data-set="live:1080p30">1080p30</button><button data-set="live:1080p60">1080p60</button></span></div>
+            <button class="dimscr" data-do="dim"><b data-recshow><i></i>録画中 <span data-time></span></b><span data-foot></span><small>タップで戻る</small></button>
+          </div></div>
         </div>
-        <div class="card">
-          <div class="ic"><svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></svg></div>
-          <h3 lang="ja">USB · Wi‑Fi · LAN</h3>
-          <h3 lang="en">USB, Wi‑Fi or LAN</h3>
-          <p lang="ja">ケーブルを挿すだけで USB でつながります。同じネットワークなら Wi‑Fi でも。PC の画面から録画やレンズの切り替えもできます。</p>
-          <p lang="en">Plug in a cable to connect over USB, or use Wi‑Fi on the same network. Start recording and switch lenses from your computer.</p>
-        </div>
+        <svg id="cable" aria-hidden="true"><path class="air"/><path class="cb"/><path class="cf"/><rect class="cp" width="30" height="12" rx="4"/></svg>
+        <button id="plug" aria-label="ケーブルを抜く"><svg viewBox="-32 -64 64 76" aria-hidden="true"><rect x="-7.500" y="-58" width="15" height="18" rx="4" fill="#9b9b98"/><rect x="-4" y="-55" width="8" height="3" rx="1.500" fill="#5c5c5a"/><rect x="-13" y="-44" width="26" height="36" rx="7"/><rect x="-6" y="-10" width="12" height="12" rx="3.500"/><path d="M-4 -30h8M-4 -24h8" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <span id="plughint"></span>
       </div>
-    </section>
+      <p class="wrap hint"><span>ケーブルはつかんで抜き差しできます。ボタンも、どれも押せます。</span> <span class="pre-only">画面は、まもなく公開する 1.1.0 のものです。</span></p>
+    </div>
+  </section>
 
-    <section>
-      <h2 lang="ja">PC の画面</h2>
-      <h2 lang="en">On your computer</h2>
-      <p class="sub" lang="ja">映像を見ながら、録画・レンズ・ライトを操作できます。</p>
-      <p class="sub" lang="en">Watch the camera and control recording, lenses and the light.</p>
-      <figure class="shot" style="margin:0">
-        <picture lang="ja"><source srcset="img/viewer-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/viewer.webp" width="1110" height="830" alt="PC の Mado の画面。iPhone の映像を見ながら、録画・レンズ・ライトを操作できる"></picture>
-          <picture lang="en"><source srcset="img/viewer-dark-en.webp" media="(prefers-color-scheme: dark)"><img src="img/viewer-en.webp" width="1110" height="830" alt="Mado on a computer showing the iPhone camera, with controls for recording, lenses and the light"></picture>
-        <figcaption><span lang="ja">画面はデザイン段階のものです。映像の写真: videodeck / Unsplash</span><span lang="en">Screens shown are from the design and may change. Photo: videodeck / Unsplash</span></figcaption>
-      </figure>
-    </section>
-
-    <section>
-      <h2 lang="ja">使い方</h2>
-      <h2 lang="en">How it works</h2>
-      <p class="sub" lang="ja">アカウント登録はいりません。</p>
-      <p class="sub" lang="en">No account needed.</p>
-      <ol class="steps" lang="ja">
-        <li><b>PC で Mado を起動</b><span>まずは macOS から。</span></li>
-        <li><b>iPhone で Mado を開く</b><span><a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から入れて、USB で挿すか同じ Wi‑Fi に。</span></li>
-        <li><b>録画する / ライブ映像を使う</b><span>録画は PC に保存されます。</span></li>
+  <section class="flow" id="flow">
+    <div class="pin wrap">
+      <ol id="flowsteps">
+        <li><h2>iPhone で撮る</h2><p><span class="post-only">ズームは録画しながらでも。</span><span>画面を消して、長回しもできます。</span></p></li>
+        <li><h2>PC に届く</h2><p>USB は挿すだけ。Wi‑Fi は同じネットワークなら。映像が行くのは自分の PC だけです。</p></li>
+        <li><h2>録画と Webカメラに</h2><p>録画は mp4 で保存。同じ映像を、Mac なら Zoom や FaceTime のカメラとして選べます。Windows と Linux は OBS から。</p></li>
       </ol>
-      <ol class="steps" lang="en">
-        <li><b>Open Mado on your computer</b><span>macOS first.</span></li>
-        <li><b>Open Mado on your iPhone</b><span>Get it on the <a href="https://apps.apple.com/app/id6842335041">App Store</a>, then plug in USB or join the same Wi‑Fi.</span></li>
-        <li><b>Record, or use the live video</b><span>Recordings are saved on your computer.</span></li>
-      </ol>
-    </section>
-
-    <section id="support" class="support">
-      <h2 lang="ja">サポート</h2>
-      <h2 lang="en">Support</h2>
-      <p class="sub" lang="ja">困ったときはこちら。</p>
-      <p class="sub" lang="en">Need help? Start here.</p>
-      <p class="mail" lang="ja">質問や不具合の報告は <a href="mailto:mado@yam.im">mado@yam.im</a> へ。</p>
-      <p class="mail" lang="en">For questions or bug reports, email <a href="mailto:mado@yam.im">mado@yam.im</a>.</p>
-      <div class="grid">
-        <div class="card">
-          <h3 lang="ja">Mac のアプリは必要？</h3>
-          <h3 lang="en">Do I need the Mac app?</h3>
-          <p lang="ja">必要です。iPhone のアプリだけでは録画できません。PC の Mado が映像を受け取って保存します。</p>
-          <p lang="en">Yes. The iPhone app can’t record on its own. Mado on your computer receives the video and saves it.</p>
-        </div>
-        <div class="card">
-          <h3 lang="ja">インターネットは要る？</h3>
-          <h3 lang="en">Do I need an internet connection?</h3>
-          <p lang="ja">要りません。同じネットワーク (Wi‑Fi · 有線 LAN) か USB ケーブルでつなぐだけです。</p>
-          <p lang="en">No. Just connect over the same network (Wi‑Fi or wired LAN) or a USB cable.</p>
-        </div>
-        <div class="card">
-          <h3 lang="ja">録画はどこに保存される？</h3>
-          <h3 lang="en">Where are recordings saved?</h3>
-          <p lang="ja">PC の「ムービー」の「Mado」フォルダです (設定で変えられます)。iPhone には残りません。</p>
-          <p lang="en">In the “Mado” folder inside your computer’s Movies folder (you can change it in Settings). Nothing is kept on the iPhone.</p>
-        </div>
+      <div class="canvas" id="canvas">
+        <figure id="fA"><canvas class="live" width="1280" height="720" aria-hidden="true"></canvas><figcaption><i data-i="file"></i><span><b data-file2></b>PC に保存</span></figcaption></figure>
+        <figure id="fB"><canvas class="live" width="1280" height="720" aria-hidden="true"></canvas><figcaption><i data-i="cam"></i><span><b>カメラ: Mado</b>ビデオ通話</span></figcaption></figure>
       </div>
-      <p class="more" lang="ja">PC のアプリは<a href="download/">ダウンロードページ</a>から。</p>
-      <p class="more" lang="en">Get the computer app from the <a href="download/?lang=en">download page</a>.</p>
-      <p class="more next" lang="ja">わかっている不具合と直り具合は<a href="issues/" data-keep-lang="issues/">既知の問題</a>にまとめています。</p>
-      <p class="more next" lang="en">See <a href="issues/" data-keep-lang="issues/">known issues</a> for bugs we know about and their status.</p>
-    </section>
+    </div>
+  </section>
 
-    <section id="privacy">
-      <div class="privacy" lang="ja">
-        <h2>プライバシー</h2>
-        <p>アプリ Mado (iPhone アプリと PC アプリ) が扱う情報について。</p>
-        <div class="sum">映像・音声・端末名は、あなた自身の PC にだけ送られます。開発者のサーバーや第三者には送りません。</div>
+  <section class="wrap feats">
+    <h2>できること</h2>
+    <div class="bento">
+      <article class="t7 pic guides" data-g="thirds"><canvas class="live" width="1280" height="720" aria-hidden="true"></canvas><div class="lines"></div><div class="over"><span class="chip soon">まもなく (1.1.0)</span><h3>ガイド線と水平</h3><p>録画には入りません</p><span class="seg live" id="guideSeg"><button data-g="center">中央</button><button data-g="thirds" class="on">3分割</button><button data-g="golden">黄金比</button></span></div></article>
+      <article class="t5 dark"><span class="chip soon">まもなく (1.1.0)</span><h3>はじめての PC は 6 桁で確認</h3><p>Wi‑Fi の通信は暗号化。USB でつないだことのある PC は数字なし。</p><div class="six" id="six" aria-label="482 913"></div></article>
+      <article class="t4 big"><strong>4K</strong><strong>60<small>fps</small></strong><p>HEVC / H.264。ライブ映像は録画と別の画質に</p></article>
+      <article class="t4 big inv"><strong>0<small>円</small></strong><p>透かし・広告・課金・アカウント登録、どれもなし</p></article>
+      <a class="t4 dark termtile" href="#cli"><span class="chip soon">まもなく (1.1.0)</span><h3>コマンドでも</h3><code><span>$ </span><span class="typed">mado record 30m</span></code><p>30 分録って、止まる</p></a>
+      <article class="t5 stand"><span class="chip soon">まもなく (1.1.0)</span><h3>つながっていないとき</h3><div class="sb" id="standView"><svg><use href="#logo"/></svg><b>まもなく始まります</b></div><span class="seg live" id="standSeg"><button data-s="mark" class="on">マーク</button><button data-s="image">画像</button><button data-s="green">グリーンバック</button></span></article>
+      <article class="t7 dim"><div><h3>画面を消して、長回し</h3><p>録画も送信も続きます。電池と熱をおさえて</p></div><div class="dimph"><span><i></i>録画中 <span data-long></span></span><small>タップで戻る</small></div></article>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap trio">
+      <a href="#guide"><h3>使い方</h3><p>入れる、つなぐ、Webカメラにする</p><i data-i="arrow"></i></a>
+      <a href="#updates"><h3>更新履歴</h3><p class="post-only">1.1.0 ズーム、ガイド線、コマンド</p><p class="pre-only">次の 1.1.0 は、ズーム、ガイド線、コマンド</p><i data-i="arrow"></i></a>
+      <a href="#blog"><h3>ブログ</h3><p>コードを書けない人が、どう作ったか</p><i data-i="arrow"></i></a>
+    </div>
+  </section>
+</main>
+
+<!-- ============ 使い方 ============ -->
+<main data-view="guide" hidden>
+  <div class="wrap pagehead"><h1>使い方</h1><p>iPhone と PC の両方に Mado を入れて、つなぐだけです。</p></div>
+  <div class="wrap docs">
+    <nav class="toc" aria-label="目次"><a href="#guide-install">入れる</a><a href="#guide-connect">つなぐ</a><a href="#guide-rec">録画する</a><a href="#guide-zoom">ズーム</a><a href="#guide-webcam">Webカメラ (Mac)</a><a href="#guide-obs">OBS で使う</a><a href="#guide-help">困ったとき</a></nav>
+    <div class="doc">
+      <section id="guide-install"><h2>入れる</h2>
+        <span class="seg live ostabs"><button data-os="mac" class="on">Mac</button><button data-os="win">Windows</button><button data-os="linux">Linux</button></span>
+        <ol class="steps" data-osp="mac"><li><b>DMG を開いて、Mado を「アプリケーション」へ</b><span><a href="#get">入手</a>から。macOS 12.3 以降、Apple シリコン。</span></li><li><b>Mado を開く</b><span>メニューバーにアイコンが出ます。</span></li><li><b>iPhone に Mado を入れる</b><span><a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から。iOS 17 以降。</span></li></ol>
+        <ol class="steps" data-osp="win" hidden><li><b>インストーラーを実行する</b><span>「Windows によって PC が保護されました」が出たら「詳細情報」→「実行」。スマート アプリ コントロールがオンの PC では開けません。</span></li><li><b>USB で使うなら「Apple Devices」を入れる</b><span><a href="https://apps.microsoft.com/detail/9np83lwlpz9k">Microsoft Store</a> から、無料。Wi‑Fi だけなら要りません。</span></li><li><b>iPhone に Mado を入れる</b><span><a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から。iOS 17 以降。</span></li></ol>
+        <ol class="steps" data-osp="linux" hidden><li><b>AppImage か .deb を入れる</b><span>AppImage は実行権限を付けてから開きます。</span><code class="copy">chmod +x Mado-linux.AppImage</code></li><li><b>USB で使うなら usbmuxd を入れる</b><code class="copy">sudo apt install usbmuxd</code></li><li><b>iPhone に Mado を入れる</b><span><a href="https://apps.apple.com/jp/app/id6842335041">App Store</a> から。iOS 17 以降。</span></li></ol>
+      </section>
+      <section id="guide-connect"><h2>つなぐ</h2>
+        <span class="seg live" id="connSeg"><button data-c="usb" class="on">USB</button><button data-c="wifi">Wi‑Fi</button></span>
+        <div class="split"><div class="scene" id="connScene" data-c="usb" aria-hidden="true"><div class="mph"><svg><use href="#logo"/></svg><b class="code">482 913</b></div><div class="wire"><i></i><i></i><i></i><i></i></div><div class="mpc"><div><svg><use href="#logo"/></svg><span class="cells"><i>4</i><i>8</i><i>2</i><i>9</i><i>1</i><i>3</i></span><span class="chip ok"></span></div></div></div>
+        <ol class="steps" data-cp="usb"><li><b>ケーブルで PC につなぐ</b></li><li><b>iPhone で「信頼」を押す</b><span>「このコンピュータを信頼しますか?」が出たとき。</span></li><li><b>iPhone で Mado を開く</b><span>自動でつながります。</span></li></ol>
+        <ol class="steps" data-cp="wifi" hidden><li><b>PC と iPhone を同じネットワークに</b></li><li><b>PC に出た iPhone の「つなぐ」を押す</b><span>出てこないときは「IPアドレスを入力」。</span></li><li class="post-only"><b>iPhone に出た 6 桁を PC に入れる</b><span>2 回目からは要りません。</span></li></ol></div>
+        <p class="note">両方つながるときは USB が優先です。録画するなら、安定する USB がおすすめです。</p>
+      </section>
+      <section id="guide-rec"><h2>録画する</h2>
+        <ol class="steps"><li><b>「録画開始」を押す</b><span>iPhone と PC のどちらからでも。</span></li><li><b>「録画停止」を押す</b><span>残りを送り終えると mp4 になります。</span></li><li><b>「表示」か「フォルダを開く」</b><span>Mac の保存先は「ムービー」の「Mado」。設定 →「この PC」で変えられます。</span></li></ol>
+        <p class="note">接続が切れても録画は止まりません。つながり直すと、残りが PC に届きます。送り終えるまで iPhone で Mado を開いたままにしてください。</p>
+      </section>
+      <section id="guide-zoom"><h2>ズーム</h2><span class="chip soon">まもなく (1.1.0)</span>
+        <div class="zoomtry" id="zoomtry" tabindex="0" role="group" aria-label="ズームを試す"><canvas class="live" width="1280" height="720" aria-hidden="true"></canvas><b id="ztv">1×</b></div>
+        <dl class="keys"><div><dt>iPhone</dt><dd>2 本指で広げる・縮める</dd></div><div><dt>PC</dt><dd>映像の上でホイールか、トラックパッドの 2 本指</dd></div><div><dt><button class="kbd" data-zk="-">−</button><button class="kbd" data-zk="+">＋</button></dt><dd>0.5× ずつ。押し続けると動き続けます</dd></div><div><dt><button class="kbd" data-zk="0">0</button></dt><dd>1× に戻す</dd></div></dl>
+      </section>
+      <section id="guide-webcam"><h2>Webカメラとして使う (Mac)</h2>
+        <div class="split rev"><ol class="steps"><li><b>設定 →「この PC」→「Mac のカメラ」の「入れる」</b></li><li><b>システム設定で許可する</b><span>「一般」→「ログイン項目と機能拡張」→「カメラ機能拡張」。macOS 14 までは「プライバシーとセキュリティ」。</span></li><li><b>通話アプリのカメラで「Mado」を選ぶ</b><span>Zoom、Google Meet、FaceTime など。</span></li></ol>
+        <div class="picker" aria-hidden="true"><p>カメラ</p><span>FaceTime HDカメラ</span><span class="sel"><i data-i="check"></i>Mado</span><canvas class="live" width="1280" height="720" aria-hidden="true"></canvas></div></div>
+        <p class="note">ライブ映像に音は入りません。通話のマイクは、PC かヘッドセットのものを選んでください。</p>
+      </section>
+      <section id="guide-obs"><h2>OBS で使う (Windows · Linux · Mac)</h2>
+        <ol class="steps"><li><b>「ソース」の ＋ →「ブラウザ」</b></li><li><b>URL を入れる</b><code class="copy">http://localhost:8080/viewer?clean=1</code><span>幅 1920、高さ 1080、カスタムフレームレート 60。</span></li><li><b>「仮想カメラ開始」</b><span>Zoom や Discord のカメラで「OBS Virtual Camera」を選びます。</span></li></ol>
+        <p class="note">「表示されていないときにソースをシャットダウン」はオフに。オンだと、切り替えるたびに映像が出るまで待ちます。</p>
+      </section>
+      <section id="guide-help"><h2>困ったとき</h2>
+        <details><summary>PC に iPhone が出てこない</summary><p>iPhone で Mado を開き、ローカルネットワークを許可しているか確かめます。Wi‑Fi なら同じネットワークか、USB ならケーブルが充電専用でないかも。</p></details>
+        <details class="post-only"><summary>USB ではつながるのに、Wi‑Fi でつながらない</summary><p>両方の Mado を 1.1.0 以降にしてください。1.1.0 と 1.0.x のあいだは、Wi‑Fi ではつながりません。</p></details>
+        <details><summary>PC のアプリは必要？</summary><p>必要です。iPhone のアプリだけでは録画できません。</p></details>
+        <details><summary>インターネットは要る？</summary><p>要りません。同じネットワークか USB ケーブルでつながれば使えます。</p></details>
+        <details><summary>OBS に映像が出ない</summary><p>ブラウザソースを右クリックして「更新」。それでも出なければ、OBS を新しくしてください。</p></details>
+        <p>わかっている不具合は<a href="issues/" data-keep-lang="issues/">既知の問題</a>に。質問は <a href="mailto:mado@yam.im">mado@yam.im</a> へ。</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<!-- ============ コマンド ============ -->
+<main data-view="cli" hidden>
+  <div class="wrap pagehead"><h1>コマンド</h1><p><span>開いている Mado を、ターミナルやスクリプトから動かせます。</span> <span class="chip soon">まもなく (1.1.0)</span></p></div>
+  <div class="wrap play">
+    <div class="term"><div class="tbar"><i></i><i></i><i></i><span>試せるターミナル</span></div>
+      <div class="tlog" id="tlog" role="log" aria-live="polite"></div>
+      <form id="tform"><label for="tin">$</label><input id="tin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mado help"><button class="btn small" id="tgo">実行</button></form></div>
+    <div class="playside"><div class="video mini"><canvas class="live" width="1280" height="720" data-cam="pc" role="img" aria-label="コマンドで動く映像"></canvas><div class="badges"><span class="bd red" data-recshow><i class="dot"></i>録画中 <span data-time></span></span><span class="bd" data-zoom></span></div><div class="torch"></div></div>
+      <div class="chips" id="chips"></div></div>
+  </div>
+  <div class="wrap cols2">
+    <section><h2>入れる</h2>
+      <span class="seg live ostabs"><button data-os="mac" class="on">Mac</button><button data-os="win">Windows</button><button data-os="linux">Linux</button></span>
+      <p data-osp="mac">設定 →「この PC」→「コマンド」の「入れる」。新しいターミナルで使えます。</p>
+      <p data-osp="win" hidden>Microsoft Store 版で使えます。<code>.exe</code> 版では使えません。</p>
+      <div data-osp="linux" hidden><p><code>.deb</code> はそのまま <code>mado</code>。AppImage はこう書きます。</p><code class="copy">./Mado-linux.AppImage record 30m</code></div>
+      <h2>終了コード</h2>
+      <ul class="codes"><li><b>0</b>成功</li><li><b>1</b>失敗</li><li><b>2</b>打ち間違い</li><li><b>3</b>Mado が開いていない</li><li><b>4</b>iPhone がつながっていない</li></ul>
+    </section>
+    <section><h2>一覧</h2><dl class="cmds" id="cmds"></dl></section>
+  </div>
+  <section class="band"><div class="wrap"><h2>使いどころ</h2><div class="recipes" id="recipes"></div></div></section>
+</main>
+
+<!-- ============ 更新履歴 ============ -->
+<main data-view="updates" hidden>
+  <div class="wrap pagehead"><h1>更新履歴</h1><span class="seg live" id="upSeg"><button data-f="all" class="on">すべて</button><button data-f="new">新機能</button><button data-f="fix">修正</button></span></div>
+  <div class="wrap tl" id="tl"></div>
+</main>
+
+<!-- ============ ブログ ============ -->
+<main data-view="blog" hidden>
+  <div class="wrap pagehead"><h1>ブログ</h1><p>Mado を作った記録。<a href="https://zenn.dev/yamamotoxqx">Zenn</a> に書いています。</p></div>
+  <div class="wrap posts">
+    <a class="post first" href="https://zenn.dev/yamamotoxqx/articles/8b98df44c6b946"><div class="cover c3" aria-hidden="true"><div class="night"><i style="--a:0"></i><span>22:46<small>最初のコミット</small></span><span>23:49<small>1.1.0 にする</small></span><span>5:07<small>審査へ</small></span></div></div><div><time>2027.1.1</time><h2>コードが書けない私が、Claude Code に指示文を貼って任せたら、アプリの新機能が一晩でほぼできた</h2><p>大晦日の夜、ためていた新機能をまとめた指示文を貼ってから、朝に審査へ出すまで。</p></div></a>
+    <a class="post" href="https://zenn.dev/yamamotoxqx/articles/5f190fad36616b"><div class="cover c2" aria-hidden="true"><div class="rv"><svg><use href="#logo"/></svg><span></span></div></div><div><time>2026.12.12</time><h2>PC アプリが無いと動かない iPhone アプリを、App Store に通すまで</h2><p>公証、審査メモ、デモ動画。出す前に準備したこと。</p></div></a>
+    <a class="post" href="https://zenn.dev/yamamotoxqx/articles/9b21e060d0f97f"><div class="cover c1" aria-hidden="true"><img src="img/photo.webp" alt=""></div><div><time>2026.12.3</time><h2>コード1行も書けない私が、Claude Codeと「4K60fps録画＆低遅延Webカメラ」のiPhoneアプリを作った話</h2><p>欲しい機能がそろった無料アプリがなかったので、作ってもらいました。</p></div></a>
+  </div>
+</main>
+
+<!-- ============ 入手 ============ -->
+<main data-view="get" hidden>
+  <div class="wrap pagehead"><h1>入手</h1><p>iPhone と PC の両方に入れます。どちらも無料です。</p></div>
+  <div class="wrap getgrid">
+    <section class="gcard"><div class="gic"><i data-i="phone"></i></div><h2>iPhone</h2><p>iOS 17 以降</p><a class="store" href="https://apps.apple.com/jp/app/id6842335041"><img class="lt" src="img/appstore-badge-ja-black.svg" alt="App Store からダウンロード" height="56"><img class="dk" src="img/appstore-badge-ja-white.svg" alt="App Store からダウンロード" height="56"></a></section>
+    <section class="gcard inv"><div class="gic"><i data-i="pc"></i></div><span class="seg live ostabs"><button data-os="mac" class="on">Mac</button><button data-os="win">Windows</button><button data-os="linux">Linux</button></span>
+      <div data-osp="mac"><p>macOS 12.3 以降 · Apple シリコン</p><a class="btn" data-osn="mac" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-mac.dmg">Mac 版をダウンロード</a></div>
+      <div data-osp="win" hidden><p>Windows 10 / 11 (64 ビット) · ベータ</p><a class="btn" data-osn="windows" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-windows-setup.exe">Windows 版をダウンロード</a><p class="sm">署名のないベータ版です。スマート アプリ コントロールがオンの PC では開けません。</p></div>
+      <div data-osp="linux" hidden><p>x86_64 · ベータ</p><a class="btn" data-osn="linux" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-linux.AppImage">AppImage</a> <a class="btn" data-osn="linux" href="https://github.com/yamamotoxqx/mado/releases/latest/download/Mado-linux.deb">.deb</a></div></section>
+  </div>
+  <p class="wrap more"><a href="#guide-install">入れ方を見る</a> · <a href="https://github.com/yamamotoxqx/mado/releases">ほかの版</a></p>
+</main>
+
+<!-- ============ プライバシー (今のサイトの文のまま) ============ -->
+<main data-view="privacy" hidden>
+  <div class="wrap pagehead"><h1>プライバシー</h1><p>アプリ Mado (iPhone アプリと PC アプリ) が扱う情報について。</p></div>
+  <div class="wrap priv" id="priv"><div lang="ja"><div class="sum">映像・音声・端末名は、あなた自身の PC にだけ送られます。開発者のサーバーや第三者には送りません。</div>
 
         <h3>アプリが集めない情報</h3>
         <p>アプリ Mado は個人情報を集めません。アプリには、アカウント登録、広告、アクセス解析、トラッキング、クラッシュレポートの送信はありません。映像や端末の情報が開発者に届くことはありません。</p>
@@ -364,12 +313,7 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
 
         <p class="contact">お問い合わせ: <a href="mailto:mado@yam.im">mado@yam.im</a></p>
         <p class="date">2026-12-10</p>
-      </div>
-
-      <div class="privacy" lang="en">
-        <h2>Privacy</h2>
-        <p>How the Mado apps (the iPhone app and the companion computer app) handle your information.</p>
-        <div class="sum">Video, audio and your device name are sent only to your own computer. Nothing is sent to the developer or to any third party.</div>
+      </div><div lang="en"><div class="sum">Video, audio and your device name are sent only to your own computer. Nothing is sent to the developer or to any third party.</div>
 
         <h3>What the apps don’t collect</h3>
         <p>The Mado apps do not collect personal data. The apps have no accounts, no ads, no analytics, no tracking and no crash reporting. Your video and device information never reach the developer.</p>
@@ -388,57 +332,17 @@ footer.site .ga { margin-top: 8px; font-size: 13px; }
 
         <p class="contact">Contact: <a href="mailto:mado@yam.im">mado@yam.im</a></p>
         <p class="date">Last updated: December 10, 2026</p>
-      </div>
-    </section>
-  </main>
+      </div></div>
+</main>
 
-</div>
-
-<footer class="site">
-  <div class="wrap">
-    <p class="fname">Mado</p>
-    <p class="both"><span lang="ja">iPhone を PC の録画機と Web カメラに</span><span lang="en">Turn your iPhone into a recorder and webcam for your computer</span></p>
-    <p class="num" data-version hidden></p>
-    <p class="links both">
-      <span><a href="download/" data-keep-lang="download/"><span lang="ja">ダウンロード</span><span lang="en">Download</span></a></span>
-      <span><a href="#privacy"><span lang="ja">プライバシー</span><span lang="en">Privacy</span></a></span>
-      <span><a href="#support"><span lang="ja">サポート</span><span lang="en">Support</span></a></span>
-      <span><a href="issues/" data-keep-lang="issues/"><span lang="ja">既知の問題</span><span lang="en">Known issues</span></a></span>
-      <span><a href="https://docs.google.com/forms/d/e/1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA/viewform?usp=pp_url&amp;entry.1235439822=Web+%E3%82%B5%E3%82%A4%E3%83%88" target="_blank" rel="noopener"><span lang="ja">フィードバック</span><span lang="en">Feedback</span></a></span>
-      <span data-repo hidden><a href="https://github.com/yamamotoxqx/mado">GitHub</a></span>
-    </p>
-    <p><span data-license-text>MIT License</span><a data-license href="https://github.com/yamamotoxqx/mado/blob/main/LICENSE" hidden>MIT License</a></p>
-    <p class="ga"><span lang="ja">このサイトはアクセス解析に Google アナリティクスを使っています (<a href="https://policies.google.com/technologies/partner-sites?hl=ja">Google によるデータの使用</a>)。</span><span lang="en">This site uses Google Analytics (<a href="https://policies.google.com/technologies/partner-sites?hl=en">how Google uses data</a>).</span></p>
-    <p class="by">Built with care by yamamotoxqx, assisted by Claude</p>
-  </div>
-</footer>
+<footer><div class="wrap"><div><svg aria-hidden="true"><use href="#logo"/></svg><b>Mado</b><p>iPhone を PC の録画機と Web カメラに</p></div>
+  <p class="links"><a href="download/" data-keep-lang="download/">ダウンロード</a><a href="#privacy">プライバシー</a><a href="#guide-help">サポート</a><a href="issues/" data-keep-lang="issues/">既知の問題</a><a href="https://docs.google.com/forms/d/e/1FAIpQLSfacJphLK4AvlMcn-CHcWUp3RldJkp-HowlFsqtGDKk9zsMWA/viewform?usp=pp_url&amp;entry.1235439822=Web+%E3%82%B5%E3%82%A4%E3%83%88">フィードバック</a><a href="https://github.com/yamamotoxqx/mado">GitHub</a></p>
+  <p class="sm"><span data-version></span> · <a href="https://github.com/yamamotoxqx/mado/blob/main/LICENSE">MIT License</a> · Built with care by yamamotoxqx, assisted by Claude</p>
+  <p class="sm"><span>画面はデザインです。</span> <span data-credit>写真: videodeck / Unsplash</span></p>
+  <p class="sm ga"><span lang="ja">このサイトはアクセス解析に Google アナリティクスを使っています (<a href="https://policies.google.com/technologies/partner-sites?hl=ja">Google によるデータの使用</a>)。</span><span lang="en">This site uses Google Analytics (<a href="https://policies.google.com/technologies/partner-sites?hl=en">how Google uses data</a>).</span></p></div></footer>
+<script src="en.js"></script>
+<script src="site.js"></script>
 <script src="analytics.js" defer></script>
 <script src="issues-banner.js" defer></script>
-<script>
-  // 足元: GitHub・LICENSE・版 (設定は <head> の REPO_PUBLIC・VERSION)
-  document.querySelectorAll('[data-repo], [data-license]').forEach(function (e) { e.hidden = !REPO_PUBLIC; });
-  document.querySelectorAll('[data-license-text]').forEach(function (e) { e.hidden = REPO_PUBLIC; });
-  if (VERSION) document.querySelectorAll('[data-version]').forEach(function (e) { e.textContent = 'Mado ' + VERSION; e.hidden = false; });
-
-  // サイトの中のリンク (足元のダウンロード) に、選んだ言語を引き継ぐ
-  function keepLang(l) {
-    document.querySelectorAll('a[data-keep-lang]').forEach(function (a) {
-      a.setAttribute('href', a.dataset.keepLang + (l ? '?lang=' + l : ''));
-    });
-  }
-  keepLang(new URLSearchParams(location.search).get('lang'));
-
-  // 切り替えはページを読み直さずに。URL は ?lang= を残す (共有用)
-  document.querySelectorAll('.lang a').forEach(function (a) {
-    a.addEventListener('click', function (e) {
-      e.preventDefault();
-      var l = a.dataset.to;
-      document.documentElement.lang = l;
-      document.documentElement.dataset.l = l;
-      history.replaceState(null, '', '?lang=' + l + location.hash);
-      keepLang(l);
-    });
-  });
-</script>
 </body>
 </html>

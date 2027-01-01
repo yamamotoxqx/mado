@@ -21,7 +21,10 @@ Mado is a free personal project (no watermark, no ads, no in-app purchases, no a
 
 ## リンク
 
-- [紹介ページ](https://mado.yam.im/): 概要とプライバシー
+- [紹介ページ](https://mado.yam.im/): 概要
+- [使い方](https://mado.yam.im/#guide): 入れる、つなぐ、録画、Webカメラ、OBS、困ったとき
+- [コマンド](https://mado.yam.im/#cli): `mado record 30m` など (1.1.0 から)
+- [更新履歴](https://mado.yam.im/#updates)
 - [プライバシー](https://mado.yam.im/#privacy)
 - [App Store](https://apps.apple.com/jp/app/id6842335041): iPhone アプリ (Mado クライアント)
 - [ダウンロード](https://mado.yam.im/download/): PC 用アプリ (Mac。Windows・Linux はベータ)

@@ -2,12 +2,23 @@
 
 Mado の紹介ページ (静的ファイルのみ。ビルド不要。フォントはアプリと同じく Google Fonts)。
 
-- `mado/index.html` 紹介とプライバシー (`#privacy`)。日本語/英語はブラウザーの言語で決まり、`?lang=en` / `?lang=ja` で固定できる
+- `mado/index.html` 1 枚に全部のページ (トップ・`#guide` 使い方・`#cli` コマンド・`#updates` 更新履歴・`#blog`・`#get` 入手・`#privacy`・`#support`)。日本語/英語はブラウザーの言語で決まり、`?lang=en` / `?lang=ja` で固定できる。`#privacy` と `#support` は App Store に載せた URL なので変えない
+- `mado/site.js` 動き (試せる画面・ケーブル・ターミナル・更新履歴の中身 `VERS`・ページの切り替え)、`mado/site.css` 見た目、`mado/en.js` 英語の文 (日本語の文がキー。日本語を直したらキーも直す)
 - `mado/download/index.html` ダウンロード (`https://mado.yam.im/download/`)。下の「ダウンロードページ」
 - `mado/issues/` 既知の問題 (`https://mado.yam.im/issues/`)。下の「既知の問題のページ」
 - `mado/img/` 画像 (`docs/design/` から切り出した webp)
 - `mado/img/og.png` 共有のカード (1200×630、300KB 以下)。Playwright で書き出した PNG だけを置く (スクリプトは `site/` に入れない)。文字は端から 60px 以上内側
 - `mado/sitemap.xml` / `mado/robots.txt` 検索エンジン向け。ページを足したら sitemap にも足す
+
+## 1.1.0 を出したとき
+
+`index.html` と `download/index.html` の `VERSION` を `'1.1.0'` にする。トップの「まもなく (1.1.0)」の印と審査中の書き方 (`.soon`・`.pre-only`) が消え、1.1.0 の文 (`.post-only`) が出る。更新履歴の日付は `site.js` の `VERS`。
+
+## トップの動画
+
+- Adobe Stock 555412147 (ループに編集)。サイトで使うのはよいが、素材だけを配るのは禁止なので、**リポジトリに入れない** (MIT License の対象でもない)
+- 下書きの Release `site-media` に `mado-site-media.zip` (`loop.mp4`・`poster.webp`) を置くと、`pages.yml` が公開のときに足して `data-media="video"` にする。下書きは公開しない
+- 無いあいだは写真 (`img/photo.webp`、videodeck / Unsplash) で動く
 
 ## ダウンロードページ
 
@@ -49,7 +60,6 @@ JS が無いときは `READY` が効かず、ボタンは押せる (ふつうの
 
 - `index.html` の `<meta name="google-site-verification">` は Search Console の所有権確認。**確認後も消さない** (消すと所有権が外れる)。JS で出さず、静的な HTML に書く
 - 日本語と英語は同じ URL (`?lang=en`) なので `hreflang` は付けない。`canonical` は `https://mado.yam.im/`
-- 構造化データ (JSON-LD の `SoftwareApplication`) は、アプリを公開してから足す
 
 ## アクセス解析 (サイトだけ。アプリには無い)
 
