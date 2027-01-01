@@ -101,6 +101,7 @@
     <div class="stagewrap">
       <img class="glow" src="img/glow.webp" alt="">
       <div class="stage wrap" id="stage">
+        <div class="waves" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="pc">
           <div class="pcin">
             <div class="pcset"><div class="win" role="dialog" aria-label="設定"><div class="wh"><b>設定</b><button data-do="set" aria-label="閉じる">✕</button></div><span class="seg qs"><button data-set="tab:rec">録画</button><button data-set="tab:live">ライブ映像</button><button data-set="tab:pc">この PC</button></span>
@@ -146,7 +147,7 @@
             <button class="dimscr" data-do="dim"><b data-recshow><i></i>録画中 <span data-time></span></b><span data-foot></span><small>タップで戻る</small></button>
           </div></div>
         </div>
-        <svg id="cable" aria-hidden="true"><path class="air"/><path class="cb"/><path class="cf"/><rect class="cp" width="30" height="12" rx="4"/></svg>
+        <svg id="cable" aria-hidden="true"><path class="cb"/><path class="cf"/><rect class="cp" width="30" height="12" rx="4"/></svg>
         <button id="plug" aria-label="ケーブルを抜く"><svg viewBox="-32 -64 64 76" aria-hidden="true"><rect x="-7.500" y="-58" width="15" height="18" rx="4" fill="#9b9b98"/><rect x="-4" y="-55" width="8" height="3" rx="1.500" fill="#5c5c5a"/><rect x="-13" y="-44" width="26" height="36" rx="7"/><rect x="-6" y="-10" width="12" height="12" rx="3.500"/><path d="M-4 -30h8M-4 -24h8" stroke-width="2" stroke-linecap="round"/></svg></button>
         <span id="plughint"></span>
       </div>

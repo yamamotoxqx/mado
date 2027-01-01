@@ -205,11 +205,14 @@ figcaption{left:14px;right:14px;bottom:14px;max-width:calc(100% - 28px);padding:
 @media(max-width:700px){.zoomrow{background:var(--surface);border-radius:99px}}
 .phonecol{position:relative;z-index:2}#cable{inset:0;height:100%;pointer-events:none;z-index:1}
 #cable path{fill:none;stroke-linecap:round;stroke-linejoin:round}.cb{stroke:var(--acc);stroke-width:7}.cp{fill:var(--acc)}.cf{stroke:#e5484d;stroke-width:3;stroke-dasharray:14 46;animation:cf .7s linear infinite;transition:opacity .2s}@keyframes cf{to{stroke-dashoffset:-60}}.nousb .cf{opacity:0}
-.air{stroke:light-dark(#5b7ea6,#9dbde0);stroke-width:7;stroke-dasharray:0 20;opacity:0;transition:opacity .4s;animation:air .5s linear infinite}@keyframes air{to{stroke-dashoffset:-20}}.onair .air{opacity:1}
+/* Wi‑Fi: iPhone の形のまま広がる電波。PC の後ろを通る */
+.pc{position:relative;z-index:1}.waves{position:absolute;z-index:0;pointer-events:none;opacity:0;transition:opacity .5s}.onair .waves{opacity:1}
+.waves i{position:absolute;inset:0;border:3px solid light-dark(#5b7ea6,#9dbde0);border-radius:var(--r);opacity:0}.onair .waves i{animation:wave 3s cubic-bezier(.2,.5,.6,1) infinite}.waves i:nth-child(2){animation-delay:1s!important}.waves i:nth-child(3){animation-delay:2s!important}
+@keyframes wave{0%{inset:0;border-radius:var(--r);opacity:0}12%{opacity:.75}100%{inset:calc(var(--far)*-1);border-radius:calc(var(--r) + var(--far));opacity:0}}
 #plug{position:absolute;left:0;top:0;width:64px;height:76px;margin:-64px 0 0 -32px;transform-origin:32px 64px;z-index:1;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;border-radius:16px}#plug svg{display:block;width:64px;height:76px;fill:var(--acc);stroke:none;overflow:visible;transition:scale .2s}#plug path{stroke:var(--onacc);opacity:.5}#plug.held{cursor:grabbing}#plug:hover svg,#plug.held svg{scale:1.08}
 .phone{--near:0}.phone::before{content:"";position:absolute;left:50%;bottom:0;width:26px;height:5px;margin-left:-13px;border-radius:3px 3px 0 0;background:#6d6d6a;transition:background .15s,box-shadow .15s}.near .phone::before{background:#e5484d;box-shadow:0 0 0 4px rgba(229,72,77,.35),0 0 22px 6px rgba(229,72,77,.6)}
 #plughint{position:absolute;left:0;top:0;z-index:1;pointer-events:none;white-space:nowrap;font:700 13px var(--n);color:var(--muted);transition:opacity .25s}#plughint::before{content:"↓";display:inline-block;margin-right:.4em;animation:ph 1.2s ease-in-out infinite}.nousb #plughint::before{content:"↑"}@keyframes ph{50%{translate:0 4px}}
-@media(prefers-reduced-motion:reduce){.cf,.air,#plughint::before{animation:none}}
+@media(prefers-reduced-motion:reduce){.cf,#plughint::before,.onair .waves i{animation:none}.waves i{opacity:.55;inset:-16px;border-radius:calc(var(--r) + 16px)}.waves i:nth-child(2){opacity:.35;inset:-32px;border-radius:calc(var(--r) + 32px)}.waves i:nth-child(3){opacity:.18;inset:-48px;border-radius:calc(var(--r) + 48px)}}
 
 /* 本番: 言語・まもなくの印・知らせ */
 :root{--font:var(--b,inherit);--font-num:"Inter";--danger:light-dark(#9d3533,#ffa098);--danger-soft:light-dark(#ffddd9,#422522);--r18:18px}
@@ -221,3 +224,4 @@ html[data-pre="1"] .post-only,html:not([data-pre="1"]) .pre-only,html:not([data-
 html[data-l=en] .headline h1{text-wrap:balance}
 .termtile .soon{align-self:flex-start;justify-self:start}
 @media(max-width:700px){#six{position:static;margin-top:20px;transform:none}.trio p{padding-right:64px}}
+.nousb #plughint{background:var(--bg);border-radius:99px;padding:2px 10px;margin:-2px -10px}

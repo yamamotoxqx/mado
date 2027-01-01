@@ -121,7 +121,7 @@ function drawCable(){ // 置き場所を測り直す
   P=Array.from({length:N},(_,i)=>{const t=i/(N-1),x=mix(root.x,e.x,t),y=mix(root.y,e.y,t)+Math.sin(t*Math.PI)*60;return{x,y,px:x,py:y}});
   for(let i=0;i<240;i++)step();
   $('.cp').setAttribute('x',root.x-15);$('.cp').setAttribute('y',root.y-3);
-  $('.air').setAttribute('d',narrow?'':`M${port.x-box.w*.03} ${port.y+8} Q${(port.x+root.x)/2} ${port.y+84} ${root.x+26} ${root.y+8}`);
+  const wv=$('.waves');wv.style.cssText=`left:${ph.x}px;top:${ph.y}px;width:${ph.w}px;height:${ph.h}px;--r:${getComputedStyle(phone).borderRadius};--far:${narrow?52:68}px`;
   const tight=port.x+112>w;
   phint.style.transform=`translate(${tight?port.x-40:port.x+34}px,${port.y+(tight&&!narrow?54:18)}px)${tight?' translateX(-100%)':''}`;
   render();wake();
